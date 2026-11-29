@@ -55,7 +55,7 @@ def test_rejects_empty_message() -> None:
 
 
 def test_merge_commits_are_exempt() -> None:
-    # 不 squash 是 workflow 步 6 的既定做法；GitHub 生成的 Merge 主题既超 72 字符
+    # 不 squash 是 workflow 步 8 的既定做法；GitHub 生成的 Merge 主题既超 72 字符
     # 又无 conventional 前缀，一刀切会拦死每一次合并。
     ok, errors, remind = _validator.evaluate(
         "Merge pull request #111 from renjianguojinqianfan/fix/tool-node-reentry\n"

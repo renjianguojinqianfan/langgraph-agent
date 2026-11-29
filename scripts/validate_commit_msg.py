@@ -10,7 +10,7 @@
      惯例（docs/agents/issue-tracker.md「Release conventions」），一刀切拦死
      只会逼所有人 --no-verify，钩子就废了。
 
-Merge 提交整条放行（不 squash 是 workflow 步 6 的既定做法，且 GitHub 生成的
+Merge 提交整条放行（不 squash 是 workflow 步 8 的既定做法，且 GitHub 生成的
 "Merge pull request #N from owner/branch" 主题天然超 72 字符且无前缀）。
 """
 

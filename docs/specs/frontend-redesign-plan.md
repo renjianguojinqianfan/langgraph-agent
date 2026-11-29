@@ -150,7 +150,7 @@ F0 文档与票 → F1 #189 + vitest 接缝 → B1 失败可续说/改计划 →
 - 内容：§6 a11y 全清单、§7 空错加载、reduced-motion、1920/1440 全走查；`manual-verification.md` 场景 2/3/6/7 网页端重跑并按结果表追加行（证据落 `docs/assets/verification/<日期>/`）；#189 回归再走一遍；README 截图更新；`frontend-design.md:3` 状态改「已交付」+ §12 changelog；AGENTS:39「未交付」→「已交付」；清理本地草稿（`.agents/temp/grill/`、`.qoder/tmp/preview-v9/`，删前先问）；`Closes #54`。
 - 判据：四种状态（通过 / 跳过 / 未运行 / 产物验收）分开报；场景 2/3/6/7 全有结果或写明跳过原因。
 
-## 5. 文档面（neat-freak 步 3.5）
+## 5. 文档面（neat-freak 步 5）
 
 | 片 | 随片文档 |
 |---|---|
