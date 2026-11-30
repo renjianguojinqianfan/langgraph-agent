@@ -271,6 +271,30 @@ describe("#256 PlanAnchor 版本同步", () => {
   });
 });
 
+describe("计划批准交接的模式镜像", () => {
+  it("setTaskMode 只改 mode，同步 detail 与列表行", () => {
+    const planned = { ...task("t1"), mode: "plan" as const };
+    useTaskStore.setState({ tasks: [planned], detail: { t1: planned } });
+
+    useTaskStore.getState().setTaskMode("t1", "build");
+
+    const state = useTaskStore.getState();
+    expect(state.detail.t1.mode).toBe("build");
+    expect(state.tasks[0].mode).toBe("build");
+    expect(state.detail.t1.plan_version).toBe(planned.plan_version);
+  });
+
+  it("mode 没变时不动 store", () => {
+    const planned = { ...task("t1"), mode: "plan" as const };
+    useTaskStore.setState({ detail: { t1: planned } });
+    const before = useTaskStore.getState().detail;
+
+    useTaskStore.getState().setTaskMode("t1", "plan");
+
+    expect(useTaskStore.getState().detail).toBe(before);
+  });
+});
+
 describe("#256 AC7 首帧不闪空态", () => {
   it("listLoading 初值 true——首个列表应答到达前显示加载态", async () => {
     // A fresh module instance: the effect in TaskView sets the flag one frame

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiErrorText, getPlanSnapshot, putPlan } from "../../api/client";
+import { useApprovePlan } from "../../hooks/useApprovePlan";
+import { approvePlanAffordance } from "../../lib/approvePlan";
 import { Markdown } from "../../lib/markdown";
 import { planLoadFailure, planLoadState } from "../../lib/failureStates";
 import { LONG_TEXT } from "../../lib/longContent";
@@ -65,8 +67,22 @@ export function PlanPane({ task }: { task: Task }) {
   // button cannot fix a dead token. Per-source flag, like the other faces.
   const planAuthExpired = useTaskStore((s) => s.authExpired.plan);
   const setAuthExpired = useTaskStore((s) => s.setAuthExpired);
+  const approve = useApprovePlan(task);
 
   const editable = isParked(task.status);
+  const approveAffordance = approvePlanAffordance({
+    status: task.status,
+    mode: task.mode,
+    // While editing, the saved text is what the file still holds; the draft
+    // must not make the affordance vanish or look ready.
+    planText: editing ? loaded : text,
+    editing,
+    loading,
+    loadError,
+    authExpired: planAuthExpired,
+    retryPending: approve.retryPending,
+    phase: approve.phase,
+  });
   // D-30: the load effect no longer keys on `task.plan_version` (a save synced
   // it back through the store and re-triggered a second GET). Read the store's
   // latest version through a ref instead; `applyVersion` keeps it in sync.
@@ -259,40 +275,68 @@ export function PlanPane({ task }: { task: Task }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="shrink-0 text-meta text-secondary">计划 v{version}</span>
         <Status status={task.status} live={false} />
-        {!editing && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto shrink-0"
-            onClick={startEdit}
-            disabled={!editable || saveBlocked}
-            aria-describedby={
-              !editable ? "plan-edit-reason" : saveBlocked ? "plan-load-error" : undefined
-            }
-          >
-            {text.trim() ? "编辑" : "编写计划"}
-          </Button>
-        )}
-        {editing && (
-          <>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Keep the editor out while the two requests are in flight; the
+              plan must not change under the fixed approval message. */}
+          {!editing && approve.phase === "idle" && (
             <Button
               variant="outline"
               size="sm"
-              className="ml-auto shrink-0"
-              onClick={save}
-              disabled={busy}
+              className="shrink-0"
+              onClick={startEdit}
+              disabled={!editable || saveBlocked}
+              aria-describedby={
+                !editable ? "plan-edit-reason" : saveBlocked ? "plan-load-error" : undefined
+              }
             >
-              {busy ? "保存中…" : "保存计划"}
+              {text.trim() ? "编辑" : "编写计划"}
             </Button>
-            <Button size="sm" onClick={cancel} disabled={busy}>
-              取消
+          )}
+          {editing && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={save}
+                disabled={busy}
+              >
+                {busy ? "保存中…" : "保存计划"}
+              </Button>
+              <Button size="sm" onClick={cancel} disabled={busy}>
+                取消
+              </Button>
+            </>
+          )}
+          {approveAffordance.visible && (
+            <Button
+              variant="primary"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void approve.approve()}
+              disabled={!approveAffordance.enabled}
+              aria-describedby={
+                !approveAffordance.enabled && !approveAffordance.busy
+                  ? "plan-approve-reason"
+                  : undefined
+              }
+            >
+              {approveAffordance.label}
             </Button>
-          </>
-        )}
+          )}
+        </div>
       </div>
+
+      {approveAffordance.visible &&
+        !approveAffordance.enabled &&
+        !approveAffordance.busy && (
+          <p id="plan-approve-reason" className="text-meta text-tertiary">
+            {approveAffordance.reason}
+          </p>
+        )}
 
       {!editable && (
         <p id="plan-edit-reason" className="text-meta text-tertiary">
@@ -330,6 +374,24 @@ export function PlanPane({ task }: { task: Task }) {
         <p role="status" className="text-meta text-secondary">
           {note}
         </p>
+      )}
+
+      {approve.error && (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2 rounded-well border border-state-danger/30 bg-state-danger/5 px-3 py-2"
+        >
+          <span className="text-meta text-state-danger">{approve.error}</span>
+          {planAuthExpired ? (
+            <ReauthAction />
+          ) : (
+            <span className="text-meta text-tertiary">
+              {approve.retryPending
+                ? "点「重试发送」只补发消息。"
+                : "可再点「按计划执行」重试。"}
+            </span>
+          )}
+        </div>
       )}
 
       {conflict && (

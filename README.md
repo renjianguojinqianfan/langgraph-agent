@@ -27,7 +27,7 @@ agent ──有 tool call──> tool ──> agent
 - **一条 loop、一个 `agent` 节点**；模式只换 prompt 和工具面：`plan` = 只读 `explore` 档，`build` = 全部已挂载工具。默认 `build`，开关黏性。
 - **停下有三种落点**：本轮最后一次 `agent` 调用没有工具调用；收到停止请求或轮内步数到上限 → `INTERRUPTED`；LLM 错误 → `FAILED`。用户可见状态三值 `RUNNING / INTERRUPTED / FAILED`（`PENDING` 只是创建瞬间），没有「完成」。
 - **停下后可以继续说**：`POST /api/tasks/{id}/messages` 沿同一 `thread_id` / checkpoint 续跑并带上新消息；`POST /api/tasks/{id}/resume` 只用于已停下且存在 checkpoint 的任务，不带新消息。checkpoint 用 `SqliteSaver` + `durability="sync"`，格式 v2，v1 旧库按迁移文档 §2.4 拒绝挂载。
-- **计划是一个文件**：计划模式下模型把计划写成 Markdown，系统存到任务目录的 `.qianfan/plans/<task_id>.md`；计划区显示原文、可整份编辑（`PUT /api/tasks/{id}/plan`），外部编辑器改同样生效。执行时计划以一条消息进入对话。
+- **计划是一个文件**：计划模式下模型把计划写成 Markdown，系统存到任务目录的 `.qianfan/plans/<task_id>.md`；计划区显示原文、可整份编辑（`PUT /api/tasks/{id}/plan`），外部编辑器改同样生效。执行时计划以一条消息进入对话。计划正常停下后，计划页可点「按计划执行」，等价于切到执行模式并发送「按计划开始执行」；失败 / 执行模式停下 / 无计划不显示。
 - **危险动作**由设置里的 `policy_rules` + 一个钩子当场拒：不弹框、不进图重入；空表 = 不拦（`.env.example` 带一组保守起步规则，理由见 [docs/security.md](docs/security.md) §5）。
 
 ## 工作区
