@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { SSEvent, Task, TraceMarker } from "../types";
+import { SSEvent, Task, TaskMode, TraceMarker } from "../types";
 import { currentDir, setDirParam } from "../workspace";
 import { isLedgerType } from "../lib/eventLedger";
 import { shouldBumpListRevision } from "../lib/requestPlan";
@@ -62,6 +62,8 @@ interface TaskState {
   retryDetail: () => void;
   /** #256: mirror a saved plan version onto the task so PlanAnchor can't go stale. */
   setPlanVersion: (id: string, version: number) => void;
+  /** Mirror a successful mode switch without fabricating a full snapshot. */
+  setTaskMode: (id: string, mode: TaskMode) => void;
   /** #256: a 401 answered on one face; that face offers re-login while set. */
   setAuthExpired: (source: "list" | "detail" | "plan", expired: boolean) => void;
 }
@@ -135,6 +137,17 @@ export const useTaskStore = create<TaskState>((set) => ({
       const prev = state.detail[id];
       if (!prev || prev.plan_version === version) return {};
       const next = { ...prev, plan_version: version };
+      return {
+        detail: { ...state.detail, [id]: next },
+        tasks: state.tasks.map((t) => (t.id === id ? next : t)),
+      };
+    }),
+
+  setTaskMode: (id, mode) =>
+    set((state) => {
+      const prev = state.detail[id];
+      if (!prev || prev.mode === mode) return {};
+      const next = { ...prev, mode };
       return {
         detail: { ...state.detail, [id]: next },
         tasks: state.tasks.map((t) => (t.id === id ? next : t)),

@@ -28,20 +28,18 @@ export interface ApprovePlanInput {
 export interface ApprovePlanAffordance {
   visible: boolean;
   enabled: boolean;
-  retry: boolean;
   busy: boolean;
   label: string;
   reason: string;
 }
 
-function hidden(reason: string): ApprovePlanAffordance {
+function hidden(): ApprovePlanAffordance {
   return {
     visible: false,
     enabled: false,
-    retry: false,
     busy: false,
     label: "",
-    reason,
+    reason: "",
   };
 }
 
@@ -51,7 +49,6 @@ function shown(
   return {
     visible: true,
     enabled: false,
-    retry: false,
     busy: false,
     reason: "",
     ...overrides,
@@ -73,40 +70,33 @@ export function approvePlanAffordance(input: ApprovePlanInput): ApprovePlanAffor
     !input.authExpired;
 
   if (input.phase !== "idle") {
-    if (!ready) return hidden("正在处理上一个动作…");
+    if (!ready) return hidden();
     return shown({
       enabled: false,
-      retry: input.retryPending,
       busy: true,
       label: input.phase === "mode" ? "正在切到执行…" : "正在发送…",
-      reason:
-        input.phase === "mode"
-          ? "正在切到执行模式…"
-          : "正在发送「按计划开始执行」…",
     });
   }
 
-  if (input.status === "RUNNING" || input.status === "PENDING") {
-    return hidden("任务运行中，计划只读");
-  }
-  if (input.status === "FAILED") return hidden("失败任务用输入框续说");
-  if (input.loading) return hidden("计划加载中");
-  if (input.loadError) return hidden("计划读取失败，先重试读取");
-  if (input.authExpired) return hidden("登录已过期，先重新登录");
-  if (input.planText.trim() === "") return hidden("尚无计划");
+  if (input.status === "RUNNING" || input.status === "PENDING") return hidden();
+  if (input.status === "FAILED") return hidden();
+  if (input.loading) return hidden();
+  if (input.loadError) return hidden();
+  if (input.authExpired) return hidden();
 
   if (input.retryPending) {
+    if (input.planText.trim() === "") return hidden();
     return shown({
       enabled: !input.editing,
-      retry: true,
       label: "重试发送",
-      reason: input.editing ? "先保存或取消编辑" : "上次已切到执行，消息未发出",
+      reason: input.editing ? "先保存或取消编辑" : "",
     });
   }
 
-  if (input.mode !== "plan") {
-    return hidden("已在执行模式；用输入框继续");
-  }
+  if (input.mode !== "plan") return hidden();
+  // The editor draft may be empty while the saved plan is not. Editing wins
+  // over the empty check so the button stays disabled with a save reason
+  // instead of vanishing as "尚无计划".
   if (input.editing) {
     return shown({
       enabled: false,
@@ -114,13 +104,14 @@ export function approvePlanAffordance(input: ApprovePlanInput): ApprovePlanAffor
       reason: "先保存或取消编辑",
     });
   }
+  if (input.planText.trim() === "") return hidden();
   return shown({ enabled: true, label: "按计划执行" });
 }
 
 export interface ApprovePlanDeps {
   putMode: () => Promise<{ ok: boolean; detail: string }>;
   sendMessage: () => Promise<{ ok: boolean; detail: string; task: Task | null }>;
-  getTask: () => Promise<{ task: Task | null; status: number; detail: string }>;
+  getTask: () => Promise<{ task: Task | null }>;
   /** Called after the mode switch succeeds, before the message is sent. */
   onModeChanged?: () => void;
 }
@@ -144,7 +135,14 @@ export async function runApprovePlan(
   if (!retry) {
     const mode = await deps.putMode();
     if (!mode.ok) {
-      return { kind: "mode-error", message: `切换模式失败：${mode.detail}` };
+      // Probe the task read so a 401 on the mode switch can set the plan
+      // face's re-login flag; the hook owns that side effect. The pane adds
+      // the matching next step (re-login vs retry the button).
+      await deps.getTask();
+      return {
+        kind: "mode-error",
+        message: `切换模式失败：${mode.detail}`,
+      };
     }
     deps.onModeChanged?.();
   }

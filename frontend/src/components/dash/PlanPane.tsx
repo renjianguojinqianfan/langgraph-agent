@@ -73,7 +73,9 @@ export function PlanPane({ task }: { task: Task }) {
   const approveAffordance = approvePlanAffordance({
     status: task.status,
     mode: task.mode,
-    planText: text,
+    // While editing, the saved text is what the file still holds; the draft
+    // must not make the affordance vanish or look ready.
+    planText: editing ? loaded : text,
     editing,
     loading,
     loadError,
@@ -277,6 +279,8 @@ export function PlanPane({ task }: { task: Task }) {
         <span className="shrink-0 text-meta text-secondary">计划 v{version}</span>
         <Status status={task.status} live={false} />
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Keep the editor out while the two requests are in flight; the
+              plan must not change under the fixed approval message. */}
           {!editing && approve.phase === "idle" && (
             <Button
               variant="outline"
@@ -378,12 +382,15 @@ export function PlanPane({ task }: { task: Task }) {
           className="flex flex-col items-start gap-2 rounded-well border border-state-danger/30 bg-state-danger/5 px-3 py-2"
         >
           <span className="text-meta text-state-danger">{approve.error}</span>
-          {approve.retryPending && !planAuthExpired && (
+          {planAuthExpired ? (
+            <ReauthAction />
+          ) : (
             <span className="text-meta text-tertiary">
-              点「重试发送」只补发消息。
+              {approve.retryPending
+                ? "点「重试发送」只补发消息。"
+                : "可再点「按计划执行」重试。"}
             </span>
           )}
-          {planAuthExpired && <ReauthAction />}
         </div>
       )}
 

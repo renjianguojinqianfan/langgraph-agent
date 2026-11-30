@@ -24,6 +24,7 @@ export function useApprovePlan(task: Task) {
   const [retryPending, setRetryPending] = useState(false);
   const [error, setError] = useState("");
   const upsertTask = useTaskStore((s) => s.upsertTask);
+  const setTaskMode = useTaskStore((s) => s.setTaskMode);
   const setAuthExpired = useTaskStore((s) => s.setAuthExpired);
   const taskIdRef = useRef(task.id);
   taskIdRef.current = task.id;
@@ -79,12 +80,12 @@ export function useApprovePlan(task: Task) {
         getTask: async () => {
           const r = await getTaskSnapshot(id);
           if (r.status === 401) setAuthExpired("plan", true);
-          return { task: r.data, status: r.status, detail: r.detail };
+          return { task: r.data };
         },
         onModeChanged: () => {
-          // The mode switch already succeeded on the server; mirror it locally
-          // so the header and the button face do not keep saying "plan".
-          upsertTask({ ...task, mode: "build" });
+          // The mode switch already succeeded on the server; mirror just the
+          // mode instead of fabricating a full Task snapshot.
+          setTaskMode(id, "build");
           if (taskIdRef.current === id) setPhase("send");
         },
       };
@@ -109,7 +110,7 @@ export function useApprovePlan(task: Task) {
       runningRef.current = false;
       if (taskIdRef.current === id) setPhase("idle");
     }
-  }, [phase, retryPending, task, upsertTask, setAuthExpired]);
+  }, [phase, retryPending, task, setTaskMode, upsertTask, setAuthExpired]);
 
   return { phase, retryPending, error, approve };
 }
