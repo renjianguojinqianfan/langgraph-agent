@@ -278,6 +278,7 @@ checkpoint 采用 `SqliteSaver` + `durability="sync"`（`task_manager.py` 的 `_
 - `build` 模式：`EXECUTOR_SYSTEM` + 全部已挂载工具；计划以**一条对话消息**进入上下文，不是 system 块。
 - **计划文件是唯一来源**：`<任务目录>/.qianfan/plans/<task_id>.md`；版本与内容 hash 记在 `Task.plan_version` / `plan_hash`。计划只在**一轮开始**与**每次压缩后**核对；版本变动时在对话里留**恰好一条**灰字 `计划已更新到第 N 版。`。
 - 停下时可整份编辑：页面的计划区走 `PUT /api/tasks/{id}/plan` 写回文件，外部编辑器改同一文件同样生效；下一条消息按文件当前内容跑。
+- 计划正常停下时，前端计划页提供「按计划执行」：`PUT /api/tasks/{id}/mode {build}` + `POST /api/tasks/{id}/messages {input:"按计划开始执行"}`，不新增后端路由。第二步失败时刷新任务快照：已 RUNNING / PENDING 视为成功，否则按钮变「重试发送」。
 - `.qianfan/.gitignore` 内容为 `*`，工作区文件列表会跳过它，不污染用户的 `git status`。
 
 ### 4.4 上下文供给链
