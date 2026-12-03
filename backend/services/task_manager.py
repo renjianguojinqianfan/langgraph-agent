@@ -1264,9 +1264,9 @@ class TaskManager:
     def round_max_steps_for(self, task_id: str) -> int:
         """The value frozen when ``task_id``'s current round was built.
 
-        A direct/unit call outside a built parent round has no snapshot; it
-        reads the current effective value. Production parent rounds always set
-        the map in ``_build_runtime`` before any tool can spawn.
+        A task that has never built a round has no snapshot and reads the
+        current effective value (direct/unit calls). Production parent rounds
+        write the map in ``_build_runtime`` before any tool can spawn.
         """
         with self._lock:
             return self._round_max_steps.get(

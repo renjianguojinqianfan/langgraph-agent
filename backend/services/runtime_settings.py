@@ -91,6 +91,9 @@ class RuntimeSettingsStore:
                 with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(text)
                 # Windows AV / concurrent readers can hold the target briefly.
+                # Same bounded-retry family as plugins_store.save_plugins_config
+                # (5 attempts, 0.05s x attempt); kept local because the stores
+                # own different validation/error contracts. Keep them in sync.
                 for attempt in range(5):
                     try:
                         os.replace(tmp, path)

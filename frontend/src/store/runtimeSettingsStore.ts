@@ -36,6 +36,8 @@ function saveFailure(detail: string): string {
  * pretends the value changed.
  */
 export const useRuntimeSettingsStore = create<RuntimeSettingsState>((set, get) => {
+  // Same generation guard as pluginsStore (#308 M2): a save invalidates an
+  // in-flight refresh, and refresh refuses to start while a save is running.
   let requestGen = 0;
 
   return {
