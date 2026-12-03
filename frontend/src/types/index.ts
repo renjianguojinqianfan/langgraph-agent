@@ -319,6 +319,16 @@ export interface ProviderUpdateRequest {
   key?: string;
 }
 
+// --- #364b: global runtime settings (data/runtime.json) ---
+
+/** Where the effective global max_steps came from. */
+export type RuntimeSettingsSource = "file" | "env" | "default";
+
+export interface RuntimeSettingsData {
+  max_steps: number;
+  source: RuntimeSettingsSource;
+}
+
 // --- #67 P4-2: plugin packages / presets (data/plugins.json) ---
 
 /** One fixed preset: its package membership. The id is server-authoritative

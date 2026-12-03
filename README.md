@@ -44,6 +44,7 @@ agent ──有 tool call──> tool ──> agent
 - **失败与上下文**：工具调用只执行一次（不自动重试、不熔断），失败原因原样回模型；两层 `AGENTS.md` 注入、工具结果逐出与上下文压缩。见 [architecture §4.4 / §4.5](docs/architecture.md#44-上下文供给链)。
 - **工作区文件与变更**：Files 树列出按 `.gitignore` 可见的文件，只读预览 / 下载；有 `write` / `edit` 变更的轮次出变更卡，review 页签看 unified / split 差异（不是 git diff）。见 [frontend-design §3–§4](docs/frontend-design.md#3-布局与三栏职责)。
 - **计划与续说**：计划文件可整份改；停下后 `messages` 带新消息续说，`resume` 不带。见 [使用手册](docs/usage.md#4-计划续说与续跑)。
+- **运行上限**：设置页「运行」区查看 / 修改每轮 `max_steps`（仅正整数，无额外业务硬顶，也没有无限模式）；保存后下一轮生效，运行中的轮不变，重启保留；`data/runtime.json` 优先于 `.env`。见 [使用手册 §4](docs/usage.md#4-计划续说与续跑)。
 - **终端与技能**：`qianfan repl` 是共享后台的薄客户端；输入框 `/` 唤起命令菜单；技能按 home + 任务目录两层发现。见 [使用手册](docs/usage.md#3-终端qianfan-repl) 与 [§7](docs/usage.md#7-技能与命令菜单)。
 - **观测**：SSE 事件流 + JSONL trace；Trace 区可按模型调用展开请求 / 响应 / 错误，回放 / 导出。见 [使用手册](docs/usage.md#8-观测与排障)。
 

@@ -72,6 +72,10 @@ class SubAgentHost(AgentHost, Protocol):
         """This round's pinned (model id, client), or None before it is pinned."""
         ...
 
+    def round_max_steps_for(self, task_id: str) -> int:
+        """The max_steps frozen at the parent round's start (#364b)."""
+        ...
+
     def get_task(self, task_id: str) -> Optional[Task]:
         """The live task record, or None when it does not exist."""
         ...

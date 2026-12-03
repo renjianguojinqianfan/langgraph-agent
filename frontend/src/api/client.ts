@@ -17,6 +17,7 @@ import {
   ProviderDiscoverRequest,
   ProvidersData,
   ProviderUpdateRequest,
+  RuntimeSettingsData,
   SSEvent,
   SkillInfo,
   Task,
@@ -200,6 +201,16 @@ export const deleteWorkspaceTasks = (dir: string) =>
 
 export const stopTask = (id: string) =>
   req<{ ok: boolean; status: string }>(`/tasks/${id}/stop`, { method: "POST" });
+
+/** #364b: global runtime setting; the next round reads the saved value. */
+export const getRuntimeSettings = () =>
+  req<RuntimeSettingsData>("/runtime-settings");
+
+export const putRuntimeSettings = (max_steps: number) =>
+  req<RuntimeSettingsData>("/runtime-settings", {
+    method: "PUT",
+    body: JSON.stringify({ max_steps }),
+  });
 
 /** Resume an INTERRUPTED task from its checkpoint without adding a user turn. */
 export const resumeTask = (id: string) =>

@@ -69,6 +69,7 @@ from .event_bus import EventBus
 from .model_store import IMPLEMENTED_PROTOCOLS, ModelStore, ResolvedModel
 from .persistence import Persistence, PersistenceError
 from .plugins_store import EffectivePluginsConfig, resolve_effective_plugins
+from .runtime_settings import RuntimeSettingsSnapshot, RuntimeSettingsStore
 from .trace import TraceRecorder
 
 if TYPE_CHECKING:  # 只给类型检查器：运行期 McpClientManager 由 _load_mcp_tools 懒加载
@@ -215,6 +216,9 @@ class TaskManager:
         plugins: Optional[EffectivePluginsConfig] = None,
     ) -> None:
         self.settings = settings
+        # #364b: one global runtime setting, read before any round/runtime is
+        # built. A malformed file fails startup readably instead of resetting.
+        self.runtime_settings = RuntimeSettingsStore(settings)
         self.event_bus = event_bus
         self.persistence = persistence
         #: Where a task without an explicit workspace runs. ``backend.main``
@@ -233,6 +237,9 @@ class TaskManager:
         self._known_secrets: set[str] = set()
         #: The (model entry id, client) a round is pinned to; subagents inherit it.
         self._round_models: Dict[str, tuple[str, LLMClient]] = {}
+        #: #364b: the max_steps frozen at each parent round's start. Subagents
+        #: spawned by that round inherit it even if the global setting changes.
+        self._round_max_steps: Dict[str, int] = {}
         # D-53/D-56 (#67): global capability-package combination, resolved once
         # at manager construction. Precedence: explicit `packages` (test seam) >
         # the runtime's resolved `plugins` config (file/CLI) > resolve from
@@ -1250,6 +1257,22 @@ class TaskManager:
         """Directory a task without an explicit workspace runs in (#345)."""
         return self._default_workspace
 
+    def save_runtime_max_steps(self, max_steps: int) -> RuntimeSettingsSnapshot:
+        """Persist + cache the global value; the next round reads it."""
+        return self.runtime_settings.save(max_steps)
+
+    def round_max_steps_for(self, task_id: str) -> int:
+        """The value frozen when ``task_id``'s current round was built.
+
+        A task that has never built a round has no snapshot and reads the
+        current effective value (direct/unit calls). Production parent rounds
+        write the map in ``_build_runtime`` before any tool can spawn.
+        """
+        with self._lock:
+            return self._round_max_steps.get(
+                task_id, self.runtime_settings.max_steps
+            )
+
     def get_task(self, task_id: str) -> Optional[Task]:
         return self.persistence.load_task(task_id)
 
@@ -1341,6 +1364,7 @@ class TaskManager:
             self._active_states.pop(task_id, None)
             self._stop_flags.pop(task_id, None)
             self._round_models.pop(task_id, None)
+            self._round_max_steps.pop(task_id, None)
             self._interrupt_announced.discard(task_id)
             self._threads.pop(task_id, None)
         changes_removed = self.changes.cleanup_task(task_id)
@@ -1485,13 +1509,18 @@ class TaskManager:
     def _build_runtime(self, task: Task) -> AgentRuntime:
         """The per-round runtime; the three entries share this assembly."""
         model_id = self.model_id_for(task)
+        max_steps = self.runtime_settings.max_steps
+        # Freeze the round value before a tool can spawn; a mid-round global
+        # save must not leak into a later-spawned subagent.
+        with self._lock:
+            self._round_max_steps[task.id] = max_steps
         return AgentRuntime(
             task_id=task.id,
             task_manager=self,
             llm=self._pin_round_model(task),
             tools=self._tools,
             tool_schemas=self._tool_schemas,
-            max_steps=self.settings.max_steps,
+            max_steps=max_steps,
             model_profile=model_id,
             reasoning_scope=self.reasoning_scope_for(model_id),
             packages=self.packages,
@@ -1700,7 +1729,9 @@ class TaskManager:
         """
         return {
             "configurable": {"thread_id": task_id},
-            "recursion_limit": self.settings.max_steps * 8 + 20,
+            # Same round-start snapshot as the runtime (and subagents): a save
+            # between _build_runtime and invoke cannot resize this round's cap.
+            "recursion_limit": self.round_max_steps_for(task_id) * 8 + 20,
         }
 
     def _has_checkpoint(self, task_id: str) -> bool:
@@ -1850,7 +1881,9 @@ class TaskManager:
                 ),
             }
             if candidate.stop_reason == STOP_REASON_STEP_BUDGET:
-                interrupted["limit"] = int(self.settings.max_steps)
+                # The round-start snapshot, not the live setting (and not a
+                # round_steps coincidence): a mid-round save cannot rewrite it.
+                interrupted["limit"] = self.round_max_steps_for(candidate.id)
             self.event_bus.publish(
                 candidate.id,
                 "task_interrupted",
