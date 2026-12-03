@@ -198,6 +198,24 @@ def test_running_runtime_keeps_its_value_and_next_runtime_uses_new_value(tmp_pat
     assert tm._thread_config(task.id)["recursion_limit"] == 36
 
 
+def test_thread_config_uses_round_snapshot_not_live_value(tmp_path):
+    """A save after _build_runtime but before invoke keeps this round's cap."""
+    settings = make_settings(tmp_path, max_steps=50)
+    tm = make_manager(settings)
+    task = _task(settings)
+
+    runtime = tm._build_runtime(task)
+    tm.save_runtime_max_steps(2)
+
+    # The running round's runtime and invocation config stay on the frozen 50.
+    assert runtime.max_steps == 50
+    assert tm._thread_config(task.id)["recursion_limit"] == 50 * 8 + 20
+
+    # Only the next round rebuilds against the saved value.
+    tm._build_runtime(task)
+    assert tm._thread_config(task.id)["recursion_limit"] == 2 * 8 + 20
+
+
 def test_current_round_closing_and_event_limit_use_the_frozen_value(tmp_path):
     """Mid-round save must not rewrite the closing text or event limit."""
     settings = make_settings(tmp_path, max_steps=50)

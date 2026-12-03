@@ -23,6 +23,19 @@ export function parseMaxSteps(raw: string): ParsedMaxSteps {
   return { ok: true, value };
 }
 
+/**
+ * Whether a late/refreshed snapshot may replace the draft. `adopted` is the
+ * value the draft was last seeded from; any other raw text (including empty or
+ * invalid) is the user's unsaved edit and must survive. The save path re-seeds
+ * explicitly after a successful PUT.
+ */
+export function shouldAdoptRuntimeSnapshot(
+  adopted: number | null,
+  draft: string
+): boolean {
+  return adopted === null || draft === String(adopted);
+}
+
 export function runtimeSourceLabel(source: RuntimeSettingsSource): string {
   switch (source) {
     case "file":

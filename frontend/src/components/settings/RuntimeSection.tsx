@@ -1,10 +1,12 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   MAX_STEPS_MIN,
   parseMaxSteps,
   runtimeSourceLabel,
+  shouldAdoptRuntimeSnapshot,
 } from "../../lib/runtimeSettings";
 import { useRuntimeSettingsStore } from "../../store/runtimeSettingsStore";
+import type { RuntimeSettingsData } from "../../types";
 import { Button } from "../ui/Button";
 
 /**
@@ -24,13 +26,29 @@ export function RuntimeSection() {
 
   const [draft, setDraft] = useState("");
   const baseId = useId();
+  // The value the draft was last seeded from, and the latest raw draft.
+  const baseRef = useRef<number | null>(null);
+  const draftRef = useRef("");
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
   useEffect(() => {
-    if (data) setDraft(String(data.max_steps));
+    draftRef.current = draft;
+  }, [draft]);
+
+  const adopt = (snapshot: RuntimeSettingsData) => {
+    baseRef.current = snapshot.max_steps;
+    setDraft(String(snapshot.max_steps));
+  };
+
+  // A late refresh may only replace a clean draft; unsaved text must survive.
+  useEffect(() => {
+    if (!data) return;
+    if (!shouldAdoptRuntimeSnapshot(baseRef.current, draftRef.current)) return;
+    adopt(data);
+    // adopt is render-scoped; data is the trigger that matters here.
   }, [data]);
 
   const parsed = parseMaxSteps(draft);
@@ -38,7 +56,11 @@ export function RuntimeSection() {
 
   const submit = async () => {
     if (!parsed.ok || saving) return;
-    await save(parsed.value);
+    const ok = await save(parsed.value);
+    if (!ok) return;
+    // The PUT response is authoritative: re-seed the draft from it.
+    const fresh = useRuntimeSettingsStore.getState().data;
+    if (fresh) adopt(fresh);
   };
 
   return (

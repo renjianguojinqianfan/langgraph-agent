@@ -1729,7 +1729,9 @@ class TaskManager:
         """
         return {
             "configurable": {"thread_id": task_id},
-            "recursion_limit": self.runtime_settings.max_steps * 8 + 20,
+            # Same round-start snapshot as the runtime (and subagents): a save
+            # between _build_runtime and invoke cannot resize this round's cap.
+            "recursion_limit": self.round_max_steps_for(task_id) * 8 + 20,
         }
 
     def _has_checkpoint(self, task_id: str) -> bool:
