@@ -967,12 +967,13 @@ class AgentRuntime:
         round — is never rewritten (#255).
         """
         existing = str(state.get("stop_reason") or "")
-        if state.get("stop_requested"):
-            state["status"] = "INTERRUPTED"
-            reason = STOP_REASON_USER_STOP
-        elif state.get("error"):
+        # §3.1 priority: an error is FAILED even if a stop flag raced it.
+        if state.get("error"):
             state["status"] = "FAILED"
             reason = ""
+        elif state.get("stop_requested"):
+            state["status"] = "INTERRUPTED"
+            reason = STOP_REASON_USER_STOP
         else:
             state["status"] = "INTERRUPTED"
             if existing == STOP_REASON_STEP_BUDGET:

@@ -777,6 +777,81 @@ def test_finish_step_budget_is_idempotent(tmp_path: Path) -> None:
     ) == 1
 
 
+def test_error_wins_over_stop_requested(tmp_path: Path) -> None:
+    """Spec §3.1: an error is FAILED even when a stop flag is also set."""
+    settings = make_settings(tmp_path)
+    runtime = AgentRuntime(
+        "t1",
+        make_agent_host(settings),
+        llm=MockLLMClient(),
+        tools=[],
+        tool_schemas=[],
+        max_steps=5,
+    )
+    state = _state(stop_requested=True, error="boom")
+
+    runtime.finish(state)
+
+    assert state["status"] == "FAILED"
+    assert state["stop_reason"] == ""
+    assert state["final_answer"] == ""
+    assert not any(
+        message.get("role") == "assistant" for message in state["messages"]
+    )
+
+
+def test_step_budget_second_round_does_not_duplicate_closing_and_trace_matches(
+    tmp_path: Path,
+) -> None:
+    """Spec §8.1: one closing per round; trace payload equals the event payload."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True, max_steps=2)
+    bus = EventBus()
+    tm = make_manager(settings, _LoopingLLM(), event_bus=bus)
+
+    task_id = tm.create_task(title="budget", user_input="loop")
+    first = _wait_parked(tm, task_id)
+    assert first is not None
+    first_closing = first.final_answer
+
+    tm.send_message(task_id, "keep going")
+    second = _wait_parked(tm, task_id)
+    assert second is not None
+    assert second.status == TaskStatus.INTERRUPTED
+    assert second.stop_reason == "step_budget"
+    assert [turn.role for turn in second.conversation] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert [
+        turn.content
+        for turn in second.conversation
+        if turn.role == "assistant"
+    ] == [first_closing, second.final_answer]
+    assert first_closing == second.final_answer
+
+    trace_path = settings.trace_path / f"{task_id}.jsonl"
+    trace_events = [
+        json.loads(line)
+        for line in trace_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    trace_interrupts = [
+        event for event in trace_events if event["type"] == "task_interrupted"
+    ]
+    bus_interrupts = [
+        event
+        for event in bus.replay(task_id)
+        if event["type"] == "task_interrupted"
+    ]
+    assert len(trace_interrupts) == len(bus_interrupts) == 2
+    for trace_event, bus_event in zip(trace_interrupts, bus_interrupts):
+        assert trace_event["data"] == bus_event["data"]
+        assert trace_event["data"]["stop_reason"] == "step_budget"
+        assert trace_event["data"]["limit"] == 2
+
+
 def test_task_without_stop_reason_defaults_empty(tmp_path: Path) -> None:
     """Old tasks.json records have no stop_reason; the model default is empty."""
     task = Task(

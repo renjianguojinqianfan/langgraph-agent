@@ -6,7 +6,7 @@ import { TaskHeader } from "./center/TaskHeader";
 import { TraceFace } from "./dash/TraceFace";
 import { Task } from "../types";
 import { apiErrorText, getTaskSnapshot, resumeTask } from "../api/client";
-import { BACKEND_UNREACHABLE } from "../lib/copy";
+import { resumeStepBudget } from "../lib/resumeStepBudget";
 import { isStepBudgetParked } from "../lib/stopReason";
 import { useTaskStore } from "../store/taskStore";
 import { Button } from "./ui/Button";
@@ -66,17 +66,24 @@ export function TaskPanel({
     setResumePending(true);
     setResumeError("");
     try {
-      const result = await resumeTask(task.id);
-      if (!result.data?.ok) {
-        setResumeError(apiErrorText(result));
+      const outcome = await resumeStepBudget({
+        resume: async () => {
+          const result = await resumeTask(task.id);
+          return { ok: !!result.data?.ok, detail: apiErrorText(result) };
+        },
+        // The SSE task_resumed will clear stop_reason; this snapshot covers a
+        // slow/reconnecting stream. No retry: one user click is one request.
+        getTask: async () => {
+          const snapshot = await getTaskSnapshot(task.id);
+          return { task: snapshot.data };
+        },
+      });
+      if (outcome.kind === "error") {
+        // Do not upsert / mutate: the parked task and its stop_reason stay.
+        setResumeError(outcome.message);
         return;
       }
-      // The SSE task_resumed will clear stop_reason; this snapshot covers a
-      // slow/reconnecting stream. No retry: one user click is one request.
-      const snapshot = await getTaskSnapshot(task.id);
-      if (snapshot.data) upsertTask(snapshot.data);
-    } catch {
-      setResumeError(BACKEND_UNREACHABLE);
+      if (outcome.task) upsertTask(outcome.task);
     } finally {
       resumeRef.current = false;
       setResumePending(false);
