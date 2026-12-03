@@ -1,0 +1,52 @@
+{
+  "id": "143e06be23e744dea7841947017a531e",
+  "title": "364a user-stop check: run a long sleep",
+  "status": "INTERRUPTED",
+  "mode": "build",
+  "model": "default",
+  "workspace": "<user>\\AppData\\Local\\Temp\\opencode\\364a-verify-20261203\\workspace",
+  "plan_version": 0,
+  "final_answer": "",
+  "error": null,
+  "steps": [
+    {
+      "index": 1,
+      "round": 1,
+      "thought": "Step 1: acting.",
+      "reasoning": "",
+      "tool_calls": [
+        {
+          "id": "call_slow",
+          "tool_name": "shell",
+          "input": {
+            "command": "Start-Sleep -Seconds 45",
+            "timeout": 60
+          },
+          "output": {
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 1,
+            "cwd": "<user>\\AppData\\Local\\Temp\\opencode\\364a-verify-20261203\\workspace",
+            "shell": "pwsh",
+            "shell_path": "<user>\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.EXE",
+            "timed_out": false,
+            "stopped": true,
+            "truncated": false
+          },
+          "status": "failed",
+          "error": "command stopped: task stop requested"
+        }
+      ],
+      "status": "done"
+    }
+  ],
+  "conversation": [
+    {
+      "role": "user",
+      "content": "364a user-stop check: run a long sleep"
+    }
+  ],
+  "subtasks": [],
+  "created_at": "2026-12-03T12:52:13.931419+00:00",
+  "updated_at": "2026-12-03T12:52:19.152046+00:00"
+}

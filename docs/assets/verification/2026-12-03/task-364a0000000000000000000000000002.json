@@ -1,0 +1,91 @@
+{
+  "id": "364a0000000000000000000000000002",
+  "title": "364a legacy failed",
+  "status": "INTERRUPTED",
+  "mode": "build",
+  "model": "default",
+  "workspace": "<user>\\AppData\\Local\\Temp\\opencode\\364a-verify-20261203\\workspace",
+  "plan_version": 0,
+  "final_answer": "",
+  "error": null,
+  "steps": [
+    {
+      "index": 1,
+      "round": 1,
+      "thought": "Step 1: acting.",
+      "reasoning": "",
+      "tool_calls": [
+        {
+          "id": "call_b1",
+          "tool_name": "write",
+          "input": {
+            "path": "budget-1.txt",
+            "content": "step one"
+          },
+          "output": {
+            "path": "<user>\\AppData\\Local\\Temp\\opencode\\364a-verify-20261203\\workspace\\budget-1.txt",
+            "size": 8
+          },
+          "status": "success",
+          "error": ""
+        }
+      ],
+      "status": "done"
+    },
+    {
+      "index": 2,
+      "round": 1,
+      "thought": "Step 2: acting.",
+      "reasoning": "",
+      "tool_calls": [
+        {
+          "id": "call_b2",
+          "tool_name": "write",
+          "input": {
+            "path": "budget-2.txt",
+            "content": "step two"
+          },
+          "output": {
+            "path": "<user>\\AppData\\Local\\Temp\\opencode\\364a-verify-20261203\\workspace\\budget-2.txt",
+            "size": 8
+          },
+          "status": "success",
+          "error": ""
+        }
+      ],
+      "status": "done"
+    },
+    {
+      "index": 3,
+      "round": 1,
+      "thought": "Step 3: acting.",
+      "reasoning": "",
+      "tool_calls": [
+        {
+          "id": "call_b3",
+          "tool_name": "write",
+          "input": {
+            "path": "budget-3.txt",
+            "content": "step three"
+          },
+          "output": {
+            "path": "<user>\\AppData\\Local\\Temp\\opencode\\364a-verify-20261203\\workspace\\budget-3.txt",
+            "size": 10
+          },
+          "status": "failed",
+          "error": "legacy failure"
+        }
+      ],
+      "status": "failed"
+    }
+  ],
+  "conversation": [
+    {
+      "role": "user",
+      "content": "364a history check: write five files then wait for user"
+    }
+  ],
+  "subtasks": [],
+  "created_at": "2026-11-20T10:00:00+00:00",
+  "updated_at": "2026-11-20T10:01:00+00:00"
+}
