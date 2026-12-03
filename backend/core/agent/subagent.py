@@ -330,6 +330,11 @@ class SubAgentExecutor:
         """The declared tier of the parent face (see :func:`resolve_tool_face`)."""
         return resolve_tool_face(self.tm.tool_face, spec.tier, spec.tools)
 
+    def _effective_max_steps(self) -> int:
+        """Read the manager's current runtime value; tests may use a bare host."""
+        getter = getattr(self.tm, "effective_max_steps", None)
+        return int(getter) if getter is not None else int(self.settings.max_steps)
+
     def _exec_one(
         self, spec: SubTaskSpec, parent_workspace: Optional[Path] = None
     ) -> SubTaskResult:
@@ -401,7 +406,7 @@ class SubAgentExecutor:
                 llm=llm,
                 tools=tools,
                 tool_schemas=schemas,
-                max_steps=self.settings.max_steps,
+                max_steps=self._effective_max_steps(),
                 parent_task_id=spec.parent_task_id,  # Issue #60: obey the parent's stop
                 model_profile=model_profile,
                 reasoning_scope=reasoning_scope,
@@ -419,7 +424,7 @@ class SubAgentExecutor:
 
             graph = build_graph(runtime)
             # The loop spends two nodes per cycle (agent → tool); lift the default
-            # recursion limit (25) so deep subtasks honor settings.max_steps.
+            # recursion limit (25) so deep subtasks honor the effective budget.
             #
             # No checkpointer here, and deliberately no ``durability=`` either
             # (langgraph 1.x): subtasks are never resumed — they fold into the
@@ -427,7 +432,7 @@ class SubAgentExecutor:
             # no effect when no checkpointer is present.
             final = graph.invoke(
                 state,
-                {"recursion_limit": self.settings.max_steps * 4 + 10},
+                {"recursion_limit": self._effective_max_steps() * 4 + 10},
             )
 
             summary = final.get("final_answer", "") or "(no final answer)"

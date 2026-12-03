@@ -270,6 +270,12 @@ class AuthTokenResponse(BaseModel):
 
 
 # ── #67 P4-2: capability packages / presets ──
+class RuntimeSettingsUpdateRequest(BaseModel):
+    """PUT /api/runtime-settings body. #364b has no upper bound by design."""
+
+    max_steps: int = Field(ge=1)
+
+
 class PluginsUpdateRequest(BaseModel):
     """PUT /api/plugins body: a full preset + per-package overrides.
 

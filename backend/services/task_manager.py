@@ -69,6 +69,7 @@ from .event_bus import EventBus
 from .model_store import IMPLEMENTED_PROTOCOLS, ModelStore, ResolvedModel
 from .persistence import Persistence, PersistenceError
 from .plugins_store import EffectivePluginsConfig, resolve_effective_plugins
+from .runtime_settings import RuntimeSettingsSnapshot, RuntimeSettingsStore
 from .trace import TraceRecorder
 
 if TYPE_CHECKING:  # 只给类型检查器：运行期 McpClientManager 由 _load_mcp_tools 懒加载
@@ -215,6 +216,9 @@ class TaskManager:
         plugins: Optional[EffectivePluginsConfig] = None,
     ) -> None:
         self.settings = settings
+        # #364b: one global runtime setting, read before any round/runtime is
+        # built. A malformed file fails startup readably instead of resetting.
+        self.runtime_settings = RuntimeSettingsStore(settings)
         self.event_bus = event_bus
         self.persistence = persistence
         #: Where a task without an explicit workspace runs. ``backend.main``
@@ -1250,6 +1254,15 @@ class TaskManager:
         """Directory a task without an explicit workspace runs in (#345)."""
         return self._default_workspace
 
+    @property
+    def effective_max_steps(self) -> int:
+        """The one value ``_build_runtime`` / subagents / recursion use (#364b)."""
+        return self.runtime_settings.max_steps
+
+    def save_runtime_max_steps(self, max_steps: int) -> RuntimeSettingsSnapshot:
+        """Persist + cache the global value; the next round reads it."""
+        return self.runtime_settings.save(max_steps)
+
     def get_task(self, task_id: str) -> Optional[Task]:
         return self.persistence.load_task(task_id)
 
@@ -1491,7 +1504,7 @@ class TaskManager:
             llm=self._pin_round_model(task),
             tools=self._tools,
             tool_schemas=self._tool_schemas,
-            max_steps=self.settings.max_steps,
+            max_steps=self.runtime_settings.max_steps,
             model_profile=model_id,
             reasoning_scope=self.reasoning_scope_for(model_id),
             packages=self.packages,
@@ -1700,7 +1713,7 @@ class TaskManager:
         """
         return {
             "configurable": {"thread_id": task_id},
-            "recursion_limit": self.settings.max_steps * 8 + 20,
+            "recursion_limit": self.runtime_settings.max_steps * 8 + 20,
         }
 
     def _has_checkpoint(self, task_id: str) -> bool:
@@ -1850,7 +1863,11 @@ class TaskManager:
                 ),
             }
             if candidate.stop_reason == STOP_REASON_STEP_BUDGET:
-                interrupted["limit"] = int(self.settings.max_steps)
+                # Use the round that actually spent its budget, not a global
+                # setting that may have changed while it was running.
+                interrupted["limit"] = int(
+                    final.get("round_steps") or self.runtime_settings.max_steps
+                )
             self.event_bus.publish(
                 candidate.id,
                 "task_interrupted",

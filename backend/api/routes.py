@@ -51,6 +51,11 @@ from ..services.plugins_store import (
     restart_required,
     save_plugins_config,
 )
+from ..services.runtime_settings import (
+    RuntimeSettingsError,
+    RuntimeSettingsSnapshot,
+    RuntimeSettingsWriteError,
+)
 from ..services.server_control import stop_backend
 from ..services.task_manager import TaskManager
 from ..utils.logging import get_logger
@@ -65,6 +70,7 @@ from .schemas import (
     ProviderModelCreateRequest,
     ProviderModelUpdateRequest,
     ProviderUpdateRequest,
+    RuntimeSettingsUpdateRequest,
     SendMessageRequest,
     ServerStopRequest,
     TaskModelRequest,
@@ -1152,6 +1158,36 @@ def mcp_servers(request: Request, _auth: str = Depends(verify_token)) -> ApiResp
             ]
         }
     )
+
+
+# ── #364b: global runtime settings ──
+def _runtime_settings_data(snapshot: RuntimeSettingsSnapshot) -> dict:
+    """GET/PUT shape: effective value + source (file / env / default)."""
+    return {"max_steps": snapshot.max_steps, "source": snapshot.source}
+
+
+@router.get("/runtime-settings")
+def get_runtime_settings(
+    request: Request, _auth: str = Depends(verify_token)
+) -> ApiResponse:
+    snapshot = _tm(request).runtime_settings.snapshot()
+    return _envelope(data=_runtime_settings_data(snapshot))
+
+
+@router.put("/runtime-settings")
+def put_runtime_settings(
+    payload: RuntimeSettingsUpdateRequest,
+    request: Request,
+    _auth: str = Depends(verify_token),
+) -> ApiResponse:
+    """Validate + atomically persist; the next round reads the new value."""
+    try:
+        snapshot = _tm(request).save_runtime_max_steps(payload.max_steps)
+    except RuntimeSettingsWriteError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from None
+    except RuntimeSettingsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return _envelope(data=_runtime_settings_data(snapshot))
 
 
 # ── #67 P4-2: capability packages / presets ──
