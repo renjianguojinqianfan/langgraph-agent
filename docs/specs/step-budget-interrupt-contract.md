@@ -1,9 +1,10 @@
 # 轮次步数上限截停契约（#364）
 
-> 状态：**待评审 / 未开工**（2026-12-03 起草）。
+> 状态：**#364a 已实施 / 待独立评审与 PR；#364b 待评审 / 未开工**（2026-12-03 对账）。
 > 票：[#364](https://github.com/renjianguojinqianfan/langgraph-agent/issues/364)。
 > 关系：本文件只服务 #364；**#364a 行为正确性**、**#364b 可配置上限**两个切片。与 #362 / #363 的边界见 §6。
-> 基线：`master` `14e47cd`（2026-12-01）。本文的字段名、事件形状、设置入口和组件名均为**提议**；未拍板项集中在 §10，评审者不应把 §3 的提议当成已逐项拍板。
+> 基线：`master` `14e47cd`（2026-12-01）；#364a 实施分支 `fix/364-step-budget-interrupt`。
+> 实施基线：用户已授权按本文 §3 的推荐方案启动 #364a；#364a 的字段 / 事件 / UI 以最终代码与本文件对账后的 §3–§5 为准。#364b 的运行时设置仍是**提议**（§10.2 第 7–9 项），未拍板。
 > 不变式：不改变 [ADR 0008](../adr/0008-single-loop-plan-build-modes.md) 的“没有完成终态”；不新增任务状态；不自动续跑。
 
 ## 1. 背景与证据
@@ -23,7 +24,7 @@ PR [#365](https://github.com/renjianguojinqianfan/langgraph-agent/pull/365) 的�
 | 没有 assistant 收尾 | [`backend/services/task_manager.py`](../../backend/services/task_manager.py) 的 `_finalize_terminal` 直接接收 `final.get("final_answer", "")`（约 1787 行）；`_merge_round_turns` 只在 `final_answer` 与最后一条 assistant 消息匹配时入账（约 1840–1879 行），空值不会产生收尾 |
 | 事件没有原因 | 同文件发布的 `task_interrupted` 只有 `task_id` / `status` 与既有修订字段（约 1817–1827 行）；前端 reducer 也只消费 `status`（[`frontend/src/store/reduceTask.ts`](../../frontend/src/store/reduceTask.ts)，约 308–312 行） |
 | UI 可能误报“已完成” | [`frontend/src/lib/rounds.ts`](../../frontend/src/lib/rounds.ts) 的 `turnVerdict` 只看最后一步状态（约 44–49 行）；最后一步是 `done` 时 [`frontend/src/components/center/TurnProcess.tsx`](../../frontend/src/components/center/TurnProcess.tsx) 显示“已完成”（约 50–55 行），即使没有任何回答 |
-| 现有文档明确“不区分” | [`docs/architecture.md`](../architecture.md) §3.4 的 `task_interrupted` 行写“人按停、正常轮末、或步数用尽——界面上不加区分（ADR 0008 决策 5）”；[`docs/usage.md`](../usage.md) §4 也把三种停下落点写在一起 |
+| 开工前文档明确“不区分”（已修订） | 当时 [`docs/architecture.md`](../architecture.md) §3.4 的 `task_interrupted` 行写“人按停、正常轮末、或步数用尽——界面上不加区分（ADR 0008 决策 5）”；[`docs/usage.md`](../usage.md) §4 也把三种停下落点写在一起。本轮文档收尾已改为停因可解释 + 当前轮 reason 边界 |
 | 续跑基础设施已存在 | [`backend/api/routes.py`](../../backend/api/routes.py) 的 `POST /api/tasks/{id}/resume`（约 288–305 行）；[`backend/services/task_manager.py`](../../backend/services/task_manager.py) 的 `_prepare_restored_round` 会把 `round_steps` 重置为 0（约 1559–1563 行）；前端已有 `/resume` 命令（[`frontend/src/lib/slashCommands.ts`](../../frontend/src/lib/slashCommands.ts)，约 97–101 行） |
 | 现有测试只钉住“步数” | [`backend/tests/test_graph.py`](../../backend/tests/test_graph.py) 的预算路由测试（约 98–103 行）；[`backend/tests/test_s5_agent_modes.py`](../../backend/tests/test_s5_agent_modes.py) 的 `_LoopingLLM` 用例只断言两轮各两步（约 709–721 行），不断言 `final_answer`、原因或事件 |
 
@@ -58,13 +59,13 @@ PR [#365](https://github.com/renjianguojinqianfan/langgraph-agent/pull/365) 的�
 - **不做 #363 的整页转录重排**：本票只加最小“未完成”面孔；轮级思考/工具聚合留给 #363。
 - **不新增无界步数或“无限自动重试”**；`max_steps` 仍有上限，具体可配范围在 §10 待评审。
 
-## 3. 提议契约（待评审）
+## 3. 契约（#364a 已实施，待独立评审；#364b 仍为提议）
 
-> 本节所有字段名、字符串值、事件形状、store 名称均为**提议**。评审通过后才进入实现；不要把“提议”改写成“已拍板”。
+> #364a 的字段名、字符串值、事件形状和 UI 已按本节的推荐基线落地，评审仍可提出契约变更；#364b 的 store / 路由 / 设置页仍是**提议**，未开工。
 
 ### 3.1 `stop_reason` 取值
 
-提议在任务级增加一个字符串字段 `stop_reason`，只描述**最近一次停下**的原因。取值：
+#364a 已在任务级增加字符串字段 `stop_reason`，只描述**最近一次停下**的原因。取值：
 
 | 值 | 何时写入 | 语义 | `final_answer` |
 |---|---|---|---|
@@ -85,7 +86,7 @@ PR [#365](https://github.com/renjianguojinqianfan/langgraph-agent/pull/365) 的�
 
 ### 3.2 `Task` 快照字段
 
-提议：
+#364a 已实现：
 
 ```text
 Task.stop_reason: str = ""
@@ -116,8 +117,8 @@ task_interrupted data = {
 ```
 
 - 新事件应带 `stop_reason`（空串只用于旧记录/未知原因）；`limit` 仅 `step_budget` 出现。旧事件缺字段是合法形态。
-- 不新增 `SSEventType`，不改 `EVENT_TYPES` 词汇表；但必须更新 [`docs/architecture.md`](../architecture.md) §3.4 的 `task_interrupted` 行，说明新增字段与旧事件兼容。
-- `stop()` 与 `_finalize_terminal` 两个发布点必须共用同一原因判定，避免一个发 `user_stop`、另一个发 `step_budget`；现有 `_claim_interrupt` 的“一次停下只发一条”语义保留。
+- 不新增 `SSEventType`，不改 `EVENT_TYPES` 词汇表；已更新 [`docs/architecture.md`](../architecture.md) §3.4 的 `task_interrupted` 行，说明新增字段与旧事件兼容。
+- `stop()` 与 `_finalize_terminal` 两个发布点必须产出一致原因：`stop()` 请求侧固定 `user_stop`，`_finalize_terminal` 以 final state 为准并保留已持久化的 `user_stop`；现有 `_claim_interrupt` 的“一次停下只发一条”语义保留。实现不额外抽共享 resolver，避免把 status / prior reason / fallback 混成一个更宽接口。
 - 前端 reducer 在事件带 `stop_reason` 时写入；旧事件不带该字段时**不要清空**已有值（避免 SSE 回放把新原因抹掉）。REST 快照仍是权威。
 - trace 复用同一事件 JSONL，不新增 trace 类型；`limit` 随事件留痕。
 
@@ -169,21 +170,21 @@ task_interrupted data = {
 
 ## 4. 切片
 
-### 4.1 #364a：行为正确性（先合，中间 PR）
+### 4.1 #364a：行为正确性（已实施；待独立评审 / PR；中间切片）
 
 **范围**：
 
 - §3.1–§3.5 的后端原因判定、`Task.stop_reason`、`task_interrupted` 字段、确定性收尾、幂等与兼容。
 - 前端最小“未完成”面孔与“继续”按钮；轮结论不再只依赖最后一步。
 - **只保证当前/最近停下轮**：任务仍停着时刷新可见；续跑后旧轮不显示基于 `Task.stop_reason` 的结构化块，历史轮逐轮原因/来源留给 #363/后续。
-- 同步 `architecture.md` §3.4、`usage.md` §4、ADR 0008 补记；前端手测清单。
-- 回归测试与 mock LLM 上限路径。
+- 已同步 `architecture.md` §3.4、`usage.md` §4、ADR 0008 补记与 `frontend-design.md` §5/§6；前端手测清单已补但**尚未执行**。
+- 回归测试与 mock LLM 上限路径已补；浏览器手测 / 真实模型仍 pending。
 
 **不做**：§3.6 的运行时设置 store、API、设置页；`max_steps` 仍读现有 `Settings`；历史轮逐轮原因的持久化 / 反推。
 
 **退出判据**：预算耗尽的**当前停下轮**在 UI 显示“未完成 + 上限 + 继续”，不再显示“已完成”；`final_answer` 非空；事件/trace 有 `stop_reason`；续跑后旧轮不出现基于旧 `stop_reason` 的结构化块；现有 stop/resume 不回归。
 
-### 4.2 #364b：可配置上限（后合，最终 PR）
+### 4.2 #364b：可配置上限（待评审 / 未开工；最终 PR）
 
 **范围**：
 
@@ -198,15 +199,22 @@ task_interrupted data = {
 
 PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`，不关闭票**；**#364b 完成全部 AC 后才用 `Closes #364`**。若 #364b 再拆片，只有最后一片用 `Closes #364`，其余用 `Part of #364`。#364a 先合，#364b 再起；若 #364a 未合，#364b 不应先引入“设置 UI”，避免 UI 设置的上限没有可解释的停因。
 
+### 4.3 实施对账（2026-12-03）
+
+- **#364a 已实施**：`Task.stop_reason`（`round_end` / `user_stop` / `step_budget` / 空串）、`task_interrupted` 的 `stop_reason` + `limit`、`step_budget` 确定性 assistant 收尾、幂等、旧任务回退、当前轮 `IncompleteNotice` + resume 继续入口均已落地；错误与 stop 同时存在时按 error 优先进 `FAILED`。
+- **与本文的差异均已按代码事实收口**：不新增 `stop_limit` 字段；不引入 `ChatTurn.source`；历史轮只保留 assistant 文本、不反推结构化原因；旧任务无原因无回答时显示“已停下”。这些都属于 #364a 的 latest-only 边界。
+- **#364b 未开工**：运行时设置 store / `GET/PUT /api/runtime-settings` / 设置页 / `max_steps` 生效语义仍按 §3.6 与 §10.2 待评审，不是已拍板。
+- **验证状态**：代码 / 自动化测试已通过；浏览器手测与真实模型验证仍 pending，不能据此宣称端到端已验证。
+
 ## 5. 兼容与旧任务回退
 
 - **旧 `tasks.json`**：`stop_reason` 缺省为空串；不迁移、不重写、不拒绝加载。旧任务的状态、步骤、对话保持原样。
 - **旧 SSE 事件 / trace**：`task_interrupted` 不带 `stop_reason`；前端 reducer 遇到缺字段不清空已有原因；旧 trace 回放不显示“未完成”块。
 - **历史轮边界（#364a）**：续跑 / 续说后 `Task.stop_reason` 清空；旧轮不显示基于旧 `stop_reason` 的“未完成”块，也不解析“未完成：”文本。旧轮只保留已经写入的 assistant 收尾文本（人类可读，非结构化来源）。逐轮原因 / 来源留 #363 或后续契约；trace 若开启会保留每轮 `task_interrupted` 事件，但 #364a 不据此重建历史 UI。
-- **旧预算截停任务**：没有历史原因，无法可靠回填；不伪造 `step_budget`。建议的 UI 回退（待评审）：
+- **旧预算截停任务**：没有历史原因，无法可靠回填；不伪造 `step_budget`。**已实施的 UI 回退**：
   - `stop_reason == ""` 且 `status == INTERRUPTED` 且 `final_answer == ""`：轮头显示中性的“已停下”，不显示“已完成”；不显示专用“继续”块，用户仍可用 composer / `/resume`。
   - `stop_reason == ""` 且最后一步 `failed`：保持现有“处理失败”，不新增原因。
-  - 若评审认为旧记录应完全保持旧展示，则去掉“已停下”回退；这是 §10 的待拍板项。
+  - 评审若否决该回退，可回退为旧展示；这是评审变更选项，不是当前代码事实默认。
 - **启动对账**：孤儿 `RUNNING` / `PENDING` 转 `INTERRUPTED` 时不知道原因，`stop_reason` 留空；不得根据步数猜测 `step_budget`。
 - **多标签页 / SSE 回放**：旧 `task_interrupted` 不带原因时不能覆盖新轮已写入的原因；带原因的旧修订帧按现有 `isOlderRevision` 规则处理。
 - **运行时设置文件（#364b）**：文件缺失 = 使用 `.env` / 默认；坏文件必须可读报错；不静默写回、不丢用户配置。
@@ -247,9 +255,10 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
 ### 8.1 后端
 
 - **路由层**：`max_steps` 用尽仍 `finish`；`stop_requested` 优先于预算；正常回答仍 `finish`（现有 `test_graph.py` 的预算测试保留）。
+- **优先级**：`error` 与 `stop_requested` 同时存在时按 §3.1 进 `FAILED`，不生成系统收尾；已有回归测试。
 - **任务层（mock）**：沿用 `_LoopingLLM`（只发工具调用）：
   - `max_steps=2` 时状态 `INTERRUPTED`、`stop_reason=="step_budget"`、`final_answer` 含“未完成”和“2 步”、对话末尾恰好一条 assistant 收尾、步骤数仍为 2；
-  - 第二次 `send_message` / `resume` 后 `round_steps` 从 0 开始，旧收尾不重复；
+  - 第二次 `send_message` 后 `round_steps` 从 0 开始，旧系统收尾不重复（resume 复用同一 `_claim_restored_round` 清空路径）；
   - `task_interrupted` payload 含 `stop_reason` 与 `limit`；trace 同 payload；
   - 用户 stop 路径 `stop_reason=="user_stop"`，不生成系统收尾；
   - 正常回答路径 `stop_reason=="round_end"`，原文不被覆盖。
@@ -260,10 +269,10 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
 
 ### 8.2 前端
 
-- 纯函数：`stopReason` → 展示状态（`step_budget` 未完成、`round_end` 完成、`user_stop` 停止、空串旧回退）；`limit` 文案；旧事件缺字段不清空。
-- store：`task_interrupted` 带/不带 `stop_reason` 的 reducer 断言；REST 快照合并；`resume` 409 的错误面；续跑后 `stop_reason` 清空且旧轮不产生结构化“未完成”块。
-- 组件接线：`TurnProcess` / 新的“未完成”块（名称待定）只消费派生结果，不在组件里重复判断；只对 `Task.stop_reason === "step_budget"` 的当前/最近停下轮渲染，不解析“未完成：”文本；键盘/`aria` 与现有折叠一致。
-- 手测清单（写进 [`docs/frontend-design.md`](../frontend-design.md) §6，具体条目由实施 PR 补）：
+- 纯函数：`isStepBudgetParked` / `answersWithoutSystemClosing` / `isLegacyParked` + `resumeStepBudget`；覆盖 `step_budget` 当前轮、旧任务回退、`round_end` / `user_stop` 不显示、旧事件缺字段不清空，以及 resume 409 的单次调用 / 可读原因 / 不动停因。
+- store：`task_interrupted` 带/不带 `stop_reason` 的 reducer 断言；REST 快照合并；续跑后 `stop_reason` 清空且旧轮不产生结构化“未完成”块。
+- 组件接线：`TurnProcess` / `IncompleteNotice` 只消费派生结果；只对当前/最近 `Task.stop_reason === "step_budget"` 渲染，不解析“未完成：”文本；键盘/`aria` 与现有折叠一致。
+- 手测清单（已写进 [`docs/frontend-design.md`](../frontend-design.md) §6，**条目待执行，不代表已验证**）：
   - 预算耗尽 → 当前轮“未完成”+上限+继续；不出现“已完成”；展开工具明细仍可见；
   - 点“继续” → 新一轮运行；不自动重发；**续跑后旧轮不再出现基于旧 `stop_reason` 的结构化块**，只保留 assistant 文本；
   - 任务仍停着时刷新 / 重新选中 → 当前轮“未完成”仍在（来自 `Task.stop_reason`）；
@@ -321,26 +330,28 @@ npm run build
 - **R1：`final_answer` 语义扩张**。把系统收尾写进 `final_answer` 会让导出/证据工具把它当模型回答。缓解：固定“未完成：”前缀 + 当前/最近停下轮用 `stop_reason=step_budget` 做 UI 结构化区分；历史轮只保留文本、不解析、不承诺结构化区分；不要把它写成普通 AnswerSheet 来冒充模型回答。
 - **R2：最后一步 `done`**。预算在工具后耗尽时最后一步已结算；不要为了 UI 把它改成 `failed`（#255）。必须让 `TurnProcess` 消费任务级原因，而不是只看最后一步。
 - **R3：checkpoint 重放 / 重复收尾**。`finish` 可能重入；必须幂等，避免重复 assistant 消息。
-- **R4：旧任务误报**。旧记录无原因；不伪造 `step_budget`；回退策略（§5）需评审确认。
-- **R5：`stop()` 与 `_finalize_terminal` 双发布点漂移**。两处必须共用原因判定；`_claim_interrupt` 的“一条停下”语义不能破坏。
+- **R4：旧任务误报**。旧记录无原因；不伪造 `step_budget`；§5 的“已停下”回退已实现，评审若否决可回退为旧展示。
+- **R5：`stop()` 与 `_finalize_terminal` 双发布点漂移**。两处必须产出一致原因；`stop()` 固定 `user_stop`，finalize 归一化并保留 stop race；`_claim_interrupt` 的“一条停下”语义不能破坏。
 - **R6：`max_steps` 调大后仍被 recursion limit 截断**。`_thread_config` 与子代理 invoke 必须用 effective 值；#364b 必须测。
 - **R7：#362 耦合**。共享 store 的接口若在 #364b 中反复改，会让 #362 返工；先定最小接口，只放 `max_steps`。
-- **R8：文档契约**。`architecture.md` §3.4 现行文字明确“不区分”；本票必须修订，否则代码与文档互相矛盾。
+- **R8：文档契约**。`architecture.md` §3.4 / `usage.md` §4 / ADR 0008 / `frontend-design.md` 已按本票修订；后续若改契约需同步这四处。
 - **R9：前端旧回放**。旧 `task_interrupted` 不带 `stop_reason` 时不能清空新值；多标签页/回放要测。
 - **R10：历史轮结构化原因丢失**。本票只保证当前/最近停下轮；续跑后旧轮没有可消费的逐轮原因，“未完成：”文本不是可依赖来源。若产品要求历史轮原因，必须显式增加轮 / turn 级元数据（或转 #363），不能靠文本反推；本 spec 选择不为此在 #364a 预埋字段。
 
-### 10.2 明确待评审（未拍板）
+### 10.2 评审可变更项与未拍板项
 
-1. `stop_reason` 字段名是否用 `stop_reason`（备选 `last_stop_reason` / `interrupt_reason`）？取值 `round_end` / `user_stop` / `step_budget` 是否最终采用？
-2. 是否接受 **#364a 只保证当前/最近停下轮**、历史轮的结构化原因留给 #363/后续？如果要求本票覆盖历史轮，是增加每轮 `stop_reason` 元数据，还是给 `ChatTurn` 加来源字段？本 spec 倾向不引入，避免扩大 #363 范围。
-3. 系统收尾是写入 `final_answer` + assistant 消息（本 spec 提议），还是只做 UI 块、不写 `conversation`？若写，`ChatTurn.source` 是否留到 #363（本 spec 不把它作为 #364a 的必需项）？
-4. `task_interrupted` 只加 `stop_reason` + `limit` 是否足够？是否需要 `used`（本轮实际步数）或 `max_steps_source`？
-5. “继续”按钮放在轮头 / 未完成块 / 任务头哪里？是否只对 `step_budget` 显示（本 spec 倾向是）？
-6. 旧任务回退：`stop_reason==""` 且 `final_answer==""` 时显示“已停下”，还是保持旧的“已完成”（本 spec 倾向“已停下”，但需确认）；该回退同样只针对当前/最近停下轮。
-7. #364b 的运行时设置：文件名 `data/runtime.json`、路由 `GET/PUT /api/runtime-settings`、优先级“文件 > env > 默认”是否采用？`max_steps` 的可配范围与是否允许任务级 override？
-8. #364b 的 UI 位置：设置对话框新增“运行”区，还是复用现有任务/模型设置面？
-9. 坏运行时文件的行为：启动可读报错并拒绝启动，还是回退 env + 警告？需与现有 `plugins_store` / `model_store` 的失败口径对齐。
-10. #362 复用 store 的最小接口：只暴露 `get_effective_max_steps()`，还是同时预留 `context_token_budget` 的通用 KV？本 spec 倾向只做 `max_steps`，避免为 #362 提前抽象。
+> 2026-12-03 实施对账：第 1–6 项是 #364a 已按推荐基线落地的选择，评审仍可提出契约变更；第 7–9 项属于 #364b、第 10 项属于 #362，仍是提议，**不是已拍板**。
+
+1. `stop_reason` 字段名与取值已按 `stop_reason` / `round_end` / `user_stop` / `step_budget` 实施；评审若改字段名或取值，需同步 API / 前端 / 测试。
+2. **#364a 已按 latest-only 实施**：只保证当前/最近停下轮；历史轮的结构化原因留给 #363/后续。若要求本票覆盖历史轮，需增加每轮 `stop_reason` 元数据或 `ChatTurn` 来源字段（评审变更）。
+3. 已按 `final_answer` + assistant 收尾实施；`ChatTurn.source` 未引入，留待 #363/后续（评审可变更）。
+4. 已实施 `task_interrupted` 的 `stop_reason` + `limit`；`used` / `max_steps_source` 未加，是否补充待评审。
+5. 已实现当前/最近 `step_budget` 的 `IncompleteNotice`「继续」（复用 resume）；位置与样式可按评审调整，不改变 resume 准入。
+6. 旧任务回退已按 §5 实施为“已停下”；评审若要求保持旧的“已完成”，回退该 UI 分支即可，不改数据。
+7. **#364b（未开工）**：运行时设置文件名 `data/runtime.json`、路由 `GET/PUT /api/runtime-settings`、优先级“文件 > env > 默认”是否采用？`max_steps` 的可配范围与是否允许任务级 override？
+8. **#364b（未开工）**：设置对话框新增“运行”区，还是复用现有任务/模型设置面？
+9. **#364b（未开工）**：坏运行时文件的行为：启动可读报错并拒绝启动，还是回退 env + 警告？需与现有 `plugins_store` / `model_store` 的失败口径对齐。
+10. **#362（不在本票）**：复用 store 的最小接口——只暴露 `get_effective_max_steps()`，还是同时预留 `context_token_budget` 的通用 KV？本 spec 倾向只做 `max_steps`，避免为 #362 提前抽象。
 
 ## 11. 评审者检查清单
 

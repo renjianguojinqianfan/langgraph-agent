@@ -33,6 +33,9 @@ status: accepted
 5. **状态机三值**：**跑着 / 停下（等你说话）/ 出错**。**没有「完成」这个终态**——「完成」就是「人不说了」。
    人按停的、进程崩的、模型答完的，在界面上都是同一个「停下」，都能接着跑。
    〔2026-10-27 B1（#219）修订：`FAILED` 也计入「停下」——有 checkpoint 时可续说、计划可编辑；`resume()` 仍只接受 `INTERRUPTED`。〕
+   〔2026-12-03 #364a 补记：**状态仍是同一个 `INTERRUPTED`，不新增状态、不引入完成终态**；新增的是停因元数据
+   `Task.stop_reason` / `task_interrupted.stop_reason`（`round_end` / `user_stop` / `step_budget`），
+   `step_budget` 生成确定性系统收尾并可从当前轮继续。原「状态三值」不变；界面不再要求对所有停下完全不加区分。〕
 6. **危险动作 = 设置里的规则表 + 一个钩子**：命中即**拒**，不执行，把 `{block, reason}` 当这次调用的
    结果回给模型；**不弹框、不进图重入**（模型看到拒绝自己换路）。
 7. **工具面**：计划模式 = `explore` 档（6 个只读工具：read / ls / glob / grep / load_skill / web_search，
