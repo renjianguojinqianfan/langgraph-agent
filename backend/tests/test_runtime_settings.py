@@ -9,6 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.api.schemas import ChatTurn, Task
+from backend.core.agent.state import initial_agent_state
+from backend.core.agent.subagent import SubTaskSpec
+from backend.core.llm.client import LLMResponse, MockLLMClient
 from backend.main import app
 from backend.services.runtime_settings import (
     RUNTIME_FILE_NAME,
@@ -17,6 +20,30 @@ from backend.services.runtime_settings import (
     RuntimeSettingsWriteError,
 )
 from backend.tests.conftest import make_manager, make_settings
+
+
+class _LoopingWriteLLM(MockLLMClient):
+    """Always asks for another write; only the child's max_steps can stop it."""
+
+    def __init__(self) -> None:
+        super().__init__(plan=["p"], final_answer="never reached")
+        self.calls = 0
+
+    def complete(self, messages, tools=None, **kwargs):
+        self.calls += 1
+        return LLMResponse(
+            content="",
+            tool_calls=[
+                {
+                    "id": f"c{self.calls}",
+                    "name": "write",
+                    "arguments": {
+                        "path": f"sub_{self.calls}.txt",
+                        "content": "x",
+                    },
+                }
+            ],
+        )
 
 
 def _path(settings) -> Path:
@@ -154,9 +181,7 @@ def test_effective_value_drives_runtime_config_and_subagent(tmp_path):
 
     assert runtime.max_steps == 2
     assert tm._thread_config(task.id)["recursion_limit"] == 2 * 8 + 20
-    assert tm.effective_max_steps == 2
-    assert tm._subagent is not None
-    assert tm._subagent._effective_max_steps() == 2
+    assert tm.round_max_steps_for(task.id) == 2
 
 
 def test_running_runtime_keeps_its_value_and_next_runtime_uses_new_value(tmp_path):
@@ -171,6 +196,83 @@ def test_running_runtime_keeps_its_value_and_next_runtime_uses_new_value(tmp_pat
     assert before.max_steps == 50
     assert after.max_steps == 2
     assert tm._thread_config(task.id)["recursion_limit"] == 36
+
+
+def test_current_round_closing_and_event_limit_use_the_frozen_value(tmp_path):
+    """Mid-round save must not rewrite the closing text or event limit."""
+    settings = make_settings(tmp_path, max_steps=50)
+    tm = make_manager(settings)
+    settings.artifacts_path.mkdir(parents=True, exist_ok=True)
+    parent = _task(settings)
+    assert tm.persistence.save_task(parent)
+
+    tm.save_runtime_max_steps(5)
+    parent_runtime = tm._build_runtime(parent)
+    tm.save_runtime_max_steps(2)
+
+    state = initial_agent_state(task_id=parent.id, user_input="loop")
+    # Deliberately not equal to the frozen max: the event must not be derived
+    # from a round_steps coincidence.
+    state["round_steps"] = 6
+    parent_runtime.finish(state)
+    tm._finalize_terminal(parent, state)
+
+    record = tm.get_task(parent.id)
+    assert record is not None
+    assert record.final_answer.startswith("未完成：")
+    assert "5 步" in record.final_answer
+    assert "2 步" not in record.final_answer
+    interrupts = [
+        event
+        for event in tm.event_bus.replay(parent.id)
+        if event["type"] == "task_interrupted"
+    ]
+    assert interrupts[-1]["data"]["limit"] == 5
+
+    # A new parent round gets the new value.
+    assert tm._build_runtime(parent).max_steps == 2
+
+
+def test_subagent_uses_the_parent_round_snapshot_not_the_live_value(tmp_path):
+    """A setting saved mid-round must not reach a later-spawned subagent."""
+    settings = make_settings(tmp_path, max_steps=50)
+    tm = make_manager(settings, _LoopingWriteLLM())
+    settings.artifacts_path.mkdir(parents=True, exist_ok=True)
+    parent = _task(settings)
+    assert tm.persistence.save_task(parent)
+
+    tm.save_runtime_max_steps(5)
+    parent_runtime = tm._build_runtime(parent)
+    assert parent_runtime.max_steps == 5
+
+    # Same parent round: the global value changes, but the spawn must inherit
+    # the parent round's frozen 5, not the new 2.
+    tm.save_runtime_max_steps(2)
+    assert tm._subagent is not None
+    first = tm._subagent.run_subtask(
+        SubTaskSpec(
+            subtask_id="parent:sub:first",
+            name="first",
+            instruction="loop",
+            parent_task_id=parent.id,
+            round_no=1,
+        )
+    )
+    assert first.tool_calls_executed == 5
+
+    # Only the next parent round sees 2.
+    next_runtime = tm._build_runtime(parent)
+    assert next_runtime.max_steps == 2
+    second = tm._subagent.run_subtask(
+        SubTaskSpec(
+            subtask_id="parent:sub:second",
+            name="second",
+            instruction="loop",
+            parent_task_id=parent.id,
+            round_no=2,
+        )
+    )
+    assert second.tool_calls_executed == 2
 
 
 # ── API ──────────────────────────────────────────────────────────────────
