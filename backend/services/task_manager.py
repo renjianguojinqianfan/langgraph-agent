@@ -29,7 +29,12 @@ from ..api.schemas import (
 )
 from ..config import Settings
 from ..core.agent.graph import build_graph
-from ..core.agent.nodes import AgentRuntime
+from ..core.agent.nodes import (
+    STOP_REASON_STEP_BUDGET,
+    STOP_REASON_USER_STOP,
+    STOP_REASONS,
+    AgentRuntime,
+)
 from ..core.agent.policy import DangerPolicy, warn_unmatched_rules
 from ..core.agent.state import AgentState, initial_agent_state
 from ..core.agent.subagent import SubAgentExecutor
@@ -1557,6 +1562,7 @@ class TaskManager:
         restored["_current_tool_calls"] = []
         restored["_last_action"] = ""
         restored["final_answer"] = ""
+        restored["stop_reason"] = ""
         restored["error"] = ""
         # Budget is per round; step_index stays cumulative for record ids.
         restored["round_steps"] = 0
@@ -1598,7 +1604,11 @@ class TaskManager:
         if live and task is not None:
             self._mutate_task(
                 task,
-                changes={"status": TaskStatus.INTERRUPTED, "updated_at": _now()},
+                changes={
+                    "status": TaskStatus.INTERRUPTED,
+                    "stop_reason": STOP_REASON_USER_STOP,
+                    "updated_at": _now(),
+                },
                 strict=True,
             )
             # Claim the announcement before publishing: _finalize_terminal will
@@ -1617,6 +1627,7 @@ class TaskManager:
                     {
                         "task_id": task_id,
                         "status": TaskStatus.INTERRUPTED.value,
+                        "stop_reason": STOP_REASON_USER_STOP,
                         **self._task_event_revision(
                             task,
                             round_no=active_round or None,
@@ -1766,6 +1777,20 @@ class TaskManager:
         """
         candidate = task.model_copy(deep=True)
         status = final.get("status") or "FAILED"
+        # #364a: the final reason is authoritative; a stop() that raced this
+        # finalize already wrote user_stop, so preserve that cause if the
+        # checkpoint state did not carry one.
+        reason = ""
+        if status == TaskStatus.INTERRUPTED.value:
+            reason = str(final.get("stop_reason") or "")
+            if reason not in STOP_REASONS:
+                reason = (
+                    STOP_REASON_USER_STOP
+                    if final.get("stop_requested")
+                    else ""
+                )
+            if not reason and task.stop_reason == STOP_REASON_USER_STOP:
+                reason = STOP_REASON_USER_STOP
         # #343: a round is over (park / stop / error) — re-read every touched
         # file into its after sidecar before the record is persisted.
         try:
@@ -1785,6 +1810,7 @@ class TaskManager:
         )
         candidate.plan_hash = str(final.get("plan_hash", candidate.plan_hash))
         candidate.final_answer = self.redact(final.get("final_answer", "") or "")
+        candidate.stop_reason = reason
         candidate.conversation = self._merge_round_turns(
             candidate.conversation,
             self._conversation_from(final.get("messages")),
@@ -1814,16 +1840,20 @@ class TaskManager:
         elif self._claim_interrupt(candidate.id):
             # Claim-and-publish under one contract, so a stop() racing this
             # finalize cannot also announce the same park.
+            interrupted: Dict[str, Any] = {
+                "task_id": candidate.id,
+                "status": status,
+                "stop_reason": candidate.stop_reason,
+                **self._task_event_revision(
+                    candidate, step=int(final.get("step_index", 0) or 0)
+                ),
+            }
+            if candidate.stop_reason == STOP_REASON_STEP_BUDGET:
+                interrupted["limit"] = int(self.settings.max_steps)
             self.event_bus.publish(
                 candidate.id,
                 "task_interrupted",
-                {
-                    "task_id": candidate.id,
-                    "status": status,
-                    **self._task_event_revision(
-                        candidate, step=int(final.get("step_index", 0) or 0)
-                    ),
-                },
+                interrupted,
             )
         if not self.persistence.save_tasks([candidate]):
             logger.error(
@@ -2010,6 +2040,8 @@ class TaskManager:
             self._attach_trace(task_id, strict=True)
             changes: Dict[str, Any] = {
                 "status": TaskStatus.RUNNING,
+                # #364a: the new round starts without the previous park's cause.
+                "stop_reason": "",
                 "updated_at": _now(),
             }
             if allow_failed:

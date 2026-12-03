@@ -122,6 +122,7 @@ def test_build_mode_runs_and_parks_without_planning(settings, event_bus):
 
     assert task is not None
     assert task.status.value == "INTERRUPTED"
+    assert task.stop_reason == "round_end"
     assert task.mode.value == "build"
     assert "out.txt" in task.final_answer
     assert (settings.artifacts_path / "out.txt").is_file()

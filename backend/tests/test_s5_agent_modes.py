@@ -721,6 +721,72 @@ def test_step_budget_is_per_round_not_per_task(tmp_path: Path) -> None:
     assert second.status == TaskStatus.INTERRUPTED
 
 
+def test_step_budget_parks_with_reason_closing_and_event(tmp_path: Path) -> None:
+    """#364a: a spent budget gets a cause, a system closing and a continue-able park."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True, max_steps=2)
+    bus = EventBus()
+    tm = make_manager(settings, _LoopingLLM(), event_bus=bus)
+
+    task_id = tm.create_task(title="budget", user_input="loop")
+    parked = _wait_parked(tm, task_id)
+
+    assert parked is not None
+    assert parked.status == TaskStatus.INTERRUPTED
+    assert parked.stop_reason == "step_budget"
+    assert parked.final_answer.startswith("未完成：")
+    assert "2 步" in parked.final_answer
+    assert parked.conversation[-1].role == "assistant"
+    assert parked.conversation[-1].content == parked.final_answer
+
+    interrupts = [
+        event
+        for event in bus.replay(task_id)
+        if event["type"] == "task_interrupted"
+    ]
+    assert interrupts
+    assert interrupts[-1]["data"]["stop_reason"] == "step_budget"
+    assert interrupts[-1]["data"]["limit"] == 2
+
+
+def test_finish_step_budget_is_idempotent(tmp_path: Path) -> None:
+    """Re-entering finish must not append a second synthetic assistant turn."""
+    settings = make_settings(tmp_path, max_steps=2)
+    runtime = AgentRuntime(
+        "t1",
+        make_agent_host(settings),
+        llm=MockLLMClient(),
+        tools=[],
+        tool_schemas=[],
+        max_steps=2,
+    )
+    state = _state(round_steps=2, final_answer="")
+
+    runtime.finish(state)
+    first_messages = list(state["messages"])
+    first_answer = state["final_answer"]
+    runtime.finish(state)
+
+    assert state["stop_reason"] == "step_budget"
+    assert state["final_answer"] == first_answer
+    assert state["messages"] == first_messages
+    assert sum(
+        1
+        for message in state["messages"]
+        if message.get("role") == "assistant"
+        and message.get("content") == first_answer
+    ) == 1
+
+
+def test_task_without_stop_reason_defaults_empty(tmp_path: Path) -> None:
+    """Old tasks.json records have no stop_reason; the model default is empty."""
+    task = Task(
+        id="old",
+        workspace=str(tmp_path),
+        conversation=[ChatTurn(role="user", content="hi")],
+    )
+    assert task.stop_reason == ""
+
+
 def test_continuation_survives_a_process_restart(tmp_path: Path) -> None:
     """「停下后接着说能接着跑，含进程重启后」— on-disk record + checkpoint.
 

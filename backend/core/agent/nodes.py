@@ -54,6 +54,30 @@ logger = get_logger("agent.runtime")
 PLAN_MODE = "plan"
 BUILD_MODE = "build"
 
+# ── #364a: park causes ───────────────────────────────────────────────────────
+#: A normal round end: the model answered without a tool call.
+STOP_REASON_ROUND_END = "round_end"
+#: The user asked to stop; no synthetic answer is invented.
+STOP_REASON_USER_STOP = "user_stop"
+#: The round spent its per-round LLM-call budget without a final answer.
+STOP_REASON_STEP_BUDGET = "step_budget"
+STOP_REASONS = frozenset(
+    {STOP_REASON_ROUND_END, STOP_REASON_USER_STOP, STOP_REASON_STEP_BUDGET}
+)
+
+
+def step_budget_closing(limit: int) -> str:
+    """The deterministic assistant closing for a spent round budget (#364a).
+
+    It is a system message, not model output: no LLM call is made, and the
+    textual prefix is only a human-readable marker (``Task.stop_reason`` is the
+    structured source for the current/latest round).
+    """
+    return (
+        f"未完成：本轮已达到 {limit} 步上限，尚未产出最终回答。"
+        "回复「继续」可从当前进度再开一轮；如需更长任务，请调大单轮步数上限。"
+    )
+
 # ── settled tool-call statuses (issue #100) ─────────────────────────────────
 #
 # The three statuses a call can carry once ``tool_node`` has finished dealing
@@ -933,23 +957,65 @@ class AgentRuntime:
         ``INTERRUPTED`` (停下, 等你说话). The task can always be continued by
         sending another message. Only an error is ``FAILED``.
 
-        A step this round left ``running`` is settled here: ``done`` when the
-        round produced an answer, ``failed`` on a stop / spent budget / error.
-        A step that already carries a verdict — ``tool_node`` finished it in
-        this round, or it belongs to an earlier round (a stop at the loop entry
-        skips the ``agent`` node's step creation) — is never rewritten (#255).
+        #364a adds a first-class cause (``stop_reason``) without adding a
+        status: ``round_end`` / ``user_stop`` / ``step_budget``. A spent
+        budget gets one deterministic assistant closing so the park is never
+        an unexplained empty answer. A step this round left ``running`` is
+        settled here: ``done`` when the model answered, ``failed`` on a stop /
+        spent budget / error. A step that already carries a verdict —
+        ``tool_node`` finished it in this round, or it belongs to an earlier
+        round — is never rewritten (#255).
         """
+        existing = str(state.get("stop_reason") or "")
         if state.get("stop_requested"):
             state["status"] = "INTERRUPTED"
+            reason = STOP_REASON_USER_STOP
         elif state.get("error"):
             state["status"] = "FAILED"
+            reason = ""
         else:
             state["status"] = "INTERRUPTED"
+            if existing == STOP_REASON_STEP_BUDGET:
+                # A replayed finish: the synthetic closing is already present.
+                reason = STOP_REASON_STEP_BUDGET
+            elif state.get("final_answer"):
+                reason = STOP_REASON_ROUND_END
+            elif int(state.get("round_steps", 0) or 0) >= int(self.max_steps):
+                reason = STOP_REASON_STEP_BUDGET
+                self._settle_step_budget(state)
+            else:
+                reason = ""
+        state["stop_reason"] = reason
         steps = state.get("steps") or []
         if steps:
             last = steps[-1]
             same_round = last.get("round") == int(state.get("round_no", 1) or 1)
             if same_round and last.get("status") == "running":
-                answered = bool(state.get("final_answer")) and not state.get("error")
+                answered = (
+                    bool(state.get("final_answer"))
+                    and not state.get("error")
+                    and reason != STOP_REASON_STEP_BUDGET
+                )
                 last["status"] = "done" if answered else "failed"
         return state
+
+    def _settle_step_budget(self, state: AgentState) -> None:
+        """Write the one deterministic closing for a spent round budget.
+
+        Idempotent: a checkpoint replay of ``finish`` must not append a second
+        assistant turn. The last settled step is never rewritten (#255).
+        """
+        if state.get("stop_reason") == STOP_REASON_STEP_BUDGET and state.get(
+            "final_answer"
+        ):
+            return
+        closing = step_budget_closing(int(self.max_steps))
+        state["final_answer"] = closing
+        state["stop_reason"] = STOP_REASON_STEP_BUDGET
+        messages = state.setdefault("messages", [])
+        if not (
+            messages
+            and messages[-1].get("role") == "assistant"
+            and messages[-1].get("content") == closing
+        ):
+            messages.append({"role": "assistant", "content": closing})

@@ -118,6 +118,8 @@ class Task(BaseModel):
     #: an empty ledger is a pre-#265 record and is refused on load.
     conversation: List[ChatTurn] = Field(min_length=1)
     final_answer: str = ""
+    #: #364a: why the latest round parked. Empty for old records / unknown.
+    stop_reason: str = ""
     error: Optional[str] = None
     created_at: str = ""
     updated_at: str = ""

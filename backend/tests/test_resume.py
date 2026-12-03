@@ -115,6 +115,23 @@ def _ckpt_settings(tmp_path):
 
 
 class TestBlackBoxResume:
+    def test_user_stop_records_reason_and_event(self, tmp_path):
+        """#364a: a human stop is distinguishable from a spent budget."""
+        settings = _ckpt_settings(tmp_path)
+        bus = EventBus()
+        tm, task_id = _interrupt_midway(settings, bus)
+
+        parked = _wait(tm, task_id)
+        assert parked.status.value == "INTERRUPTED"
+        assert parked.stop_reason == "user_stop"
+        interrupts = [
+            event
+            for event in bus.replay(task_id)
+            if event["type"] == "task_interrupted"
+        ]
+        assert interrupts
+        assert interrupts[-1]["data"]["stop_reason"] == "user_stop"
+
     def test_stop_rebuild_resume_completes(self, tmp_path):
         settings = _ckpt_settings(tmp_path)
         bus1 = EventBus()
