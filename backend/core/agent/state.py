@@ -30,6 +30,8 @@ class AgentState(TypedDict, total=False):
     step_index: int                         # cumulative across the whole task
     round_steps: int                        # agent calls (steps) this round (budget)
     final_answer: str
+    #: #364a: why the current/latest round parked; empty = unknown/legacy.
+    stop_reason: str
     error: str
     compressed: bool  # P0: whether messages were compressed before the last LLM call
     context_tokens: int  # P0: estimated token count of the (possibly compressed) messages

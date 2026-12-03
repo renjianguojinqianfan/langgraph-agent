@@ -81,13 +81,23 @@ qianfan repl
 
 - **两模式**：一条 loop、一个 `agent` 节点；模式只换 system prompt 和工具面。`plan` = 只读
   `explore` 档（派发时也拒绝档外工具），`build` = 全部已挂载工具。默认 `build`，开关黏性。
-- **停下的三种落点**：本轮最后一次 `agent` 调用没有工具调用（正常轮末）；收到停止请求或轮内步数到
-  `max_steps`；前两者进 `finish`、状态 `INTERRUPTED`。LLM 错误进 `FAILED`。用户可见状态三值
+- **停下的三种落点**：本轮最后一次 `agent` 调用没有工具调用（正常轮末）；收到停止请求；轮内步数到
+  `max_steps`。三者都进 `finish`、状态仍是 `INTERRUPTED`，但 `Task.stop_reason` 区分原因：
+  - 正常轮末：`round_end`，保留模型回答；
+  - 用户按停：`user_stop`，不合成回答；
+  - 步数耗尽：`step_budget`，`final_answer` 写确定性“未完成：…”文本，并追加一条 assistant 收尾；
+    当前/最近停下轮显示“未完成”、上限与「继续」。
+  LLM 错误进 `FAILED`，不写 `stop_reason`；空串表示旧记录或原因未知。用户可见状态三值仍是
   `RUNNING` / `INTERRUPTED` / `FAILED`（`PENDING` 只是创建到 worker 抢到之间的瞬间），没有「完成」。
+  #364a 的行为已有代码与自动化/纯函数覆盖；浏览器手测与真实模型仍待执行，清单见
+  [frontend-design §6](frontend-design.md#6-可访问性基线每组件验收)。
 - **续说**：`POST /api/tasks/{id}/messages` 带新消息，沿同一 `thread_id` / checkpoint 继续；正常轮末、
   停止、`FAILED` 都可以续说（前提是有 checkpoint）。
 - **续跑**：`POST /api/tasks/{id}/resume` 不带新消息，只接受已停下（`INTERRUPTED`）且存在 checkpoint
   的任务；不满足这两个条件返回 409。
+- **步数上限的继续**：当前/最近 `step_budget` 轮的「继续」复用 `resume`；不自动重跑，失败时只展示原因。
+  续跑或续说开始后 `stop_reason` 清空；旧轮只保留已写入的 assistant 文本，不再显示结构化“未完成”块
+  （latest-only；逐轮原因留给 #363/后续）。
 - **计划文件**：计划模式下模型把计划写成 Markdown，系统存到任务目录的
   `.qianfan/plans/<task_id>.md`（唯一来源）。计划区显示原文、可整份编辑
   （`PUT /api/tasks/{id}/plan` 写回文件），用外部编辑器改同样生效；执行时计划以一条消息进入对话，

@@ -1,11 +1,19 @@
 import type { Task } from "../../types";
 import { groupMarkers } from "../../lib/markers";
 import { isPlanNotice, splitRounds, stepsForRound } from "../../lib/rounds";
+import {
+  answersWithoutSystemClosing,
+  isLegacyParked,
+  isStepBudgetParked,
+  STEP_BUDGET_STOP_REASON,
+  stepBudgetMessage,
+} from "../../lib/stopReason";
 import { useTaskStore } from "../../store/taskStore";
 import { AnswerSheet } from "./AnswerSheet";
 import { ChangeCard } from "./ChangeCard";
 import { CompressMarker } from "./CompressMarker";
 import { FailureBlock } from "./FailureBlock";
+import { IncompleteNotice } from "./IncompleteNotice";
 import { PlanAnchor } from "./PlanAnchor";
 import { TurnProcess } from "./TurnProcess";
 import { UserBubble } from "./UserBubble";
@@ -15,12 +23,19 @@ interface ConversationProps {
   onOpenPlan?: () => void;
   /** #343: open the review tab for one round (optionally on a file). */
   onOpenChanges?: (round: number, path?: string) => void;
+  /** #364a: the current/latest step-budget park can resume via the existing API. */
+  onResume?: () => void;
+  resumePending?: boolean;
+  resumeError?: string;
 }
 
 export function Conversation({
   task,
   onOpenPlan,
   onOpenChanges,
+  onResume,
+  resumePending = false,
+  resumeError = "",
 }: ConversationProps) {
   const rounds = splitRounds(task.conversation);
   const markers = useTaskStore((s) => s.markers[task.id] ?? []);
@@ -50,6 +65,18 @@ export function Conversation({
           const roundMarkers = roundSteps.flatMap((step) => byStep.get(step.index) ?? []);
           const last = i === rounds.length - 1;
           const live = running && last;
+          // #364a is latest-only: older rounds never infer a reason from the
+          // cleared task-level field or from the text prefix.
+          const incomplete = last && isStepBudgetParked(task);
+          const legacyParked =
+            last &&
+            isLegacyParked(
+              task,
+              roundSteps[roundSteps.length - 1]?.status
+            );
+          const answers = incomplete
+            ? answersWithoutSystemClosing(round.answers, task.final_answer)
+            : round.answers;
           return (
             <div key={round.index} className="flex flex-col gap-3">
               <UserBubble text={round.user.content} />
@@ -59,10 +86,22 @@ export function Conversation({
                   markers={roundMarkers}
                   live={live}
                   taskId={task.id}
-                  answers={round.answers.map((turn) => turn.content)}
+                  answers={answers.map((turn) => turn.content)}
+                  stopReason={
+                    incomplete ? STEP_BUDGET_STOP_REASON : undefined
+                  }
+                  legacyParked={legacyParked}
                 />
               )}
-              {round.answers.map((turn, j) =>
+              {incomplete && (
+                <IncompleteNotice
+                  message={stepBudgetMessage(task)}
+                  pending={resumePending}
+                  error={resumeError}
+                  onResume={onResume}
+                />
+              )}
+              {answers.map((turn, j) =>
                 isPlanNotice(turn.content) ? (
                   <div key={j} className="px-1 text-meta text-tertiary">
                     {turn.content}
