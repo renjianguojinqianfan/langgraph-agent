@@ -1,10 +1,10 @@
 # 轮次步数上限截停契约（#364）
 
-> 状态：**#364a 已交付（PR #366 合并 `7f1eb0f`；独立评审 clean、CI 全绿；浏览器 8/8 与真实模型两场景验收，证据 PR #367 合并 `2c9a575`）；#364b 已实施、待独立评审 / PR（未交付）**（2026-12-03 交付对账）。
+> 状态：**#364a 已交付（PR #366 合并 `7f1eb0f`；独立评审 clean、CI 全绿；浏览器 8/8 与真实模型两场景验收，证据 PR #367 合并 `2c9a575`）；#364b 已交付（代码 PR #369 合并 `26036cb`；独立评审 clean、CI 全绿；手测与真实模型验收完成，证据见 [`364b-verification.md`](../assets/verification/2026-12-03/364b-verification.md)）**（2026-12-03 交付对账）。
 > 票：[#364](https://github.com/renjianguojinqianfan/langgraph-agent/issues/364)。
 > 关系：本文件只服务 #364；**#364a 行为正确性**、**#364b 可配置上限**两个切片。与 #362 / #363 的边界见 §6。
 > 基线：`master` `14e47cd`（2026-12-01）；#364a 实施分支 `fix/364-step-budget-interrupt`。
-> 实施基线：用户已授权按本文 §3 的推荐方案启动 #364a；#364a 的字段 / 事件 / UI 以最终代码与本文件对账后的 §3–§5 为准。#364b 的运行时设置已按用户 2026-12-03 拍板实施（仅正整数、无额外硬顶、坏文件 fail-fast、无任务级 override、轮首快照），待独立评审 / PR；最终代码见 §3.6 与 §4.2。
+> 实施基线：用户已授权按本文 §3 的推荐方案启动 #364a；#364a 的字段 / 事件 / UI 以最终代码与本文件对账后的 §3–§5 为准。#364b 的运行时设置已按用户 2026-12-03 拍板实施并随 PR #369 合并（`26036cb`）；最终代码见 §3.6 与 §4.2。
 > 不变式：不改变 [ADR 0008](../adr/0008-single-loop-plan-build-modes.md) 的“没有完成终态”；不新增任务状态；不自动续跑。
 
 ## 1. 背景与证据
@@ -59,9 +59,9 @@ PR [#365](https://github.com/renjianguojinqianfan/langgraph-agent/pull/365) 的�
 - **不做 #363 的整页转录重排**：本票只加最小“未完成”面孔；轮级思考/工具聚合留给 #363。
 - **不新增无限自动循环**；`max_steps` 仍是显式正整数预算（`>=1`）。用户 2026-12-03 拍板不设额外业务硬顶，也没有“无限”模式；配置规则见 §3.6。
 
-## 3. 契约（#364a 已交付并冻结；#364b 已实施待评审 / PR）
+## 3. 契约（#364a 已交付并冻结；#364b 已交付并冻结）
 
-> #364a 的字段名、字符串值、事件形状和 UI 已按本节落地，并随 PR #366 合并（`7f1eb0f`）；本 spec 作为交付后的实现记录冻结，不做额外设计改写。#364b 的 store / 路由 / 设置页已按 §3.6 实施，处于**待独立评审 / PR** 状态，本文以最终代码为准记录；尚未交付。
+> #364a 的字段名、字符串值、事件形状和 UI 已按本节落地，并随 PR #366 合并（`7f1eb0f`）；#364b 的 store / 路由 / 设置页已随 PR #369 合并（`26036cb`）。本 spec 作为交付后的实现记录冻结，不做额外设计改写。
 
 ### 3.1 `stop_reason` 取值
 
@@ -155,9 +155,9 @@ task_interrupted data = {
 - 现有 composer“接着说一句”与 `/resume` 命令保留；按钮只是同一能力的显式入口，不改变语义。
 - `user_stop` / `round_end` 不显示这个专用“继续”块；它们继续走现有 composer / `/resume` 行为。
 
-### 3.6 #364b：`max_steps` 的运行时设置（已实施，待独立评审 / PR）
+### 3.6 #364b：`max_steps` 的运行时设置（已交付并冻结）
 
-> 本节是最终代码事实；#364b 尚未开 PR / 通过独立评审，不写成已交付。实现见 [`backend/services/runtime_settings.py`](../../backend/services/runtime_settings.py)、[`backend/api/routes.py`](../../backend/api/routes.py) 与 [`frontend/src/components/settings/RuntimeSection.tsx`](../../frontend/src/components/settings/RuntimeSection.tsx)。
+> 本节是最终代码事实；#364b 已随 PR #369 合并（`26036cb`），本 spec 作为交付后的实现记录冻结，不做额外设计改写。实现见 [`backend/services/runtime_settings.py`](../../backend/services/runtime_settings.py)、[`backend/api/routes.py`](../../backend/api/routes.py) 与 [`frontend/src/components/settings/RuntimeSection.tsx`](../../frontend/src/components/settings/RuntimeSection.tsx)。
 
 - **存储**：`data/runtime.json`，schema version 1，首版只放 `max_steps`：`{"schema_version": 1, "max_steps": N}`；**不把** `context_*` 放进 #364b。文件缺失 = 使用 `Settings.max_steps`（`.env` / 默认），不创建空文件；保存时 tmp + `os.replace` 原子写，失败时旧文件不变。
 - **API**：`GET /api/runtime-settings` 返回 `{max_steps, source}`；`PUT /api/runtime-settings` body `{max_steps}`，成功返回同形。沿用现有认证；不返回密钥（本设置不涉及密钥）。请求体非法 → 422；store 校验失败 → 400；写盘失败 → 500（旧文件不变，`detail` 含修法）。
@@ -184,20 +184,22 @@ task_interrupted data = {
 
 **退出判据**：预算耗尽的**当前停下轮**在 UI 显示“未完成 + 上限 + 继续”，不再显示“已完成”；`final_answer` 非空；事件/trace 有 `stop_reason`；续跑后旧轮不出现基于旧 `stop_reason` 的结构化块；现有 stop/resume 不回归。
 
-### 4.2 #364b：可配置上限（已实施，待独立评审 / PR；最终 PR）
+### 4.2 #364b：可配置上限（已交付；PR #369 合并 `26036cb`；最终 PR）
 
-**状态**：实现已完成，自动化测试已跑；浏览器手测清单未执行；尚未开 PR / 通过独立评审，不写成已交付。用户 2026-12-03 拍板：仅正整数、无额外硬顶、坏文件 fail-fast、无任务级 override、轮首快照。
+**状态**：已交付。代码 PR [#369](https://github.com/renjianguojinqianfan/langgraph-agent/pull/369) 已合并 `26036cb`，独立评审 clean、CI 全绿；浏览器手测 10 组与真实模型 `step_budget`+继续已完成，证据见 [`364b-verification.md`](../assets/verification/2026-12-03/364b-verification.md)。用户 2026-12-03 拍板：仅正整数、无额外硬顶、坏文件 fail-fast、无任务级 override、轮首快照。
 
-**范围（已实施）**：
+**范围（已交付）**：
 
 - §3.6 的运行时设置 store、`GET/PUT`、设置页“运行”区、优先级、校验、重启持久化。
 - effective `max_steps` 接入主任务 / 子代理 / recursion limit；父轮、子代理、收尾文本与 event limit 共享轮首快照。
-- `.env.example`、`usage.md`、`architecture.md` §3.3 / §6.3、`frontend-design.md`、`README.md` 已按最终代码同步；浏览器手测清单已列出但**尚未执行**。
+- `.env.example`、`usage.md`、`architecture.md` §3.3 / §6.3、`frontend-design.md`、`README.md` 已按最终代码同步；浏览器手测清单已执行，证据见 [`364b-verification.md`](../assets/verification/2026-12-03/364b-verification.md)。
 - 单元/集成测试已覆盖 store / API / 运行中保存 / 下一轮生效 / 子代理冻结；不写现役测试计数。
 
 **不做**：#362 的上下文窗口/预算；#363 的转录；任务级 override（已拍板不做）。
 
-**退出判据（待验收）**：不改 `.env`、不重启即可修改 `max_steps`；UI 显示当前值与来源；下一轮生效；运行中轮不变；重启后仍保留；子代理与 recursion limit 跟随；坏文件启动可读报错且不改写。
+**退出判据（2026-12-03 已满足）**：不改 `.env`、不重启即可修改 `max_steps`；UI 显示当前值与来源；下一轮生效；运行中轮不变；重启后仍保留；子代理与 recursion limit 跟随；坏文件启动可读报错且不改写。
+
+**已知限制（非阻塞）**：运行中任务硬中断对账未在本轮单独触发；recursion limit 未单独抓日志（以子代理实际 3 步与父/下一轮 `task_interrupted.limit` 为可观察证据）；真实模型 `user_stop` 未运行；保存失败文案重复“保存失败：”前缀记录为 follow-up，未在验收分支修改。
 
 PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`，不关闭票**；**#364b 完成全部 AC 后才用 `Closes #364`**。若 #364b 再拆片，只有最后一片用 `Closes #364`，其余用 `Part of #364`。#364a 已先行合并；#364b 的“设置 UI”以停因可解释为前提，该前提现已具备。
 
@@ -205,7 +207,7 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
 
 - **#364a 已实施**：`Task.stop_reason`（`round_end` / `user_stop` / `step_budget` / 空串）、`task_interrupted` 的 `stop_reason` + `limit`、`step_budget` 确定性 assistant 收尾、幂等、旧任务回退、当前轮 `IncompleteNotice` + resume 继续入口均已落地；错误与 stop 同时存在时按 error 优先进 `FAILED`。
 - **与本文的差异均已按代码事实收口**：不新增 `stop_limit` 字段；不引入 `ChatTurn.source`；历史轮只保留 assistant 文本、不反推结构化原因；旧任务无原因无回答时显示“已停下”。这些都属于 #364a 的 latest-only 边界。
-- **#364b 已实施、待独立评审 / PR**：运行时设置 store / `GET/PUT /api/runtime-settings` / 设置页 / `max_steps` 生效语义已按 §3.6 落地；用户 2026-12-03 拍板仅正整数、无额外硬顶、坏文件 fail-fast、无任务级 override、轮首快照；尚未开 PR / 验收，不写成已交付。
+- **#364b 已交付**：运行时设置 store / `GET/PUT /api/runtime-settings` / 设置页 / `max_steps` 生效语义已按 §3.6 落地并随 PR #369 合并（`26036cb`）；浏览器手测 10 组与真实模型 `step_budget`+继续已验收，证据见 [`364b-verification.md`](../assets/verification/2026-12-03/364b-verification.md)；限制见 §4.2。
 - **交付状态**：代码 PR [#366](https://github.com/renjianguojinqianfan/langgraph-agent/pull/366) 已合并 `7f1eb0f`，独立评审 clean、CI 全绿；浏览器手测 8/8 与真实模型两场景（`step_budget`+继续、正常轮末）已验收，证据 PR [#367](https://github.com/renjianguojinqianfan/langgraph-agent/pull/367) 合并 `2c9a575`（[报告](../assets/verification/2026-12-03/364a-verification.md)）。真实模型 `user_stop` 未运行；409 仅覆盖 no-checkpoint，工作区失效分支未覆盖。
 
 ## 5. 兼容与旧任务回退
@@ -219,7 +221,7 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
   - 评审若否决该回退，可回退为旧展示；这是评审变更选项，不是当前代码事实默认。
 - **启动对账**：孤儿 `RUNNING` / `PENDING` 转 `INTERRUPTED` 时不知道原因，`stop_reason` 留空；不得根据步数猜测 `step_budget`。
 - **多标签页 / SSE 回放**：旧 `task_interrupted` 不带原因时不能覆盖新轮已写入的原因；带原因的旧修订帧按现有 `isOlderRevision` 规则处理。
-- **运行时设置文件（#364b，已实施待评审）**：文件缺失 = 使用 `.env` / 默认；坏文件必须可读报错；不静默写回、不丢用户配置。
+- **运行时设置文件（#364b，已交付）**：文件缺失 = 使用 `.env` / 默认；坏文件必须可读报错；不静默写回、不丢用户配置。
 - **API 客户端**：新字段是增量的；不识别它的客户端可忽略。`Task.stop_reason` 为空串时语义等同“未知”。
 
 ## 6. 与 #362 / #363 的边界
@@ -316,7 +318,7 @@ npm run build
 | 文档 | 变更 | 归属 |
 |---|---|---|
 | [`docs/architecture.md`](../architecture.md) §3.4 | `task_interrupted` 行补 `stop_reason` / `limit`，说明“状态仍同、原因可区分”；旧事件缺字段兼容 | 364a |
-| [`docs/architecture.md`](../architecture.md) §3.3 | #364b 已补 `GET/PUT /api/runtime-settings` 行、v1 语义与错误口径（待评审 / PR） | 364b |
+| [`docs/architecture.md`](../architecture.md) §3.3 | #364b 已补 `GET/PUT /api/runtime-settings` 行、v1 语义与错误口径（已交付，PR #369） | 364b |
 | [`docs/usage.md`](../usage.md) §4 | 把“三种停下落点”改成“状态仍是 INTERRUPTED，但 `stop_reason` 区分正常轮末 / 用户停止 / 步数耗尽”；补继续入口 | 364a |
 | [`docs/adr/0008-single-loop-plan-build-modes.md`](../adr/0008-single-loop-plan-build-modes.md) | 决策 5 加一条补记：不新增状态，只增加停因元数据；类似 #365 的修订方式 | 364a |
 | [`docs/frontend-design.md`](../frontend-design.md) §5 / §6 | 增加“未完成”轮面孔与“继续”入口；补手测清单；不改变 #363 的轮级重排归属 | 364a |
@@ -342,7 +344,7 @@ npm run build
 
 ### 10.2 评审可变更项与未拍板项
 
-> 2026-12-03 实施对账：第 1–6 项是 #364a 已按推荐基线落地并随交付冻结的选择，后续变更需另开票；第 7–9 项已由用户 2026-12-03 拍板并实施，待独立评审 / PR；第 10 项属于 #362，仍是提议。
+> 2026-12-03 实施对账：第 1–6 项是 #364a 已按推荐基线落地并随交付冻结的选择，后续变更需另开票；第 7–9 项已由用户 2026-12-03 拍板、实施并随 #364b 交付冻结；第 10 项属于 #362，仍是提议。
 
 1. `stop_reason` 字段名与取值已按 `stop_reason` / `round_end` / `user_stop` / `step_budget` 实施；评审若改字段名或取值，需同步 API / 前端 / 测试。
 2. **#364a 已按 latest-only 实施**：只保证当前/最近停下轮；历史轮的结构化原因留给 #363/后续。若要求本票覆盖历史轮，需增加每轮 `stop_reason` 元数据或 `ChatTurn` 来源字段（评审变更）。
@@ -350,9 +352,9 @@ npm run build
 4. 已实施 `task_interrupted` 的 `stop_reason` + `limit`；`used` / `max_steps_source` 未加，是否补充待评审。
 5. 已实现当前/最近 `step_budget` 的 `IncompleteNotice`「继续」（复用 resume）；位置与样式可按评审调整，不改变 resume 准入。
 6. 旧任务回退已按 §5 实施为“已停下”；评审若要求保持旧的“已完成”，回退该 UI 分支即可，不改数据。
-7. **#364b（已拍板 / 已实施，待评审）**：采用 `data/runtime.json`、`GET/PUT /api/runtime-settings`、优先级“文件 > env > 默认”；`max_steps` 仅正整数、无额外硬顶、无无限模式、无任务级 override。
-8. **#364b（已采用）**：设置对话框新增“运行”区，不复用任务/模型设置面。
-9. **#364b（已采用）**：坏运行时文件启动可读报错并拒绝启动（fail-fast），不静默回退或改写；与 `plugins_store` 的失败口径一致。
+7. **#364b（已交付并冻结）**：采用 `data/runtime.json`、`GET/PUT /api/runtime-settings`、优先级“文件 > env > 默认”；`max_steps` 仅正整数、无额外硬顶、无无限模式、无任务级 override。
+8. **#364b（已交付并冻结）**：设置对话框新增“运行”区，不复用任务/模型设置面。
+9. **#364b（已交付并冻结）**：坏运行时文件启动可读报错并拒绝启动（fail-fast），不静默回退或改写；与 `plugins_store` 的失败口径一致。
 10. **#362（不在本票）**：复用 store 的最小接口——只暴露 `get_effective_max_steps()`，还是同时预留 `context_token_budget` 的通用 KV？本 spec 倾向只做 `max_steps`，避免为 #362 提前抽象。
 
 ## 11. 评审者检查清单

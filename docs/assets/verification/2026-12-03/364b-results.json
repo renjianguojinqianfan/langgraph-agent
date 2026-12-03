@@ -1,0 +1,177 @@
+{
+  "ticket": "#364b",
+  "issue": "#364",
+  "code_pr": "https://github.com/renjianguojinqianfan/langgraph-agent/pull/369",
+  "date": "2026-12-03",
+  "run_sha": "26036cba79bb2395a5aebdf9d9b3f708947af326",
+  "run_surface": "main repo master fast-forwarded to 26036cb; frontend/dist rebuilt from the merged source",
+  "default_source_run": "worktree ecb1015 (tree-equal to 26036cb, no .env) for the default-source case",
+  "service_entry": "backend.cli main(['serve']) via the qianfan startup/lock guard; no bare uvicorn",
+  "isolated_state": "DATA_DIR / ARTIFACTS_DIR / TRACE_DIR / CHECKPOINT_DIR under a scratch tree",
+  "hand_test_items": [
+    {
+      "item": "来源 default / env / file，文件 > env",
+      "result": "pass",
+      "checks": {
+        "default": {"max_steps": 15, "source": "default", "runtime_file_created": false, "evidence": "364b-source-default.jpeg"},
+        "env": {"max_steps": 15, "source": "env", "runtime_file_absent_before_save": true, "evidence": "364b-source-env-invalid.jpeg"},
+        "file": {"max_steps": 9, "source": "file", "file_override_env": true, "evidence": "364b-source-file.jpeg"},
+        "restart_file": {"max_steps": 9, "source": "file", "evidence": "364b-restart-file.jpeg"}
+      }
+    },
+    {
+      "item": "非法值可读、不发 PUT、不写文件；大正整数可保存、无无限模式",
+      "result": "pass",
+      "checks": {
+        "ui_invalid": [
+          {"raw": "0", "value": "0", "aria_invalid": "true", "save_disabled": true, "error": "每轮步数上限必须 >= 1。"},
+          {"raw": "-1", "value": "-1", "aria_invalid": "true", "save_disabled": true, "error": "每轮步数上限必须是正整数。"},
+          {"raw": "1.5", "value": "1.5", "aria_invalid": "true", "save_disabled": true, "error": "每轮步数上限必须是正整数。"},
+          {"raw": "", "value": "", "aria_invalid": "true", "save_disabled": true, "error": "请输入每轮步数上限。"},
+          {"raw": "abc", "value": "", "aria_invalid": "true", "save_disabled": true, "error": "请输入每轮步数上限。"}
+        ],
+        "invalid_requests": 0,
+        "api_invalid": [0, -1, 1.5, "abc", "missing"],
+        "api_status": 422,
+        "file_hash_unchanged": true,
+        "large_positive_saved": 100000,
+        "infinite_option_present": false
+      }
+    },
+    {
+      "item": "保存成功 / 失败 / 重试；一次点击一次 PUT",
+      "result": "pass",
+      "checks": {
+        "success_note": "运行设置已保存；下一轮生效。",
+        "save_requests_per_click": 1,
+        "failure_http": 500,
+        "failure_error_readable": "保存失败：[WinError 5] ... 旧文件未被修改 ... 修法：确认 data/ 可写 / 磁盘空间后重试。",
+        "failure_kept_effective_value": 8,
+        "failure_kept_draft_and_enabled_retry": true,
+        "retry_success_value": 9,
+        "minor_issue": "服务端 detail 已以“保存失败：”开头，前端 store 又加一次前缀，界面出现“保存失败：保存失败：…”。功能不受影响，未修。"
+      }
+    },
+    {
+      "item": "编辑中刷新 / 迟到 GET 不覆盖草稿；保存成功采用服务端快照",
+      "result": "pass",
+      "checks": {
+        "delayed_get_ms": 4500,
+        "draft_before_get": "20",
+        "draft_after_get": "20",
+        "effective_while_draft": 7,
+        "save_adopted": {"draft": "20", "effective": 20, "source": "file"}
+      }
+    },
+    {
+      "item": "下一轮生效，运行中的父轮不变",
+      "task_id": "4a92ed508c9240aba6868beb73a500bb",
+      "result": "pass",
+      "checks": {
+        "round1_limit": 3,
+        "mid_round_saved": 1,
+        "round1_closing": "未完成：本轮已达到 3 步上限…",
+        "round1_event_limit": 3,
+        "resume_posts": 1,
+        "round2_limit": 1,
+        "round2_closing": "未完成：本轮已达到 1 步上限…",
+        "round2_event_limit": 1
+      },
+      "evidence": ["364b-freeze-parent-3.jpeg", "364b-next-round-1.jpeg", "364b-task-4a92ed508c9240aba6868beb73a500bb.json"]
+    },
+    {
+      "item": "同轮后派子代理仍用父轮冻结值",
+      "task_id": "9cc6ac2f33394485a67dba79a9a64ea5",
+      "result": "pass",
+      "checks": {
+        "parent_round_limit": 3,
+        "mid_round_saved": 1,
+        "subtask_name": "freeze-sub",
+        "subtask_status": "completed",
+        "subtask_summary_has_3": true,
+        "subtask_summary": "未完成：本轮已达到 3 步上限，尚未产出最终回答。回复「继续」可从当前进度再开一轮；如需更长任务，请调大单轮步数上限。",
+        "subtask_artifacts": 3,
+        "parent_event_limit": 3
+      },
+      "evidence": ["364b-subagent-freeze.jpeg", "364b-task-9cc6ac2f33394485a67dba79a9a64ea5.json"]
+    },
+    {
+      "item": "重启保留",
+      "result": "pass",
+      "checks": {
+        "saved": 9,
+        "after_restart_api": {"max_steps": 9, "source": "file"},
+        "after_restart_ui": {"max_steps": 9, "source": "文件（data/runtime.json）"},
+        "running_task_reconciliation": "not separately re-triggered in this round; existing startup reconciliation tests unchanged"
+      },
+      "evidence": ["364b-restart-file.jpeg"]
+    },
+    {
+      "item": "坏 runtime.json 启动 fail-fast、日志可读、不静默改写",
+      "result": "pass",
+      "checks": {
+        "payloads": ["{not json", "{\"max_steps\": 3}", "{\"schema_version\": 1, \"max_steps\": 0}"],
+        "exit_code": 3,
+        "file_hash_unchanged_each": true,
+        "log_readable": "运行时设置 <scratch>/dataB/runtime.json 无效：max_steps 必须 >= 1。修法：删除该文件回到 env/默认，或写成 {\"schema_version\": 1, \"max_steps\": <正整数>}；本进程不会自动重置或改写该文件。",
+        "valid_file_starts": true,
+        "evidence": "364b-bad-runtime-startup.txt"
+      }
+    },
+    {
+      "item": "键盘 / aria",
+      "result": "pass",
+      "checks": {
+        "input_label": "每轮步数上限（max_steps）",
+        "tab_from_input_to_save_when_dirty": true,
+        "shift_tab_returns_to_input": true,
+        "save_accessible_name": "保存",
+        "invalid_aria_invalid": "true",
+        "invalid_role_alert": true,
+        "error_does_not_steal_focus": true,
+        "save_success_role_status": true,
+        "focus_ring": "solid 2px",
+        "input_target": "112x32",
+        "save_target": "40x28",
+        "source_text_not_color_only": "当前生效：9 · 来源：文件（data/runtime.json）"
+      }
+    },
+    {
+      "item": "#364a 正常轮末 / 用户停止 / 继续不回归",
+      "result": "pass",
+      "checks": {
+        "normal_round_end": {"task_id": "1ce1de1785134b3182c83dcc1e26414a", "stop_reason": "round_end", "label": "已完成", "notice": false},
+        "user_stop": {"task_id": "20f13967d1a947fa8cf9ce97f62e6d63", "stop_reason": "user_stop", "notice": false, "final_answer_empty": true},
+        "continue": {"task_id": "4a92ed508c9240aba6868beb73a500bb", "resume_posts": 1, "next_round_limit": 1}
+      },
+      "evidence": ["364b-round-end.jpeg", "364b-user-stop.jpeg", "364b-task-1ce1de1785134b3182c83dcc1e26414a.json", "364b-task-20f13967d1a947fa8cf9ce97f62e6d63.json"]
+    }
+  ],
+  "real_model": {
+    "result": "executed",
+    "model_profile": "default",
+    "model": "deepseek-v4.1-flash",
+    "key_source": "environment (LLM_API_KEY)",
+    "task_id": "58fab20b5491407f9a6c475e15908cac",
+    "first_round": {"limit": 1, "stop_reason": "step_budget", "steps": 1, "tool_calls": ["write:success"]},
+    "settings_changed_before_continue": 4,
+    "second_round": {"limit": 4, "stop_reason": "round_end", "steps": 2, "tool_calls": "write:success then no tool call"},
+    "result_detail": "设置页调小到 1 后真实模型真实调用 write 并触发 step_budget（limit 1）；设置页调到 4 后点击一次继续，下一轮用 2 步完成并 round_end；runtime.json 为 4。",
+    "not_covered": "real-model user_stop not run; mock covers the stop face",
+    "evidence": ["364b-real-step-budget.jpeg", "364b-real-after-continue.jpeg", "364b-task-58fab20b5491407f9a6c475e15908cac.json"]
+  },
+  "limitations": [
+    "真实模型 user_stop 未运行；该项只由 mock 覆盖。",
+    "重启保留已验；重启时运行中任务的硬中断对账未在本轮单独触发，沿用既有启动对账测试。",
+    "保存失败由独占文件句柄诱发（真实 500），不是磁盘满；旧快照与草稿保留、重试成功已验。",
+    "子代理下一轮派发未再单独触发；同轮冻结与下一轮父轮新值已验。",
+    "保存失败文案有重复“保存失败：”前缀（服务端 detail 已带前缀，前端再拼一次）；功能不受影响，未修。",
+    "default 来源在无 .env 的 worktree ecb1015（tree 等于 26036cb）服务上验证；主仓 .env 的 max_steps=15 使主仓服务来源为 env。",
+    "证据任务 JSON 由现有 export_task_evidence.py 生成，其字段白名单不含 stop_reason；场景级 stop_reason / limit 以本文件与 trace 为准。"
+  ],
+  "environment_notes": [
+    "PR #369 已 MERGED，merge 26036cb；Issue #364 已 CLOSED。",
+    "本次服务均用 qianfan / backend.cli serve 守卫启动，数据目录隔离，结束后停止。",
+    "前端 dist 从合并源码重建；mock 路由使用 USE_MOCK_LLM / MOCK_LLM_SCRIPT_PATH / MAX_STEPS，未冒充真实模型。"
+  ]
+}

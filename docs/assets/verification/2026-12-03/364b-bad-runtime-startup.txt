@@ -1,0 +1,17 @@
+#364b bad data/runtime.json startup evidence (2026-12-03)
+
+Service: main repo master 26036cb, backend.cli main(['serve']), isolated DATA_DIR.
+
+Payloads tried:
+- {not json
+- {"max_steps": 3}          (missing schema_version)
+- {"schema_version": 1, "max_steps": 0}
+
+Each start: exit code 3; file hash unchanged before/after; no silent rewrite.
+
+Readable error (UTF-8 log, max_steps=0 payload):
+
+backend.services.runtime_settings.RuntimeSettingsError: 运行时设置 <scratch>/dataB/runtime.json 无效：max_steps 必须 >= 1。修法：删除该文件回到 env/默认，或写成 {"schema_version": 1, "max_steps": <正整数>}；本进程不会自动重置或改写该文件。
+ERROR:    Application startup failed. Exiting.
+
+After replacing the file with {"schema_version": 1, "max_steps": 4}, the same service started healthy and GET /api/runtime-settings returned {"max_steps": 4, "source": "file"}.
