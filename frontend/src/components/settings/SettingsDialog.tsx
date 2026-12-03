@@ -7,6 +7,7 @@ import { Icon } from "../ui/Icon";
 import { CapabilitiesSection } from "./CapabilitiesSection";
 import { ProviderCard } from "./ProviderCard";
 import { ProviderDialog, type ProviderDialogMode } from "./ProviderDialog";
+import { RuntimeSection } from "./RuntimeSection";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -148,6 +149,9 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                   onRefresh={refresh}
                 />
               ))}
+
+              {/* #364b: global runtime knobs, below the Provider area. */}
+              <RuntimeSection />
 
               {/* #67 P4-2: capability packages + presets, below the Provider area. */}
               <CapabilitiesSection />

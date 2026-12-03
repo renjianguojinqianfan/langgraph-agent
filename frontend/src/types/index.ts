@@ -212,6 +212,14 @@ export interface CreateTaskRequest {
 
 export type ModelKeySource = "pasted" | "env" | "none";
 
+/** #364b: where the effective global max_steps came from. */
+export type RuntimeSettingsSource = "file" | "env" | "default";
+
+export interface RuntimeSettingsData {
+  max_steps: number;
+  source: RuntimeSettingsSource;
+}
+
 /** Provider protocol (D-34/D-35). Both values are implemented as of #298:
  * `openai-compatible` (chat/completions) and `anthropic` (Messages,
  * non-streaming). Two limits remain server-enforced: model discovery supports
