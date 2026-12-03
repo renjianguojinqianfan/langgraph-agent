@@ -201,6 +201,10 @@ export const deleteWorkspaceTasks = (dir: string) =>
 export const stopTask = (id: string) =>
   req<{ ok: boolean; status: string }>(`/tasks/${id}/stop`, { method: "POST" });
 
+/** Resume an INTERRUPTED task from its checkpoint without adding a user turn. */
+export const resumeTask = (id: string) =>
+  req<{ ok: boolean; status: string }>(`/tasks/${id}/resume`, { method: "POST" });
+
 // ── #139: multi-turn conversation, plan/build modes, editable plan ──
 export const putMode = (id: string, mode: TaskMode) =>
   req<{ ok: boolean; mode: TaskMode }>(`/tasks/${id}/mode`, {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { turnVerdict } from "../../lib/rounds";
-import type { StepRecord, TraceMarker } from "../../types";
+import type { StepRecord, StopReason, TraceMarker } from "../../types";
 import { CompressMarker } from "./CompressMarker";
 import { DisclosureHead } from "./DisclosureHead";
 import { StepRow } from "./StepRow";
@@ -16,6 +16,10 @@ interface TurnProcessProps {
   taskId?: string;
   /** This round's answer contents, forwarded to StepRow (#287). */
   answers?: readonly string[];
+  /** #364a: only the current/latest parked round carries a stop cause. */
+  stopReason?: StopReason;
+  /** Legacy park with no cause and no answer: neutral "已停下", not "已完成". */
+  legacyParked?: boolean;
 }
 
 /**
@@ -29,6 +33,8 @@ export function TurnProcess({
   live = false,
   taskId,
   answers,
+  stopReason,
+  legacyParked = false,
 }: TurnProcessProps) {
   const [open, setOpen] = useState(live);
 
@@ -47,14 +53,20 @@ export function TurnProcess({
 
   const verdict = turnVerdict(steps, live);
   const toolCount = steps.reduce((n, step) => n + step.tool_calls.length, 0);
-  const label =
-    verdict === "failed"
-      ? "处理失败"
-      : verdict === "running"
-        ? "执行中"
-        : "已完成";
-  const dot =
-    verdict === "failed"
+  const incomplete = !live && stopReason === "step_budget";
+  const legacy = !live && legacyParked && !incomplete;
+  const label = incomplete
+    ? "未完成"
+    : legacy
+      ? "已停下"
+      : verdict === "failed"
+        ? "处理失败"
+        : verdict === "running"
+          ? "执行中"
+          : "已完成";
+  const dot = incomplete || legacy
+    ? "bg-state-warn"
+    : verdict === "failed"
       ? "bg-state-danger"
       : verdict === "running"
         ? "bg-signal-now animate-pulse"

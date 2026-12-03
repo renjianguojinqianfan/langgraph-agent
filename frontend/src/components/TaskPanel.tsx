@@ -1,9 +1,13 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Composer } from "./center/Composer";
 import { Conversation } from "./center/Conversation";
 import { SubagentStrip } from "./center/SubagentStrip";
 import { TaskHeader } from "./center/TaskHeader";
 import { TraceFace } from "./dash/TraceFace";
 import { Task } from "../types";
+import { apiErrorText, getTaskSnapshot, resumeTask } from "../api/client";
+import { BACKEND_UNREACHABLE } from "../lib/copy";
+import { isStepBudgetParked } from "../lib/stopReason";
 import { useTaskStore } from "../store/taskStore";
 import { Button } from "./ui/Button";
 import { ReauthAction } from "./ReauthAction";
@@ -39,6 +43,45 @@ export function TaskPanel({
 }: TaskPanelProps) {
   const setCurrentTask = useTaskStore((s) => s.setCurrentTask);
   const retryDetail = useTaskStore((s) => s.retryDetail);
+  const upsertTask = useTaskStore((s) => s.upsertTask);
+  const [resumePending, setResumePending] = useState(false);
+  const [resumeError, setResumeError] = useState("");
+  const resumeRef = useRef(false);
+
+  useEffect(() => {
+    setResumePending(false);
+    setResumeError("");
+    resumeRef.current = false;
+  }, [task?.id, task?.status, task?.stop_reason]);
+
+  const handleResume = useCallback(async () => {
+    if (
+      !task ||
+      !isStepBudgetParked(task) ||
+      resumeRef.current
+    ) {
+      return;
+    }
+    resumeRef.current = true;
+    setResumePending(true);
+    setResumeError("");
+    try {
+      const result = await resumeTask(task.id);
+      if (!result.data?.ok) {
+        setResumeError(apiErrorText(result));
+        return;
+      }
+      // The SSE task_resumed will clear stop_reason; this snapshot covers a
+      // slow/reconnecting stream. No retry: one user click is one request.
+      const snapshot = await getTaskSnapshot(task.id);
+      if (snapshot.data) upsertTask(snapshot.data);
+    } catch {
+      setResumeError(BACKEND_UNREACHABLE);
+    } finally {
+      resumeRef.current = false;
+      setResumePending(false);
+    }
+  }, [task, upsertTask]);
   // #256: a 401 on the detail read; the way back is dropping the dead token.
   // Per-source (复审 LOW): a 401 on the list must not put a re-login button
   // on this face's transport failure.
@@ -123,6 +166,9 @@ export function TaskPanel({
             task={task}
             onOpenPlan={onOpenPlan}
             onOpenChanges={onOpenChanges}
+            onResume={handleResume}
+            resumePending={resumePending}
+            resumeError={resumeError}
           />
         ) : loadError ? (
           <div className="flex flex-1 flex-col items-start justify-center gap-3 px-6">

@@ -6,6 +6,9 @@ export type TaskStatus =
   | "FAILED"
   | "INTERRUPTED";
 
+/** #364a: why the current/latest round parked. Empty = legacy / unknown. */
+export type StopReason = "round_end" | "user_stop" | "step_budget" | "";
+
 /**
  * Sticky per-task mode (ADR 0008 decision 3): plan or build. Default build.
  * There is no COMPLETED status any more — a round ending is a "停下"
@@ -153,6 +156,8 @@ export interface Task {
   /** User/assistant text turns across every round of the conversation. */
   conversation: ChatTurn[];
   final_answer: string;
+  /** Latest round's park cause; absent on old snapshots. */
+  stop_reason?: StopReason;
   error?: string | null;
   created_at: string;
   updated_at: string;

@@ -1051,3 +1051,35 @@ describe("S8 当前轮的任务级事件仍然落地", () => {
     expect(next.status).toBe("INTERRUPTED");
   });
 });
+
+describe("#364 停因随任务级事件落地", () => {
+  it("task_interrupted 带 stop_reason 时写入，旧事件不覆盖已有原因", () => {
+    const running = snapshot({ status: "RUNNING" });
+    const parked = applyToTask(running, "t1", {
+      type: "task_interrupted",
+      data: { task_id: "t1", round: 1, plan_version: 0, stop_reason: "step_budget" },
+    });
+    expect(parked.stop_reason).toBe("step_budget");
+
+    const oldEvent = applyToTask(parked, "t1", {
+      type: "task_interrupted",
+      data: { task_id: "t1", round: 1, plan_version: 0 },
+    });
+    expect(oldEvent.stop_reason).toBe("step_budget");
+  });
+
+  it("task_resumed 清空上一轮原因，task_failed 也不保留它", () => {
+    const parked = snapshot({ status: "INTERRUPTED", stop_reason: "step_budget" });
+    const resumed = applyToTask(parked, "t1", {
+      type: "task_resumed",
+      data: { task_id: "t1", round: 1, plan_version: 0 },
+    });
+    expect(resumed.stop_reason).toBe("");
+
+    const failed = applyToTask(parked, "t1", {
+      type: "task_failed",
+      data: { task_id: "t1", round: 1, plan_version: 0, error: "boom" },
+    });
+    expect(failed.stop_reason).toBe("");
+  });
+});

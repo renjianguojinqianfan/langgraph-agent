@@ -76,6 +76,7 @@ function emptyTask(id: string): Task {
     plan_version: 0,
     conversation: [],
     final_answer: "",
+    stop_reason: "",
     error: null,
     created_at: "",
     updated_at: "",
@@ -304,16 +305,29 @@ export function applyToTask(
     }
     case "task_failed":
       if (staleFrame) return task;
-      return { ...task, status: "FAILED", error: ev.data.error ?? task.error };
-    case "task_interrupted":
+      return {
+        ...task,
+        status: "FAILED",
+        stop_reason: "",
+        error: ev.data.error ?? task.error,
+      };
+    case "task_interrupted": {
       // A replayed park from round N must not stop the round N+1 already
       // streaming (the reconnect buffer outlives a continuation).
       if (staleFrame) return task;
-      return { ...task, status: "INTERRUPTED" };
+      const reason = ev.data?.stop_reason;
+      return typeof reason === "string"
+        ? {
+            ...task,
+            status: "INTERRUPTED",
+            stop_reason: reason as Task["stop_reason"],
+          }
+        : { ...task, status: "INTERRUPTED" };
+    }
     case "task_resumed":
       // A continuation started (this tab or another one): the task is running.
       if (staleFrame) return task;
-      return { ...task, status: "RUNNING" };
+      return { ...task, status: "RUNNING", stop_reason: "" };
     default:
       return task;
   }
@@ -344,6 +358,7 @@ export function mergeStatusSnapshot(prev: Task, snapshot: Task): Task {
   return {
     ...prev,
     status: snapshot.status,
+    stop_reason: snapshot.stop_reason ?? prev.stop_reason,
     error: snapshot.error,
     updated_at: snapshot.updated_at,
   };
@@ -381,6 +396,7 @@ export function mergeSnapshotUnlessStale(prev: Task, snapshot: Task): Task {
     // back and the next save would start from the wrong version (AC4).
     plan_version,
     status: prev.status,
+    stop_reason: prev.stop_reason,
     error: prev.error,
   };
 }
