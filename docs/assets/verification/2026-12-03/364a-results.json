@@ -202,6 +202,7 @@
   "limitations": [
     "latest-only: resume/send_message clears Task.stop_reason; old UI rounds keep the assistant closing text but no structured step_budget face. The mock resume keeps the same conversation round, so its TurnProcess aggregates both execution rounds.",
     "The 409 evidence used 'no checkpoint found' by deleting the isolated checkpoint store, not a bad workspace.",
-    "No functional code was changed; #364b was not started."
+    "No functional code was changed; #364b was not started.",
+    "scripts/export_task_evidence.py keeps a field whitelist that predates #364 and does not include stop_reason; each scenario's stop_reason / limit is recorded in this file and in the route/trace evidence."
   ]
 }

@@ -35,4 +35,5 @@
 - **latest-only**：resume / send_message 会清空 `Task.stop_reason`；旧 UI 轮只保留 assistant 收尾文本，不反推结构化原因。mock resume 仍属同一对话轮，因此其 `TurnProcess` 会把两段执行合并显示（3 → 6 步），不表示重跑。
 - **用户停止的短暂过渡**：停止一个正在阻塞的 shell 时，任务头先变「已停下」，轮过程行在工具返回 / 刷新前仍可能显示「执行中」；这是既有 stop 行为，不是 #364a 的新面孔。
 - 409 用「删掉隔离 checkpoint」触发，未覆盖「工作区失效」分支。
+- 任务导出 JSON 由现有 `scripts/export_task_evidence.py` 生成，其字段白名单尚未包含 `stop_reason`；每个场景的 `stop_reason` / `limit` 以 `364a-results.json` 与同轮 API / trace 记录为准。
 - 本目录只放验证证据；未修改功能代码，未开始 #364b。
