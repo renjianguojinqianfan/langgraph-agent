@@ -5,6 +5,7 @@ import {
   answersWithoutSystemClosing,
   isLegacyParked,
   isStepBudgetParked,
+  STEP_BUDGET_STOP_REASON,
   stepBudgetMessage,
 } from "../../lib/stopReason";
 import { useTaskStore } from "../../store/taskStore";
@@ -86,7 +87,9 @@ export function Conversation({
                   live={live}
                   taskId={task.id}
                   answers={answers.map((turn) => turn.content)}
-                  stopReason={incomplete ? "step_budget" : undefined}
+                  stopReason={
+                    incomplete ? STEP_BUDGET_STOP_REASON : undefined
+                  }
                   legacyParked={legacyParked}
                 />
               )}

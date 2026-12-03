@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { turnVerdict } from "../../lib/rounds";
+import { STEP_BUDGET_STOP_REASON } from "../../lib/stopReason";
 import type { StepRecord, StopReason, TraceMarker } from "../../types";
 import { CompressMarker } from "./CompressMarker";
 import { DisclosureHead } from "./DisclosureHead";
@@ -53,7 +54,7 @@ export function TurnProcess({
 
   const verdict = turnVerdict(steps, live);
   const toolCount = steps.reduce((n, step) => n + step.tool_calls.length, 0);
-  const incomplete = !live && stopReason === "step_budget";
+  const incomplete = !live && stopReason === STEP_BUDGET_STOP_REASON;
   const legacy = !live && legacyParked && !incomplete;
   const label = incomplete
     ? "未完成"

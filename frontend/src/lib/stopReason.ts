@@ -1,10 +1,16 @@
 import type { ChatTurn, Task } from "../types";
 
+/** The one structured value shared by the helper, producer and consumer. */
+export const STEP_BUDGET_STOP_REASON = "step_budget" as const;
+
 /** #364a: only the current/latest parked round gets the structured incomplete face. */
 export function isStepBudgetParked(
   task: Pick<Task, "status" | "stop_reason">
 ): boolean {
-  return task.status === "INTERRUPTED" && task.stop_reason === "step_budget";
+  return (
+    task.status === "INTERRUPTED" &&
+    task.stop_reason === STEP_BUDGET_STOP_REASON
+  );
 }
 
 /** The persisted system closing is the notice body; no parsing / no fallback inference. */

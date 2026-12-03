@@ -1784,13 +1784,14 @@ class TaskManager:
         if status == TaskStatus.INTERRUPTED.value:
             reason = str(final.get("stop_reason") or "")
             if reason not in STOP_REASONS:
+                # A stop() racing finalize already persisted user_stop; keep
+                # that cause even if the checkpoint state carries none.
                 reason = (
                     STOP_REASON_USER_STOP
                     if final.get("stop_requested")
+                    or task.stop_reason == STOP_REASON_USER_STOP
                     else ""
                 )
-            if not reason and task.stop_reason == STOP_REASON_USER_STOP:
-                reason = STOP_REASON_USER_STOP
         # #343: a round is over (park / stop / error) — re-read every touched
         # file into its after sidecar before the record is persisted.
         try:
