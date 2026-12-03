@@ -1,0 +1,207 @@
+{
+  "ticket": "#364a",
+  "pr": "https://github.com/renjianguojinqianfan/langgraph-agent/pull/366",
+  "date": "2026-12-03",
+  "merged_commit": "7f1eb0f",
+  "run_commit": "7f1eb0f",
+  "run_surface": "main repo fast-forwarded to origin/master; frontend/dist rebuilt from merged source",
+  "service_entry": "backend.cli main(['serve']) with qianfan startup/lock guard",
+  "isolated_state": true,
+  "budget_reproducibility": {
+    "method": "USE_MOCK_LLM=true + MOCK_LLM_SCRIPT_PATH + MAX_STEPS",
+    "note": "Mock LLM is the repository-supported deterministic path; it is not presented as a real model."
+  },
+  "hand_test_items": [
+    {
+      "item": "step_budget 当前轮显示未完成 + 上限 + 继续",
+      "task_id": "bae296ef8ed448728b17877f4301fb47",
+      "stop_reason": "step_budget",
+      "limit": 3,
+      "result": "pass",
+      "checks": {
+        "turn_label": "未完成",
+        "notice_present": true,
+        "notice_role": "status",
+        "notice_aria_label": "本轮未完成",
+        "limit_text": "本轮已达到 3 步上限",
+        "continue_button": true,
+        "system_closing_occurrences": 1,
+        "completed_label_absent": true
+      },
+      "evidence": ["364a-step-budget.jpeg", "task-bae296ef8ed448728b17877f4301fb47.json"]
+    },
+    {
+      "item": "刷新 / 重新选中停下任务后仍未完成 + 继续",
+      "task_id": "bae296ef8ed448728b17877f4301fb47",
+      "result": "pass",
+      "checks": {
+        "after_reload_and_reselect_notice": true,
+        "closing_occurrences": 1,
+        "turn_label": "未完成"
+      },
+      "evidence": ["364a-reload-reselect.jpeg"]
+    },
+    {
+      "item": "继续只发一次 resume、开新一轮、不自动重跑",
+      "task_id": "bae296ef8ed448728b17877f4301fb47",
+      "result": "pass",
+      "checks": {
+        "resume_posts": 1,
+        "resume_url": "/api/tasks/bae296ef8ed448728b17877f4301fb47/resume",
+        "steps_before_click": 3,
+        "steps_after_round": 6,
+        "new_step_indexes": [4, 5, 6],
+        "old_steps_duplicated": false,
+        "stop_reason_after_continue": "round_end",
+        "notice_after_continue": false,
+        "system_closing_kept_as_assistant_text": true
+      },
+      "evidence": ["364a-after-resume.jpeg"]
+    },
+    {
+      "item": "续说后历史轮不反推结构化未完成",
+      "task_id": "d282e869c5684bb68fdab9a945ffca40",
+      "result": "pass",
+      "checks": {
+        "old_round_label": "已完成",
+        "old_round_notice": false,
+        "system_closing_kept_as_text": true,
+        "new_round_completed": true,
+        "stop_reason_after_continue": "round_end"
+      },
+      "evidence": ["364a-history-round.jpeg", "task-d282e869c5684bb68fdab9a945ffca40.json"]
+    },
+    {
+      "item": "用户主动停止不显示专用未完成块",
+      "task_id": "143e06be23e744dea7841947017a531e",
+      "stop_reason": "user_stop",
+      "result": "pass",
+      "checks": {
+        "notice_present": false,
+        "continue_button": false,
+        "turn_label_after_settle": "已完成",
+        "final_answer_empty": true,
+        "tool_status": "failed"
+      },
+      "notes": "While the in-flight shell command was still blocking, the header already said 已停下 but the turn row stayed 执行中 until the tool returned / page reloaded. This is existing stop behavior, not a step-budget face.",
+      "evidence": ["364a-user-stop.jpeg", "task-143e06be23e744dea7841947017a531e.json"]
+    },
+    {
+      "item": "正常轮末仍是已完成并显示模型回答",
+      "task_id": "3381e9acf34d47ab8b762cfa2774524a",
+      "stop_reason": "round_end",
+      "result": "pass",
+      "checks": {
+        "turn_label": "已完成",
+        "answer_present": true,
+        "notice_present": false,
+        "system_closing_absent": true
+      },
+      "evidence": ["364a-round-end.jpeg", "task-3381e9acf34d47ab8b762cfa2774524a.json"]
+    },
+    {
+      "item": "旧任务无 stop_reason / 无 final_answer 回退",
+      "task_ids": [
+        "364a0000000000000000000000000001",
+        "364a0000000000000000000000000002"
+      ],
+      "result": "pass",
+      "checks": {
+        "loaded_without_migration": true,
+        "done_last_step_label": "已停下",
+        "failed_last_step_label": "处理失败",
+        "notice_present": false,
+        "continue_button": false
+      },
+      "notes": "Synthetic legacy records built from a real step_budget snapshot with stop_reason removed and the assistant closing removed; loaded by the real backend, not through the UI fixture path.",
+      "evidence": [
+        "364a-legacy-done.jpeg",
+        "364a-legacy-failed.jpeg",
+        "task-364a0000000000000000000000000001.json",
+        "task-364a0000000000000000000000000002.json"
+      ]
+    },
+    {
+      "item": "resume 409 可读、只请求一次、不自动重试、状态与原因不清空",
+      "task_id": "7939576101874e5bac9dca7a8f35f309",
+      "stop_reason": "step_budget",
+      "result": "pass",
+      "checks": {
+        "resume_posts": 1,
+        "http_409_message_visible": true,
+        "alert_role": "alert",
+        "auto_retry": false,
+        "task_status_after": "INTERRUPTED",
+        "stop_reason_after": "step_budget",
+        "notice_still_present": true
+      },
+      "notes": "Checkpoint store was removed from the isolated data directory before restart; the real resume endpoint returned 409 with a readable reason.",
+      "evidence": ["364a-resume-409.jpeg", "task-7939576101874e5bac9dca7a8f35f309.json"]
+    },
+    {
+      "item": "键盘与 aria：继续可达、有名称、焦点可见、不抢焦点",
+      "task_id": "bae296ef8ed448728b17877f4301fb47",
+      "result": "pass",
+      "checks": {
+        "tab_reachable": true,
+        "tab_steps_to_continue": 6,
+        "accessible_name": "继续",
+        "native_button": true,
+        "focus_visible": true,
+        "focus_ring": "solid 2px",
+        "target_size": "42x28",
+        "notice_focus_stolen_on_load": false
+      },
+      "evidence": ["364a-keyboard-focus.jpeg"]
+    }
+  ],
+  "real_model": {
+    "result": "executed",
+    "model_profile": "default",
+    "model": "deepseek-v4.1-flash",
+    "provider": "default (OpenAI-compatible)",
+    "key_source": "environment (LLM_API_KEY)",
+    "max_steps": 1,
+    "tasks": [
+      {
+        "scenario": "step_budget + 继续",
+        "task_id": "6a2c8a28c8d34834b9ea2e43452b87c3",
+        "result": "pass (budget and continue entry); second round also hit the 1-step limit",
+        "stop_reason": "step_budget",
+        "limit": 1,
+        "steps": 2,
+        "tool_calls": ["write:success", "read:success"],
+        "continue_posts": 1,
+        "note": "The model used a real tool call, hit the 1-step limit, showed the deterministic closing, and the single 继续 click started a new round from the checkpoint. Because the limit stayed 1, that round also ended in step_budget rather than a model answer.",
+        "evidence": ["364a-real-step-budget.jpeg", "364a-real-after-continue.jpeg", "task-6a2c8a28c8d34834b9ea2e43452b87c3.json"]
+      },
+      {
+        "scenario": "正常轮末",
+        "task_id": "88d57c7e50af4fe085ab2af76901026d",
+        "result": "pass",
+        "stop_reason": "round_end",
+        "limit": 1,
+        "steps": 1,
+        "tool_calls": 0,
+        "note": "Real model answer was preserved; UI showed 已完成 and did not show the incomplete notice.",
+        "evidence": ["364a-real-round-end.jpeg", "task-88d57c7e50af4fe085ab2af76901026d.json"]
+      }
+    ],
+    "not_covered": [
+      "Real-model user_stop was not run; the user_stop face was covered with the deterministic mock only.",
+      "MCP tools were unavailable in this run because the repository-external interpreter bridge lacked pywintypes; #364a does not use MCP."
+    ]
+  },
+  "environment_notes": [
+    "Main repo master was fast-forwarded from 14e47cd to origin/master 7f1eb0f; no untracked files were overwritten.",
+    "The implementation worktree was not modified or deleted.",
+    "Services used isolated DATA_DIR / ARTIFACTS_DIR / TRACE_DIR / CHECKPOINT_DIR under a temporary scratch directory and were started through the qianfan guard, never bare uvicorn.",
+    "The repository venv interpreter runs at low integrity in this harness and could not write the scratch data directory; the outside uv CPython 3.14 interpreter was used with the repo and site-packages on PYTHONPATH. This is the documented outside-interpreter workaround, not a code change.",
+    "frontend/dist was rebuilt from merged source so the browser exercised the #364a components."
+  ],
+  "limitations": [
+    "latest-only: resume/send_message clears Task.stop_reason; old UI rounds keep the assistant closing text but no structured step_budget face. The mock resume keeps the same conversation round, so its TurnProcess aggregates both execution rounds.",
+    "The 409 evidence used 'no checkpoint found' by deleting the isolated checkpoint store, not a bad workspace.",
+    "No functional code was changed; #364b was not started."
+  ]
+}
