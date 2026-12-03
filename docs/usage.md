@@ -89,8 +89,9 @@ qianfan repl
     当前/最近停下轮显示“未完成”、上限与「继续」。
   LLM 错误进 `FAILED`，不写 `stop_reason`；空串表示旧记录或原因未知。用户可见状态三值仍是
   `RUNNING` / `INTERRUPTED` / `FAILED`（`PENDING` 只是创建到 worker 抢到之间的瞬间），没有「完成」。
-  #364a 的行为已有代码与自动化/纯函数覆盖；浏览器手测与真实模型仍待执行，清单见
-  [frontend-design §6](frontend-design.md#6-可访问性基线每组件验收)。
+  #364a 的行为已有代码与自动化/纯函数覆盖；浏览器手测 8/8 与真实模型两场景已于 2026-12-03 验收，
+  证据见 [`364a-verification.md`](assets/verification/2026-12-03/364a-verification.md)；真实模型 `user_stop` 未运行。
+  清单见 [frontend-design §6](frontend-design.md#6-可访问性基线每组件验收)。
 - **续说**：`POST /api/tasks/{id}/messages` 带新消息，沿同一 `thread_id` / checkpoint 继续；正常轮末、
   停止、`FAILED` 都可以续说（前提是有 checkpoint）。
 - **续跑**：`POST /api/tasks/{id}/resume` 不带新消息，只接受已停下（`INTERRUPTED`）且存在 checkpoint

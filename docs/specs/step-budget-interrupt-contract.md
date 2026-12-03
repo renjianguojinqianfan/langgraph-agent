@@ -1,6 +1,6 @@
 # 轮次步数上限截停契约（#364）
 
-> 状态：**#364a 已实施 / 待独立评审与 PR；#364b 待评审 / 未开工**（2026-12-03 对账）。
+> 状态：**#364a 已交付（PR #366 合并 `7f1eb0f`；独立评审 clean、CI 全绿；浏览器 8/8 与真实模型两场景验收，证据 PR #367 合并 `2c9a575`）；#364b 待评审 / 未开工**（2026-12-03 交付对账）。
 > 票：[#364](https://github.com/renjianguojinqianfan/langgraph-agent/issues/364)。
 > 关系：本文件只服务 #364；**#364a 行为正确性**、**#364b 可配置上限**两个切片。与 #362 / #363 的边界见 §6。
 > 基线：`master` `14e47cd`（2026-12-01）；#364a 实施分支 `fix/364-step-budget-interrupt`。
@@ -59,9 +59,9 @@ PR [#365](https://github.com/renjianguojinqianfan/langgraph-agent/pull/365) 的�
 - **不做 #363 的整页转录重排**：本票只加最小“未完成”面孔；轮级思考/工具聚合留给 #363。
 - **不新增无界步数或“无限自动重试”**；`max_steps` 仍有上限，具体可配范围在 §10 待评审。
 
-## 3. 契约（#364a 已实施，待独立评审；#364b 仍为提议）
+## 3. 契约（#364a 已交付并冻结；#364b 仍为提议）
 
-> #364a 的字段名、字符串值、事件形状和 UI 已按本节的推荐基线落地，评审仍可提出契约变更；#364b 的 store / 路由 / 设置页仍是**提议**，未开工。
+> #364a 的字段名、字符串值、事件形状和 UI 已按本节落地，并随 PR #366 合并（`7f1eb0f`）；本 spec 作为交付后的实现记录冻结，不做额外设计改写。#364b 的 store / 路由 / 设置页仍是**提议**，未开工。
 
 ### 3.1 `stop_reason` 取值
 
@@ -170,15 +170,15 @@ task_interrupted data = {
 
 ## 4. 切片
 
-### 4.1 #364a：行为正确性（已实施；待独立评审 / PR；中间切片）
+### 4.1 #364a：行为正确性（已交付；PR #366 合并 `7f1eb0f`；中间切片）
 
 **范围**：
 
 - §3.1–§3.5 的后端原因判定、`Task.stop_reason`、`task_interrupted` 字段、确定性收尾、幂等与兼容。
 - 前端最小“未完成”面孔与“继续”按钮；轮结论不再只依赖最后一步。
 - **只保证当前/最近停下轮**：任务仍停着时刷新可见；续跑后旧轮不显示基于 `Task.stop_reason` 的结构化块，历史轮逐轮原因/来源留给 #363/后续。
-- 已同步 `architecture.md` §3.4、`usage.md` §4、ADR 0008 补记与 `frontend-design.md` §5/§6；前端手测清单已补但**尚未执行**。
-- 回归测试与 mock LLM 上限路径已补；浏览器手测 / 真实模型仍 pending。
+- 已同步 `architecture.md` §3.4、`usage.md` §4、ADR 0008 补记与 `frontend-design.md` §5/§6；浏览器手测 2026-12-03 执行 8/8 通过，证据见 [`364a-verification.md`](../assets/verification/2026-12-03/364a-verification.md)。
+- 回归测试与 mock LLM 上限路径已补；真实模型 `step_budget`+继续、正常轮末两场景已验收；真实模型 `user_stop` 未运行，resume 409 仅覆盖 no-checkpoint，工作区失效分支未覆盖。
 
 **不做**：§3.6 的运行时设置 store、API、设置页；`max_steps` 仍读现有 `Settings`；历史轮逐轮原因的持久化 / 反推。
 
@@ -204,7 +204,7 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
 - **#364a 已实施**：`Task.stop_reason`（`round_end` / `user_stop` / `step_budget` / 空串）、`task_interrupted` 的 `stop_reason` + `limit`、`step_budget` 确定性 assistant 收尾、幂等、旧任务回退、当前轮 `IncompleteNotice` + resume 继续入口均已落地；错误与 stop 同时存在时按 error 优先进 `FAILED`。
 - **与本文的差异均已按代码事实收口**：不新增 `stop_limit` 字段；不引入 `ChatTurn.source`；历史轮只保留 assistant 文本、不反推结构化原因；旧任务无原因无回答时显示“已停下”。这些都属于 #364a 的 latest-only 边界。
 - **#364b 未开工**：运行时设置 store / `GET/PUT /api/runtime-settings` / 设置页 / `max_steps` 生效语义仍按 §3.6 与 §10.2 待评审，不是已拍板。
-- **验证状态**：代码 / 自动化测试已通过；浏览器手测与真实模型验证仍 pending，不能据此宣称端到端已验证。
+- **交付状态**：代码 PR [#366](https://github.com/renjianguojinqianfan/langgraph-agent/pull/366) 已合并 `7f1eb0f`，独立评审 clean、CI 全绿；浏览器手测 8/8 与真实模型两场景（`step_budget`+继续、正常轮末）已验收，证据 PR [#367](https://github.com/renjianguojinqianfan/langgraph-agent/pull/367) 合并 `2c9a575`（[报告](../assets/verification/2026-12-03/364a-verification.md)）。真实模型 `user_stop` 未运行；409 仅覆盖 no-checkpoint，工作区失效分支未覆盖。
 
 ## 5. 兼容与旧任务回退
 
@@ -272,7 +272,7 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
 - 纯函数：`isStepBudgetParked` / `answersWithoutSystemClosing` / `isLegacyParked` + `resumeStepBudget`；覆盖 `step_budget` 当前轮、旧任务回退、`round_end` / `user_stop` 不显示、旧事件缺字段不清空，以及 resume 409 的单次调用 / 可读原因 / 不动停因。
 - store：`task_interrupted` 带/不带 `stop_reason` 的 reducer 断言；REST 快照合并；续跑后 `stop_reason` 清空且旧轮不产生结构化“未完成”块。
 - 组件接线：`TurnProcess` / `IncompleteNotice` 只消费派生结果；只对当前/最近 `Task.stop_reason === "step_budget"` 渲染，不解析“未完成：”文本；键盘/`aria` 与现有折叠一致。
-- 手测清单（已写进 [`docs/frontend-design.md`](../frontend-design.md) §6，**条目待执行，不代表已验证**）：
+- 手测清单（已写进 [`docs/frontend-design.md`](../frontend-design.md) §6；2026-12-03 已执行，8/8 通过，证据见 [`364a-verification.md`](../assets/verification/2026-12-03/364a-verification.md)）：
   - 预算耗尽 → 当前轮“未完成”+上限+继续；不出现“已完成”；展开工具明细仍可见；
   - 点“继续” → 新一轮运行；不自动重发；**续跑后旧轮不再出现基于旧 `stop_reason` 的结构化块**，只保留 assistant 文本；
   - 任务仍停着时刷新 / 重新选中 → 当前轮“未完成”仍在（来自 `Task.stop_reason`）；
@@ -340,7 +340,7 @@ npm run build
 
 ### 10.2 评审可变更项与未拍板项
 
-> 2026-12-03 实施对账：第 1–6 项是 #364a 已按推荐基线落地的选择，评审仍可提出契约变更；第 7–9 项属于 #364b、第 10 项属于 #362，仍是提议，**不是已拍板**。
+> 2026-12-03 实施对账：第 1–6 项是 #364a 已按推荐基线落地并随交付冻结的选择，后续变更需另开票；第 7–9 项属于 #364b、第 10 项属于 #362，仍是提议，**不是已拍板**。
 
 1. `stop_reason` 字段名与取值已按 `stop_reason` / `round_end` / `user_stop` / `step_budget` 实施；评审若改字段名或取值，需同步 API / 前端 / 测试。
 2. **#364a 已按 latest-only 实施**：只保证当前/最近停下轮；历史轮的结构化原因留给 #363/后续。若要求本票覆盖历史轮，需增加每轮 `stop_reason` 元数据或 `ChatTurn` 来源字段（评审变更）。

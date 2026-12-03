@@ -380,18 +380,18 @@
 - [ ] 手动把模式切到执行：按钮消失，仍可用输入框发「按计划开始执行」；不出现双入口。
 - [ ] 401 / 断线：错误有原因与下一步；断线不自动重发。
 
-### 步数上限截停手测清单（#364a，待执行；未验证）
+### 步数上限截停手测清单（#364a，2026-12-03 已执行）
 
-机械面由 `lib/stopReason.test.ts`、`lib/resumeStepBudget.test.ts`、`store/reduceTask.test.ts` 覆盖；下列为浏览器 / 真机走查项，**当前尚未执行，不得写成通过**。
+机械面由 `lib/stopReason.test.ts`、`lib/resumeStepBudget.test.ts`、`store/reduceTask.test.ts` 覆盖；下列为浏览器 / 真机走查项。2026-12-03 在合并后 `7f1eb0f` 执行，8/8 通过；证据 [`364a-verification.md`](assets/verification/2026-12-03/364a-verification.md)。限制：真实模型 `user_stop` 未运行；resume 409 仅覆盖 no-checkpoint，工作区失效分支未覆盖。
 
-- [ ] 当前轮：任务在 `step_budget` 停下 → 轮头显示「未完成」而不是「已完成」；`IncompleteNotice` 展示系统收尾（含上限）与「继续」；系统收尾在对话里不重复。
-- [ ] 刷新 / 重新选中仍停着的任务 → 当前/最近轮的「未完成」与「继续」仍在（来自 `Task.stop_reason` 快照）。
-- [ ] 点「继续」→ 只发一次 resume，开新一轮；不自动重跑；续跑后旧轮不再显示结构化“未完成”块，只保留 assistant 文本（latest-only）。
-- [ ] 用户主动停止 → 不显示 `IncompleteNotice`；轮头按既有停止面孔，不出现“未完成”。
-- [ ] 正常轮末 → 仍是「已完成」，模型回答原样显示；不生成系统收尾。
-- [ ] 旧任务（无 `stop_reason`、无 `final_answer`）→ 轮头显示「已停下」，不显示「已完成」或专用「继续」；最后一步失败时仍显示「处理失败」。
-- [ ] resume 409（无 checkpoint / 状态不符 / 工作区失效）→ `IncompleteNotice` / 按钮附近显示可读原因；不自动重试；任务仍为 `INTERRUPTED`，`stop_reason` 不清空。
-- [ ] 键盘 / 读屏：「继续」可达、有名称；失败原因 `role=alert`；`IncompleteNotice` 不抢焦点。
+- [x] 当前轮：任务在 `step_budget` 停下 → 轮头显示「未完成」而不是「已完成」；`IncompleteNotice` 展示系统收尾（含上限）与「继续」；系统收尾在对话里不重复。
+- [x] 刷新 / 重新选中仍停着的任务 → 当前/最近轮的「未完成」与「继续」仍在（来自 `Task.stop_reason` 快照）。
+- [x] 点「继续」→ 只发一次 resume，开新一轮；不自动重跑；续跑后旧轮不再显示结构化“未完成”块，只保留 assistant 文本（latest-only）。
+- [x] 用户主动停止 → 不显示 `IncompleteNotice`；轮头按既有停止面孔，不出现“未完成”。
+- [x] 正常轮末 → 仍是「已完成」，模型回答原样显示；不生成系统收尾。
+- [x] 旧任务（无 `stop_reason`、无 `final_answer`）→ 轮头显示「已停下」，不显示「已完成」或专用「继续」；最后一步失败时仍显示「处理失败」。
+- [x] resume 409（无 checkpoint / 状态不符 / 工作区失效）→ `IncompleteNotice` / 按钮附近显示可读原因；不自动重试；任务仍为 `INTERRUPTED`，`stop_reason` 不清空（已验 no-checkpoint；工作区失效分支未覆盖）。
+- [x] 键盘 / 读屏：「继续」可达、有名称；失败原因 `role=alert`；`IncompleteNotice` 不抢焦点。
 
 ## 7. 空 / 错 / 加载
 
@@ -473,4 +473,4 @@
 - 2026-11-21（#346 浮动树）：Files 预览 header 增加树 toggle，复用 #341 树与 #344 预览（单轮询 + 共享展开/筛选）；`lib/navigatorLayout` 固定行宽 <400 或视口 <768 铺满、400–559 浮动（默认 260 / 最小 180 / 最大 `min(300,row-120)`）、≥560 贴边（最大 `min(300,row-320)`，body ≥320）；拖拽与 ←/→、Home/End 调整宽度，`lib/navigatorState` 按 task 记忆开合与宽度；打开焦点进入首个可见行，Esc 关闭回 toggle，float/fill 覆盖时预览正文 inert；文件树滚动位置跨预览 tab/开合恢复。§4 增 `FileNavigator` 规则，§6 增 #346 手测清单。
 - 2026-11-25（#353）：设置页新增内置 OpenCode Go 模板（只预填 Provider ID / 名称 / 地址 / 协议 / 环境变量名，不预置模型、不写存储；同 id 已存在时隐藏）；新建 Provider 对话框的自定义页签新增草稿模型目录——用当前地址 / 协议 / 环境变量 / Key 调 `POST /providers/discover`，候选可搜索 / 勾选 / 全选 / 手动添加，保存时随 Provider 原子创建；关闭 / 切页签不写状态。`lib/modelCatalog` 收敛模板填充、默认勾选、过滤、全选与保存 payload 纯函数；§4 `SettingsDialog` 行与 §6 P2-3 手测清单同步。
 - 2026-11-30（计划批准交接）：`PlanPane` 在计划正常停下时提供「按计划执行」= `PUT /mode {build}` + `POST /messages {input:"按计划开始执行"}`；显示矩阵收敛到 `INTERRUPTED` + `plan` + 计划非空，编辑器草稿优先显示禁用而不是伪装无计划，FAILED / build 停下 / 无计划 / 加载 / 读取失败 / 登录过期不显示；半成功刷新快照，已 RUNNING/PENDING 视为成功，否则按钮变「重试发送」，只补发消息；`lib/approvePlan` 纯函数 + `store.setTaskMode` 窄动作，§6 增手测清单；不新增后端路由、不改计划模式写权限 / shell。
-- 2026-12-03（#364a 步数预算截停）：`TurnProcess` 当前/最近 `step_budget` 轮显示「未完成」，旧任务无停因且无回答时显示「已停下」；新增 `IncompleteNotice`（系统收尾 +「继续」窄例外，复用 resume，不自动重跑）；`Task.stop_reason` 只解释当前轮，续跑后旧轮不反推（latest-only）；`IncompleteNotice` 在历史轮不出现；§4 组件表、§5 停止 / 续说 / 多轮规则与 §6 #364a 待执行手测清单同步。手测与真实模型尚未执行。
+- 2026-12-03（#364a 步数预算截停）：`TurnProcess` 当前/最近 `step_budget` 轮显示「未完成」，旧任务无停因且无回答时显示「已停下」；新增 `IncompleteNotice`（系统收尾 +「继续」窄例外，复用 resume，不自动重跑）；`Task.stop_reason` 只解释当前轮，续跑后旧轮不反推（latest-only）；`IncompleteNotice` 在历史轮不出现；§4 组件表、§5 停止 / 续说 / 多轮规则与 §6 #364a 手测清单同步。2026-12-03 在合并后 `7f1eb0f` 执行浏览器手测 8/8 与真实模型两场景；证据 [`364a-verification.md`](assets/verification/2026-12-03/364a-verification.md)；真实模型 `user_stop` 未运行。
