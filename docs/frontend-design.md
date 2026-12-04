@@ -397,15 +397,15 @@
 
 ### 轮级过程手测清单（#363，2026-12-04）
 
-机械面由 `lib/roundProcess.test.ts` 覆盖（headline 不读 `step.thought`、reasoning 字符数求和、全量工具聚合顺序、live / `step_budget` / `user_stop` / 历史无回答 / failed 矩阵；主转录源码不挂载 `StepRow`）；下列为组件接线与真机走查项（D-24：不引 jsdom）。
+机械面由 `lib/roundProcess.test.ts` 覆盖（headline 不读 `step.thought`、reasoning 字符数求和、全量工具聚合顺序、live / `step_budget` / `user_stop` / 历史无回答 / failed 矩阵；主转录源码不挂载 `StepRow`）；下列为组件接线与真机走查项（D-24：不引 jsdom）。2026-12-04 实施侧在隔离数据目录（临时 `tasks.json` + 临时工作区，不触碰用户任务；页面来自本分支构建产物，无真实模型调用）执行 7/7 通过；证据记录在 PR，不在仓库提交截图（本票文件面限 `frontend/src/**` 与本文）。
 
-- [ ] 38 步长轮：展开轮级过程，看到「N 次工具调用」和「思考 N 字」；折叠摘要显示思考首行；任何位置都不出现 `Step N: acting.`。
-- [ ] 非思考模型 / 旧任务无 `reasoning`：不出现空思考块；轮头仍显示状态与工具摘要。
-- [ ] 当前/最近 `step_budget`：轮头「未完成」+ `IncompleteNotice`「继续」；`user_stop` 或无回答历史轮显示中性「已停下」，不显示「未完成」。
-- [ ] 工具展开：跨多个 step 的全部工具都在（数量/顺序与轮内步骤一致），每条名称、参数、状态、错误可见。
-- [ ] 最终回答：`AnswerSheet` 平铺正文在过程块之后；已完成 / 未完成 / 已停下三种轮头与正文 / notice 的组合可一眼区分，回答正文不重复进过程块。
-- [ ] 键盘 / 读屏：轮级「思考」按钮 `aria-expanded` / `aria-controls`，Tab / Enter / Space 可展开收起且焦点不丢；`prefers-reduced-motion` 下无位移；长思考断行且块内滚动，不撑出对话列。
-- [ ] 刷新 / 重选任务：历史轮仍按快照渲染，不反推结构化停因；切任务后思考块回到折叠。
+- [x] 38 步长轮：展开轮级过程，看到「N 次工具调用」和「思考 N 字」；折叠摘要显示思考首行；任何位置都不出现 `Step N: acting.`。
+- [x] 非思考模型 / 旧任务无 `reasoning`：不出现空思考块；轮头仍显示状态与工具摘要。
+- [x] 当前/最近 `step_budget`：轮头「未完成」+ `IncompleteNotice`「继续」；`user_stop` 或无回答历史轮显示中性「已停下」，不显示「未完成」。
+- [x] 工具展开：跨多个 step 的全部工具都在（数量/顺序与轮内步骤一致），每条名称、参数、状态、错误可见。
+- [x] 最终回答：`AnswerSheet` 平铺正文在过程块之后；已完成 / 未完成 / 已停下三种轮头与正文 / notice 的组合可一眼区分，回答正文不重复进过程块。
+- [x] 键盘 / 读屏：轮级「思考」按钮 `aria-expanded` / `aria-controls`，Tab / Enter / Space 可展开收起且焦点不丢；`prefers-reduced-motion` 下无位移；长思考断行且块内滚动，不撑出对话列。
+- [x] 刷新 / 重选任务：历史轮仍按快照渲染，不反推结构化停因；切任务后思考块回到折叠。
 
 ### 运行时设置手测清单（#364b，2026-12-03 已执行）
 
@@ -510,4 +510,4 @@
 - 2026-11-30（计划批准交接）：`PlanPane` 在计划正常停下时提供「按计划执行」= `PUT /mode {build}` + `POST /messages {input:"按计划开始执行"}`；显示矩阵收敛到 `INTERRUPTED` + `plan` + 计划非空，编辑器草稿优先显示禁用而不是伪装无计划，FAILED / build 停下 / 无计划 / 加载 / 读取失败 / 登录过期不显示；半成功刷新快照，已 RUNNING/PENDING 视为成功，否则按钮变「重试发送」，只补发消息；`lib/approvePlan` 纯函数 + `store.setTaskMode` 窄动作，§6 增手测清单；不新增后端路由、不改计划模式写权限 / shell。
 - 2026-12-03（#364a 步数预算截停）：`TurnProcess` 当前/最近 `step_budget` 轮显示「未完成」，旧任务无停因且无回答时显示「已停下」；新增 `IncompleteNotice`（系统收尾 +「继续」窄例外，复用 resume，不自动重跑）；`Task.stop_reason` 只解释当前轮，续跑后旧轮不反推（latest-only）；`IncompleteNotice` 在历史轮不出现；§4 组件表、§5 停止 / 续说 / 多轮规则与 §6 #364a 手测清单同步。2026-12-03 在合并后 `7f1eb0f` 执行浏览器手测 8/8 与真实模型两场景；证据 [`364a-verification.md`](assets/verification/2026-12-03/364a-verification.md)；真实模型 `user_stop` 未运行。
 - 2026-12-03（#364b 运行时上限，已交付）：设置页新增「运行」区，显示全局 `max_steps` 的当前生效值与来源（文件 / 环境变量 / 默认），只接受 `>=1` 的整数，保存后下一轮生效、运行中的轮不变、重启保留；`data/runtime.json` 优先于 `.env`，坏文件由后端启动 fail-fast。§4 增 `RuntimeSection` 组件行、§5 增运行上限规则、§6 增 #364b 手测清单并已执行（10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)）；已知限制：子代理下一轮派发、运行中任务对账、recursion limit 日志与真实模型 `user_stop` 未覆盖；保存失败重复前缀已由 #371 修复。
-- 2026-12-04（#363 轮级转录）：主转录改为轮级过程——`TurnProcess` 折叠行显示思考首行 + `思考 N 字 · N 次工具调用`，展开只含一个轮级「思考」折叠块（字符数 = 本轮各 step `reasoning.trim().length` 之和，空 / 缺省不渲染，长文限高滚动）与本轮全部工具调用（`StepRecord` 顺序聚合，`ToolRow` 保留名称 / 参数 / 状态 / 错误）；主转录不再挂载 `StepRow`，也不把 `step.thought` 当标题（`Step N: acting.` 从用户面消失，数据面与 trace / SSE 不变）；`lib/roundProcess.ts` 收敛 headline / reasoning / tool 聚合 / park 矩阵，`user_stop` 与无回答历史轮显示中性「已停下」，只有当前/最近 `step_budget` 轮显示「未完成」；`DisclosureHead` 补可选 `aria-controls`，轮级思考按钮用 `useId` 关联正文；§4 组件表、§5 多轮规则、§6 P2-4 与 #363 手测清单同步。纯函数 / 源码守卫由 `lib/roundProcess.test.ts` 覆盖，未引 jsdom。
+- 2026-12-04（#363 轮级转录）：主转录改为轮级过程——`TurnProcess` 折叠行显示思考首行 + `思考 N 字 · N 次工具调用`，展开只含一个轮级「思考」折叠块（字符数 = 本轮各 step `reasoning.trim().length` 之和，空 / 缺省不渲染，长文限高滚动）与本轮全部工具调用（`StepRecord` 顺序聚合，`ToolRow` 保留名称 / 参数 / 状态 / 错误）；主转录不再挂载 `StepRow`，也不把 `step.thought` 当标题（`Step N: acting.` 从用户面消失，数据面与 trace / SSE 不变）；`lib/roundProcess.ts` 收敛 headline / reasoning / tool 聚合 / park 矩阵，`user_stop` 与无回答历史轮显示中性「已停下」，只有当前/最近 `step_budget` 轮显示「未完成」；`DisclosureHead` 补可选 `aria-controls`，轮级思考按钮用 `useId` 关联正文；§4 组件表、§5 多轮规则、§6 P2-4 与 #363 手测清单同步。纯函数 / 源码守卫由 `lib/roundProcess.test.ts` 覆盖，未引 jsdom。2026-12-04 实施侧在隔离数据目录执行浏览器手测 7/7（临时 `tasks.json` + 临时工作区，无真实模型调用；证据在 PR，不在仓库提交截图）。
