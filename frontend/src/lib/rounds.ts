@@ -41,7 +41,10 @@ export type TurnVerdict = "failed" | "running" | "done";
  * A live round never leaves an earlier step running (startup settlement closes
  * stale steps), so the last step is the only verdict source.
  */
-export function turnVerdict(steps: StepRecord[], live: boolean): TurnVerdict {
+export function turnVerdict(
+  steps: readonly StepRecord[],
+  live: boolean
+): TurnVerdict {
   const last = steps[steps.length - 1];
   if (last?.status === "failed") return "failed";
   if (live || last?.status === "running") return "running";

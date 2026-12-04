@@ -5,7 +5,6 @@ import {
   answersWithoutSystemClosing,
   isLegacyParked,
   isStepBudgetParked,
-  STEP_BUDGET_STOP_REASON,
   stepBudgetMessage,
 } from "../../lib/stopReason";
 import { useTaskStore } from "../../store/taskStore";
@@ -68,6 +67,10 @@ export function Conversation({
           // #364a is latest-only: older rounds never infer a reason from the
           // cleared task-level field or from the text prefix.
           const incomplete = last && isStepBudgetParked(task);
+          // A stopped task explains only its current/latest round; a
+          // user_stop / no-answer round gets the neutral "已停下" face.
+          const stopReason =
+            last && task.status === "INTERRUPTED" ? task.stop_reason : undefined;
           const legacyParked =
             last &&
             isLegacyParked(
@@ -86,10 +89,8 @@ export function Conversation({
                   markers={roundMarkers}
                   live={live}
                   taskId={task.id}
-                  answers={answers.map((turn) => turn.content)}
-                  stopReason={
-                    incomplete ? STEP_BUDGET_STOP_REASON : undefined
-                  }
+                  hasAnswer={answers.length > 0}
+                  stopReason={stopReason}
                   legacyParked={legacyParked}
                 />
               )}

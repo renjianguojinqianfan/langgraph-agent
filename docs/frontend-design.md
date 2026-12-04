@@ -77,9 +77,9 @@
 | `TaskRail` | 左栏：搜索、目录上下文（本目录 / 全部）、任务行（状态点 + 词 + 相对时间）、设置入口；行截断 + `title`。 |
 | `Status` | 单一来源：启动中 / 运行中 / 已停下 / 失败；色点 + 文字双通道；`role=status aria-live=polite`。 |
 | `SubagentStrip` / `Plate` | 平板条（无阴影、发丝分栏）；每张 = 名字 + 状态词（Inter）+ 机器事实（短 id + 产物数，mono；无 token / 耗时）；名字截断 + `title`；点开就地展开详情（摘要 / 产物 / 边界说明）。 |
-| `TurnProcess` | 每轮一条过程折叠行（#265，dsh 形态）：运行点 + 已完成 / 执行中 / 处理失败 + 步数 + 工具次数；#364a 当前/最近 `step_budget` 停下轮显示「未完成」，无停因且无回答的旧任务轮显示「已停下」；运行中展开、停下后自动折叠；展开只含本轮 `StepRecord`，压缩标记挂在所属步（归属在 `Conversation` 一次算清）；找不到所属步的压缩标记单独收在对话末尾的「上下文压缩记录」。 |
-| `IncompleteNotice` | #364a 窄面孔：仅当前/最近 `step_budget` 停下轮显示持久化的确定性系统收尾文本 +「继续」；「继续」复用现有 resume，不自动重跑；用户停止 / 正常轮末 / 历史轮不显示。latest-only：续跑后旧轮只保留 assistant 文本，不重建结构化原因（逐轮原因留给 #363/后续）。 |
-| `StepRow` | 行形状（无卡、无圆角）；左 gutter 放状态点；主体 = 一句话 + 右列机器事实；点开原地展开工具行。展开区在工具行之前渲染可折叠「思考」块（#267 / D-40）：默认折叠、空/缺省不渲染（非思考模型无空块），正文按长内容断行并限高内部滚动；行头在存在思考时标一个「思考」机器事实词。 |
+| `TurnProcess` | 每轮一条过程折叠行（#265，dsh 形态；#363 起轮级）：运行点 + 已完成 / 执行中 / 处理失败 / 未完成 / 已停下 + 折叠摘要（思考首行；无思考时为「已完成分析」等状态句）+ 机器事实「思考 N 字 · N 次工具调用」；#364a 当前/最近 `step_budget` 停下轮显示「未完成」，`user_stop` 与无回答的旧任务轮显示「已停下」；运行中展开、停下后自动折叠；展开只含**一个轮级「思考」折叠块**（空 / 缺省不渲染，字符数 = 本轮各 step `reasoning.trim().length` 之和；长文断行 + 限高滚动）与**本轮全部工具调用**（按 `StepRecord` 顺序聚合，每条仍用 `ToolRow`）；**不再逐步渲染 `StepRow`**；压缩标记挂在所属步（归属在 `Conversation` 一次算清）；找不到所属步的压缩标记单独收在对话末尾的「上下文压缩记录」。 |
+| `IncompleteNotice` | #364a 窄面孔：仅当前/最近 `step_budget` 停下轮显示持久化的确定性系统收尾文本 +「继续」；「继续」复用现有 resume，不自动重跑；用户停止 / 正常轮末 / 历史轮不显示。latest-only：续跑后旧轮只保留 assistant 文本，不重建结构化原因（逐轮结构化停因仍不在当前范围）。 |
+| `StepRow` | 自 #363 起主转录不再挂载（轮级 `TurnProcess` 取代）；文件与数据面保留，`StepRecord` / trace 仍可看原始步骤。 |
 | `ToolRow` | 槽底；工具名与参数 mono、可截断 + `title`；结果词只用**终态**三值：成功 / 失败 / 未执行（`success / failed / skipped`；`pending` 是进行中，不改结果词。原因写进 `error`；不新增 `blocked` 状态）。 |
 | `PlanAnchor` | 对话里一行入口：「计划 v3 · 状态」（版本 = `Task.plan_version`；状态词由 `Task.status` 派生，不是计划自己的字段）；点开切右栏计划页；不复制全文。 |
 | `AnswerSheet` | 平铺回答正文（#265 按 dsh 形态去掉纸面、阴影与 provenance 头部）；Markdown（标题 / 列表 / 代码 / 行内代码）；空回答显示「（空回答）」。每轮的过程与计数在上一行的 `TurnProcess`，回答本身不再重复。 |
@@ -138,7 +138,7 @@
 - **变更（#343）**：每轮尾部卡是摘要，review 页签才是 diff；变更集只含 `write`/`edit` 成功触达的文件，不列纯 shell 写入，也不代表完整工作区。`reviewed` 是会话内标记，不持久化、不上传；单侧变更自动合并视图；当前文件工具不产生删除（`deleted` 只在 shell 删除已被捕获文件时出现）。
 - **历史**：默认当前目录；「全部」按目录分组、行上标目录名；行显示状态词 + 相对时间；交接提示本期不做（无后台身份数据）。删除（#241）：行内二次确认逐条删、目录分组对话框整批删；只删历史（任务后台进程一并终止），运行中拒绝。
 - **工作区**：左栏 footer 显示当前目录 basename，点开原生 `<dialog>` 输入已存在目录或选最近目录（#242）；只切换历史与新建任务落点、不重启后台，`?dir=` 深链保持；不做服务端目录浏览器。
-- **多轮**：对话连续排布，**不渲染「第 N 轮」标签**；每轮的用户气泡后是一条 `TurnProcess` 折叠行（已完成 / 执行中 / 处理失败；#364a 另有当前/最近 `step_budget` 的「未完成」与旧任务无因无答的「已停下」+ 步数 + 工具次数），展开只显示本轮步骤（`StepRecord.round`，#265，必填）；回答平铺在过程行之后；计划入口行固定在全部轮次之后。`Task.stop_reason` 只解释当前/最近停下轮，续跑后旧轮不反推结构化原因（latest-only；逐轮原因留给 #363/后续）。没有 `round` 的旧记录不进前端（后端按旧格式拒绝加载，ADR 0013 决策 1）。
+- **多轮**：对话连续排布，**不渲染「第 N 轮」标签**；每轮的用户气泡后是一条 `TurnProcess` 折叠行（已完成 / 执行中 / 处理失败；#364a 当前/最近 `step_budget` 的「未完成」、`user_stop` 与无回答旧轮的「已停下」；#363 轮级摘要 = 思考首行 + `思考 N 字 · N 次工具调用`），展开只显示本轮的一个轮级「思考」块与全部工具调用（按 `StepRecord.round` 归属，#265 必填），**不逐步渲染 `Step N` 行**；回答平铺在过程行之后；计划入口行固定在全部轮次之后。`Task.stop_reason` 只解释当前/最近停下轮，续跑后旧轮不反推结构化原因（latest-only）；没有 `round` 的旧记录不进前端（后端按旧格式拒绝加载，ADR 0013 决策 1）。
 - **快捷键**：Enter 发送 / Shift+Enter 换行；提示只出现一处。
 - **命令（#342）**：输入框的 `/` 只在开头 / 空白后 / 标点后触发，且只认光标所在 token；URL、文件路径、词中 `/` 不触发。菜单在上方、分组「命令」，按 `/` 后的前缀过滤；↑/↓ 高亮，Enter/Tab 执行，Esc 关闭并保留草稿，点击执行；焦点留在输入框，`aria-activedescendant` 指向高亮项。执行只删除 `/token`、不发送消息。无匹配显示「没有匹配的命令或技能」，Enter 仍按普通文本发送；不可用项灰显并给原因。技能组见 #345，本组件不取技能目录。
 
@@ -218,22 +218,22 @@
 
 ### P2-4 思考展示与参数入口手测清单（#267，D-38 / D-40）
 
-机械面由 `lib/reasoning.ts`（空 / 缺省不渲染）、`lib/stepSummary.ts`（最终回答步骤摘要不重复回答正文）、`lib/modelParams.ts`（tri-state 映射、区间校验、只提交改动字段、继承提示）的纯函数断言与 `store/reduceTask` 的 `final_answer.reasoning` 断言覆盖；下列为组件接线与真实模型走查项（本片只做条目级参数，Provider 级默认以继承提示展示、不提供编辑；**Provider 级默认编辑留后续片（#267 后续 / 参数入口二期）**）。
+机械面由 `lib/roundProcess.test.ts`（#363 轮级 headline / 字符数 / 工具聚合 / park 矩阵）、`lib/reasoning.ts`（空 / 缺省不渲染）、`lib/stepSummary.ts`（保留的 StepRow 面：最终回答摘要不重复回答正文）、`lib/modelParams.ts`（tri-state 映射、区间校验、只提交改动字段、继承提示）的纯函数断言与 `store/reduceTask` 的 `final_answer.reasoning` 断言覆盖；下列为组件接线与真实模型走查项（本片只做条目级参数，Provider 级默认以继承提示展示、不提供编辑；**Provider 级默认编辑留后续片（#267 后续 / 参数入口二期）**）。
 
 > **前置条件（已满足）**：两条依赖后端持久化的走查项（「刷新页面 / 重新选中任务后思考仍在」「思考随停下后的快照出现」）依赖 **P2-4a（PR #301，master 1505f49 已合入）**；合入前停靠快照没有 `reasoning` 字段时这两条会显示「无思考块」，不代表前端回归。
 
-- [ ] 思考展示：用思考型模型跑完一轮 → 展开该轮过程 → 展开步骤 → 「思考」块默认折叠；点开显示思考正文；步骤行头出现「思考」机器事实词。
-- [ ] 非思考模型 / 旧任务（无 `reasoning` 字段）：步骤展开区不出现「思考」块，也没有空块或占位。
+- [ ] 思考展示：用思考型模型跑完一轮 → 展开该轮过程 → 展开轮级「思考」块；块默认折叠、按钮显示字符数；点开显示本轮全部思考正文；轮头折叠摘要显示思考首行。
+- [ ] 非思考模型 / 旧任务（无 `reasoning` 字段）：轮级过程展开区不出现「思考」块，也没有空块或占位。
 - [ ] 刷新页面 / 重新选中任务后思考仍在（来自持久化快照）；运行中不显示半截思考（思考随停下后的快照出现，事件里的脱敏 reasoning 只做即时补充）。
 - [ ] 长思考：超长文本按字符断行、块内限高滚动，不把对话列撑出横向滚动；`prefers-reduced-motion` 下折叠动画不位移。
 - [ ] 回答面（`AnswerSheet`）与 `TurnProcess` 汇总行不重复显示思考。
-- [ ] 最终回答步骤行显示「最终回答」，不重复回答正文；思考仍只在独立折叠块。历史任务同样如此（`step.thought` 与 `final_answer` 同文时，不再把回答正文塞进行首摘要）。
+- [ ] 最终回答由 `AnswerSheet` 平铺承担；轮级过程块不再产生「最终回答」步骤行，也不引用 `step.thought`（历史任务同样）。
 - [ ] 参数编辑：设置 → 模型目录行「参数」→ 表单初值来自条目原始覆盖值；未设置字段显示「继承 Provider 默认 / 内置默认」；Anthropic 卡给出 thinking / reasoning_effort 限制提示。
 - [ ] 只改一个字段保存：DevTools Network 的 `PUT /providers/{id}/models/{model_id}` 请求体只含该字段；保存后刷新设置 / 刷新页面值仍在。
 - [ ] 清空数值（如 temperature）保存：请求体该字段为 `null`（回到继承）；表单提示重新显示继承值，而不是把 Provider 默认误当条目覆盖。
 - [ ] 非法值：temperature 非数字 / 超范围（OpenAI 兼容 0–2、Anthropic 0–1）、max_tokens 非正整数 → 字段错误可读且不发请求。
 - [ ] 协议限制：Anthropic 卡把 thinking 设为「开」或 reasoning_effort 设为 low/medium/high 保存 → 服务端 400 原因（含下一步）原样显示；thinking 设为「关」/ 清空 reasoning_effort 可正常保存（后端只拒「开 + 非空」组合）。前端不静默拦截、不留下半套配置。
-- [ ] 读屏 / 键盘：步骤「思考」折叠按钮有 `aria-expanded` / `aria-controls`，展开与收起时名称分别读作「展开 / 收起模型思考」；参数表单控件有 `aria-label`，字段错误经 `aria-describedby` 关联，保存中字段禁用，保存成功 / 失败走 `role=status` / `role=alert`；Tab 顺序不跳出参数表单。
+- [ ] 读屏 / 键盘：轮级「思考」折叠按钮有 `aria-expanded` / `aria-controls`，展开与收起时名称分别读作「展开 / 收起本轮思考」；参数表单控件有 `aria-label`，字段错误经 `aria-describedby` 关联，保存中字段禁用，保存成功 / 失败走 `role=status` / `role=alert`；Tab 顺序不跳出参数表单。
 
 ### P4-2 能力包与预设手测清单（#67，P4-2）
 
@@ -395,6 +395,18 @@
 - [x] resume 409（无 checkpoint / 状态不符 / 工作区失效）→ `IncompleteNotice` / 按钮附近显示可读原因；不自动重试；任务仍为 `INTERRUPTED`，`stop_reason` 不清空（已验 no-checkpoint；工作区失效分支未覆盖）。
 - [x] 键盘 / 读屏：「继续」可达、有名称；失败原因 `role=alert`；`IncompleteNotice` 不抢焦点。
 
+### 轮级过程手测清单（#363，2026-12-04）
+
+机械面由 `lib/roundProcess.test.ts` 覆盖（headline 不读 `step.thought`、reasoning 字符数求和、全量工具聚合顺序、live / `step_budget` / `user_stop` / 历史无回答 / failed 矩阵；主转录源码不挂载 `StepRow`）；下列为组件接线与真机走查项（D-24：不引 jsdom）。
+
+- [ ] 38 步长轮：展开轮级过程，看到「N 次工具调用」和「思考 N 字」；折叠摘要显示思考首行；任何位置都不出现 `Step N: acting.`。
+- [ ] 非思考模型 / 旧任务无 `reasoning`：不出现空思考块；轮头仍显示状态与工具摘要。
+- [ ] 当前/最近 `step_budget`：轮头「未完成」+ `IncompleteNotice`「继续」；`user_stop` 或无回答历史轮显示中性「已停下」，不显示「未完成」。
+- [ ] 工具展开：跨多个 step 的全部工具都在（数量/顺序与轮内步骤一致），每条名称、参数、状态、错误可见。
+- [ ] 最终回答：`AnswerSheet` 平铺正文在过程块之后；已完成 / 未完成 / 已停下三种轮头与正文 / notice 的组合可一眼区分，回答正文不重复进过程块。
+- [ ] 键盘 / 读屏：轮级「思考」按钮 `aria-expanded` / `aria-controls`，Tab / Enter / Space 可展开收起且焦点不丢；`prefers-reduced-motion` 下无位移；长思考断行且块内滚动，不撑出对话列。
+- [ ] 刷新 / 重选任务：历史轮仍按快照渲染，不反推结构化停因；切任务后思考块回到折叠。
+
 ### 运行时设置手测清单（#364b，2026-12-03 已执行）
 
 机械面由 `lib/runtimeSettings.test.ts` 与 `store/runtimeSettingsStore.test.ts` 覆盖；下列为浏览器 / 真机走查项。2026-12-03 在合并后 `26036cb` 执行 10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)。限制：子代理下一轮派发未再单独触发、运行中任务硬中断对账未单独触发、recursion limit 未单独抓日志、真实模型 `user_stop` 未运行；保存失败重复前缀已由 #371 修复（前端 store 幂等去重，服务端 detail 不变）。
@@ -498,3 +510,4 @@
 - 2026-11-30（计划批准交接）：`PlanPane` 在计划正常停下时提供「按计划执行」= `PUT /mode {build}` + `POST /messages {input:"按计划开始执行"}`；显示矩阵收敛到 `INTERRUPTED` + `plan` + 计划非空，编辑器草稿优先显示禁用而不是伪装无计划，FAILED / build 停下 / 无计划 / 加载 / 读取失败 / 登录过期不显示；半成功刷新快照，已 RUNNING/PENDING 视为成功，否则按钮变「重试发送」，只补发消息；`lib/approvePlan` 纯函数 + `store.setTaskMode` 窄动作，§6 增手测清单；不新增后端路由、不改计划模式写权限 / shell。
 - 2026-12-03（#364a 步数预算截停）：`TurnProcess` 当前/最近 `step_budget` 轮显示「未完成」，旧任务无停因且无回答时显示「已停下」；新增 `IncompleteNotice`（系统收尾 +「继续」窄例外，复用 resume，不自动重跑）；`Task.stop_reason` 只解释当前轮，续跑后旧轮不反推（latest-only）；`IncompleteNotice` 在历史轮不出现；§4 组件表、§5 停止 / 续说 / 多轮规则与 §6 #364a 手测清单同步。2026-12-03 在合并后 `7f1eb0f` 执行浏览器手测 8/8 与真实模型两场景；证据 [`364a-verification.md`](assets/verification/2026-12-03/364a-verification.md)；真实模型 `user_stop` 未运行。
 - 2026-12-03（#364b 运行时上限，已交付）：设置页新增「运行」区，显示全局 `max_steps` 的当前生效值与来源（文件 / 环境变量 / 默认），只接受 `>=1` 的整数，保存后下一轮生效、运行中的轮不变、重启保留；`data/runtime.json` 优先于 `.env`，坏文件由后端启动 fail-fast。§4 增 `RuntimeSection` 组件行、§5 增运行上限规则、§6 增 #364b 手测清单并已执行（10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)）；已知限制：子代理下一轮派发、运行中任务对账、recursion limit 日志与真实模型 `user_stop` 未覆盖；保存失败重复前缀已由 #371 修复。
+- 2026-12-04（#363 轮级转录）：主转录改为轮级过程——`TurnProcess` 折叠行显示思考首行 + `思考 N 字 · N 次工具调用`，展开只含一个轮级「思考」折叠块（字符数 = 本轮各 step `reasoning.trim().length` 之和，空 / 缺省不渲染，长文限高滚动）与本轮全部工具调用（`StepRecord` 顺序聚合，`ToolRow` 保留名称 / 参数 / 状态 / 错误）；主转录不再挂载 `StepRow`，也不把 `step.thought` 当标题（`Step N: acting.` 从用户面消失，数据面与 trace / SSE 不变）；`lib/roundProcess.ts` 收敛 headline / reasoning / tool 聚合 / park 矩阵，`user_stop` 与无回答历史轮显示中性「已停下」，只有当前/最近 `step_budget` 轮显示「未完成」；`DisclosureHead` 补可选 `aria-controls`，轮级思考按钮用 `useId` 关联正文；§4 组件表、§5 多轮规则、§6 P2-4 与 #363 手测清单同步。纯函数 / 源码守卫由 `lib/roundProcess.test.ts` 覆盖，未引 jsdom。
