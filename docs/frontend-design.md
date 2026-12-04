@@ -397,7 +397,7 @@
 
 ### 运行时设置手测清单（#364b，2026-12-03 已执行）
 
-机械面由 `lib/runtimeSettings.test.ts` 与 `store/runtimeSettingsStore.test.ts` 覆盖；下列为浏览器 / 真机走查项。2026-12-03 在合并后 `26036cb` 执行 10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)。限制：子代理下一轮派发未再单独触发、运行中任务硬中断对账未单独触发、recursion limit 未单独抓日志、真实模型 `user_stop` 未运行；保存失败重复前缀作为非阻塞 follow-up。
+机械面由 `lib/runtimeSettings.test.ts` 与 `store/runtimeSettingsStore.test.ts` 覆盖；下列为浏览器 / 真机走查项。2026-12-03 在合并后 `26036cb` 执行 10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)。限制：子代理下一轮派发未再单独触发、运行中任务硬中断对账未单独触发、recursion limit 未单独抓日志、真实模型 `user_stop` 未运行；保存失败重复前缀已由 #371 修复（前端 store 幂等去重，服务端 detail 不变）。
 
 - [x] 来源（默认）：没有 `data/runtime.json`、未设置 `MAX_STEPS` 时，设置 →「运行」显示当前生效值 15、来源「默认值」，且不创建空文件。
 - [x] 来源（环境变量）：只设置 `MAX_STEPS=<N>` 并重启，显示 N、来源「环境变量 / Settings」；保存前不写文件。
@@ -411,6 +411,10 @@
 - [ ] 重启：保存后重启后台，页面仍显示文件值与来源「文件」；重启对运行中任务的既有中断 / 对账语义不变（重启持久化已验：9/file；运行中任务硬中断对账未单独触发）。
 - [x] 坏文件：手写坏 JSON / 缺 `schema_version` / `max_steps=0` 后重启 → 启动有带路径与修法的可读错误，文件不被改写；删掉或改成合法 v1 后可启动，回到 env / 默认或文件值。
 - [x] 键盘 / 读屏：Tab 可达输入框与保存；输入框有 label；非法值 `aria-invalid` + `role=alert`；保存成功 `role=status`；错误不抢焦点；焦点环可见；命中目标 ≥24×24；来源不只靠颜色区分。
+
+### 运行时设置保存失败前缀手测清单（#371，2026-12-04）
+
+- [ ] 真实 500（或路由拦截）：错误提示只出现一层「保存失败：」前缀；失败后旧快照与草稿保留，保存按钮可重试，重试成功后生效值 / 来源同步。本次实施侧未运行浏览器手测；store 断言覆盖前缀组装，组件接线与草稿路径未改。
 
 ## 7. 空 / 错 / 加载
 
@@ -493,4 +497,4 @@
 - 2026-11-25（#353）：设置页新增内置 OpenCode Go 模板（只预填 Provider ID / 名称 / 地址 / 协议 / 环境变量名，不预置模型、不写存储；同 id 已存在时隐藏）；新建 Provider 对话框的自定义页签新增草稿模型目录——用当前地址 / 协议 / 环境变量 / Key 调 `POST /providers/discover`，候选可搜索 / 勾选 / 全选 / 手动添加，保存时随 Provider 原子创建；关闭 / 切页签不写状态。`lib/modelCatalog` 收敛模板填充、默认勾选、过滤、全选与保存 payload 纯函数；§4 `SettingsDialog` 行与 §6 P2-3 手测清单同步。
 - 2026-11-30（计划批准交接）：`PlanPane` 在计划正常停下时提供「按计划执行」= `PUT /mode {build}` + `POST /messages {input:"按计划开始执行"}`；显示矩阵收敛到 `INTERRUPTED` + `plan` + 计划非空，编辑器草稿优先显示禁用而不是伪装无计划，FAILED / build 停下 / 无计划 / 加载 / 读取失败 / 登录过期不显示；半成功刷新快照，已 RUNNING/PENDING 视为成功，否则按钮变「重试发送」，只补发消息；`lib/approvePlan` 纯函数 + `store.setTaskMode` 窄动作，§6 增手测清单；不新增后端路由、不改计划模式写权限 / shell。
 - 2026-12-03（#364a 步数预算截停）：`TurnProcess` 当前/最近 `step_budget` 轮显示「未完成」，旧任务无停因且无回答时显示「已停下」；新增 `IncompleteNotice`（系统收尾 +「继续」窄例外，复用 resume，不自动重跑）；`Task.stop_reason` 只解释当前轮，续跑后旧轮不反推（latest-only）；`IncompleteNotice` 在历史轮不出现；§4 组件表、§5 停止 / 续说 / 多轮规则与 §6 #364a 手测清单同步。2026-12-03 在合并后 `7f1eb0f` 执行浏览器手测 8/8 与真实模型两场景；证据 [`364a-verification.md`](assets/verification/2026-12-03/364a-verification.md)；真实模型 `user_stop` 未运行。
-- 2026-12-03（#364b 运行时上限，已交付）：设置页新增「运行」区，显示全局 `max_steps` 的当前生效值与来源（文件 / 环境变量 / 默认），只接受 `>=1` 的整数，保存后下一轮生效、运行中的轮不变、重启保留；`data/runtime.json` 优先于 `.env`，坏文件由后端启动 fail-fast。§4 增 `RuntimeSection` 组件行、§5 增运行上限规则、§6 增 #364b 手测清单并已执行（10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)）；已知限制：子代理下一轮派发、运行中任务对账、recursion limit 日志与真实模型 `user_stop` 未覆盖，保存失败重复前缀待后续处理。
+- 2026-12-03（#364b 运行时上限，已交付）：设置页新增「运行」区，显示全局 `max_steps` 的当前生效值与来源（文件 / 环境变量 / 默认），只接受 `>=1` 的整数，保存后下一轮生效、运行中的轮不变、重启保留；`data/runtime.json` 优先于 `.env`，坏文件由后端启动 fail-fast。§4 增 `RuntimeSection` 组件行、§5 增运行上限规则、§6 增 #364b 手测清单并已执行（10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)）；已知限制：子代理下一轮派发、运行中任务对账、recursion limit 日志与真实模型 `user_stop` 未覆盖；保存失败重复前缀已由 #371 修复。
