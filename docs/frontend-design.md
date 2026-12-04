@@ -441,20 +441,20 @@
 
 - [ ] 真实 500（或路由拦截）：错误提示只出现一层「保存失败：」前缀；失败后旧快照与草稿保留，保存按钮可重试，重试成功后生效值 / 来源同步。本次实施侧未运行浏览器手测；store 断言覆盖前缀组装，组件接线与草稿路径未改。
 
-### 上下文预算 override 手测清单（#362b / #377，待执行）
+### 上下文预算 override 手测清单（#362b / #377，2026-12-05 已执行）
 
-机械面由 `lib/runtimeSettings.test.ts`、`lib/markers.test.ts` 与 `store/runtimeSettingsStore.test.ts` 覆盖；下列为浏览器 / 真机走查项。
+机械面由 `lib/runtimeSettings.test.ts`、`lib/markers.test.ts` 与 `store/runtimeSettingsStore.test.ts` 覆盖；浏览器证据见 [`377-verification.md`](assets/verification/2026-12-05/377-verification.md)。
 
-- [ ] 默认：无 `data/runtime.json`、未设置 `CONTEXT_TOKEN_BUDGET` 时，预算输入框为空，显示「生效 32000（默认）」；保存 `max_steps` 后仍为空、source `default`。
-- [ ] 环境变量：只设置 `CONTEXT_TOKEN_BUDGET=64000` 并重启，输入框为空，显示「生效 64000（环境变量）」；保存 `max_steps` 后仍为空、source `env`，文件里 override 为 null。
-- [ ] 文件 override：输入 80000 保存 → 输入框显示 80000，显示「生效 80000（文件）」；刷新 / 重启后仍在；文件为 `{"schema_version": 2, "max_steps": N, "context_token_budget_override": 80000}`。
-- [ ] 清除：清空预算输入并保存 → 回到 env / 默认，输入框为空；文件 override 为 null。
-- [ ] 部分更新：只改 `max_steps` 不丢 override；只改 override 不丢 `max_steps`。
-- [ ] 非法值：预算 0 / 负数 / 小数 / 非数字时保存禁用或报错；`max_steps` 0 仍是 422。
-- [ ] 旧文件：手写 v1 `{"schema_version": 1, "max_steps": 7}` 后重启，读取成功且文件字节 / mtime 不变；在设置页首次保存后写成 v2。
-- [ ] 下一轮 / 子代理：运行中的轮保存新预算不改变该轮；下一轮生效；同一父轮派发的子代理压缩事件 `budget` 与父轮相同。
-- [ ] 压缩标记：新事件显示「预算 X · 压缩后估算 Y」，不出现「剩余」；旧 trace 事件无 `budget` 时只显示压缩后估算。
-- [ ] 键盘 / 读屏：两个输入框都有 label；非法值 `aria-invalid` + `role=alert`；保存成功 `role=status`；错误不抢焦点；Tab 顺序可达。
+- [x] 默认：无 `data/runtime.json`、未设置 `CONTEXT_TOKEN_BUDGET` 时，预算输入框为空，显示「生效 32000（默认）」；保存 `max_steps` 后仍为空、source `default`。
+- [x] 环境变量：只设置 `CONTEXT_TOKEN_BUDGET=64000` 并重启，输入框为空，显示「生效 64000（环境变量）」；保存 `max_steps` 后仍为空、source `env`，文件里 override 为 null。
+- [x] 文件 override：输入 80000 保存 → 输入框显示 80000，显示「生效 80000（文件）」；刷新 / 重启后仍在；文件为 `{"schema_version": 2, "max_steps": N, "context_token_budget_override": 80000}`。
+- [x] 清除：清空预算输入并保存 → 回到 env / 默认，输入框为空；文件 override 为 null。
+- [x] 部分更新：只改 `max_steps` 不丢 override；只改 override 不丢 `max_steps`（浏览器 + pytest）。
+- [x] 非法值：预算 0 / 负数 / 小数 / 非数字时保存禁用或报错；`max_steps` 0 仍是 422（浏览器验证预算 0；其余 pytest）。
+- [ ] 旧文件：手写 v1 `{"schema_version": 1, "max_steps": 7}` 后重启，读取成功且文件字节 / mtime 不变；在设置页首次保存后写成 v2。本次只跑 pytest，未重启浏览器复核。
+- [ ] 下一轮 / 子代理：运行中的轮保存新预算不改变该轮；下一轮生效；同一父轮派发的子代理压缩事件 `budget` 与父轮相同。本次只跑 pytest，未在浏览器观察运行中轮。
+- [x] 压缩标记：新事件显示「预算 X · 压缩后估算 Y」，不出现「剩余」；旧 trace 事件无 `budget` 时只显示压缩后估算（新事件浏览器 + 旧事件 pytest）。
+- [ ] 键盘 / 读屏：两个输入框都有 label；非法值 `aria-invalid` + `role=alert`；保存成功 `role=status`；错误不抢焦点；Tab 顺序可达。本次验证了 label / `aria-invalid` / `role=alert` / 保存禁用，未运行真实读屏器与完整 Tab 走查。
 
 ## 7. 空 / 错 / 加载
 
