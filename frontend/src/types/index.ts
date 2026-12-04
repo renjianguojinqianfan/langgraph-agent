@@ -331,7 +331,8 @@ export type RuntimeSettingsSource = "file" | "env" | "default";
 
 /**
  * Where the effective context budget came from (#362b). The unified enum
- * includes `model` for 362c; 362b can only emit the first three.
+ * includes `model` for 362c; 362b emits only `file` / `env` / `default`
+ * (never `model`).
  */
 export type ContextBudgetSource = "file" | "env" | "model" | "default";
 

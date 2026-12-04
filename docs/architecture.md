@@ -192,7 +192,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | GET | `/api/mcp/servers` | MCP 服务器连接状态 | — | `{servers: McpServerInfo[]}`（未启用 → `[]`） |
 | GET | `/api/plugins` | 能力包 / 预设：目录 + 已保存文件 + 运行期生效面 | — | `{presets, packages, saved, active, restart_required}`（信封 `data`）；运行中被外部改坏的文件 → 500（detail 含路径与修法） |
 | PUT | `/api/plugins` | 保存 preset + overrides 到 `data/plugins.json`（atomic，重启生效） | `{preset, overrides}` | 同 GET 的 `data` 形状；未知 preset / 包 id → 400（不写）；非布尔 override → 422（不写） |
-| GET | `/api/runtime-settings` | 全局运行时设置：`max_steps` + 生效上下文预算 / file override / 来源（#364b / #362b）；文件缺失 = env / 默认，不创建空文件 | — | `{max_steps, source, context_token_budget, context_token_budget_override, context_token_budget_source}`；`source` ∈ `file` / `env` / `default`，`context_token_budget_source` 为统一枚举 `file` / `env` / `model` / `default`（本版只发前三） |
+| GET | `/api/runtime-settings` | 全局运行时设置：`max_steps` + 生效上下文预算 / file override / 来源（#364b / #362b）；文件缺失 = env / 默认，不创建空文件 | — | `{max_steps, source, context_token_budget, context_token_budget_override, context_token_budget_source}`；`source` ∈ `file` / `env` / `default`，`context_token_budget_source` 为统一枚举 `file` / `env` / `model` / `default`；362b 只发 `file` / `env` / `default`（不含 `model`，`model` 留给 362c） |
 | PUT | `/api/runtime-settings` | 部分更新 `max_steps` / `context_token_budget_override` 到 `data/runtime.json`（v2，atomic）；下一轮生效，运行中的轮不变（#364b / #362b） | `{max_steps?, context_token_budget_override?}`：省略 = 不改；`max_steps` 不可为 null；override 显式 null = 清除 | 同 GET；字段类型错 / 两字段都省略 / `max_steps:null` / `max_steps<1` → 422；override<1 由 store 校验 → 400；写盘失败 → 500（旧文件不变，`detail` 含修法） |
 
 > 契约细节（状态码、字段形状）以 [`backend/api/routes.py`](../backend/api/routes.py) 与运行时 Swagger `/docs` 为准；本表与路由的「方法+路径」由人工维护，无自动守卫——新增/删除端点时**必须**同步本表。
