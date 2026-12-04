@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { StepRecord, ToolCallRecord } from "../types";
 import {
+  mountedControls,
   roundHeadline,
   roundProcess,
   roundReasoning,
   roundTools,
+  thinkingFoldKey,
 } from "./roundProcess";
 import conversationSource from "../components/center/Conversation.tsx?raw";
 import turnProcessSource from "../components/center/TurnProcess.tsx?raw";
@@ -223,12 +225,51 @@ describe("roundProcess (#363 AC5: distinct final faces)", () => {
   });
 });
 
+describe("disclosure wiring (#379 review)", () => {
+  it("omits aria-controls while the body is unmounted", () => {
+    expect(mountedControls(false, ":body:")).toBeUndefined();
+  });
+
+  it("names the body id only while it is mounted", () => {
+    expect(mountedControls(true, ":body:")).toBe(":body:");
+  });
+
+  it("keeps the thinking fold key stable across reasoning updates", () => {
+    const before = thinkingFoldKey("task-a", 1);
+    const afterReasoningUpdate = thinkingFoldKey("task-a", 1);
+    expect(afterReasoningUpdate).toBe(before);
+  });
+
+  it("resets the thinking fold key on a task or round identity change", () => {
+    expect(thinkingFoldKey("task-a", 1)).not.toBe(thinkingFoldKey("task-b", 1));
+    expect(thinkingFoldKey("task-a", 1)).not.toBe(thinkingFoldKey("task-a", 2));
+  });
+});
+
 describe("main transcript source guard (#363 AC1)", () => {
-  it("does not read step.thought or mount the step row", () => {
+  const FORBIDDEN = [
+    { name: "step.thought", pattern: /\bstep\.thought\b/ },
+    { name: "StepRow", pattern: /\bStepRow\b/ },
+    { name: "stepSummary", pattern: /\bstepSummary\b/ },
+  ];
+
+  function transcriptOffenders(source: string): string[] {
+    return FORBIDDEN.filter(({ pattern }) => pattern.test(source)).map(
+      ({ name }) => name
+    );
+  }
+
+  it("rejects the exact contracts and ignores unrelated thought words", () => {
+    expect(transcriptOffenders("const title = step.thought;")).toEqual([
+      "step.thought",
+    ]);
+    expect(transcriptOffenders("const thoughtCount = 3;")).toEqual([]);
+    expect(transcriptOffenders("<StepRow />")).toEqual(["StepRow"]);
+  });
+
+  it("main transcript sources do not read step.thought or mount the step row", () => {
     for (const source of [conversationSource, turnProcessSource]) {
-      expect(source).not.toContain("StepRow");
-      expect(source).not.toMatch(/\bthought\b/);
-      expect(source).not.toContain("stepSummary");
+      expect(transcriptOffenders(source)).toEqual([]);
     }
   });
 });

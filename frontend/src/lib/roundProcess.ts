@@ -1,5 +1,4 @@
 import type { StepRecord, StopReason, ToolCallRecord } from "../types";
-import { stepHasReasoning } from "./reasoning";
 import { turnVerdict } from "./rounds";
 import { STEP_BUDGET_STOP_REASON } from "./stopReason";
 
@@ -60,12 +59,41 @@ const HEADLINE: Record<RoundProcessState, string> = {
   done: "已完成分析",
 };
 
+/** Trimmed reasoning for the round aggregate; absent / non-string counts 0. */
+function trimmedReasoning(step: Pick<StepRecord, "reasoning">): string {
+  return typeof step.reasoning === "string" ? step.reasoning.trim() : "";
+}
+
+/**
+ * #379 review: `aria-controls` may only name a body that is currently mounted.
+ * The transcript unmounts long reasoning / tool bodies while collapsed, so the
+ * attribute is omitted then and points at a real id while expanded.
+ */
+export function mountedControls(
+  open: boolean,
+  id: string
+): string | undefined {
+  return open ? id : undefined;
+}
+
+/**
+ * Identity that resets the round's thinking fold. Reasoning updates inside the
+ * same task/round keep the same key, so a live update cannot collapse what the
+ * user expanded (#379 review).
+ */
+export function thinkingFoldKey(
+  taskId: string | undefined,
+  round: number | undefined
+): string {
+  return `${taskId ?? ""}:${round ?? ""}`;
+}
+
 export function roundReasoning(
   steps: readonly StepRecord[]
 ): RoundReasoning {
   const parts = steps
-    .filter((step) => stepHasReasoning(step))
-    .map((step) => step.reasoning!.trim());
+    .map((step) => trimmedReasoning(step))
+    .filter((text) => text.length > 0);
   return {
     text: parts.join("\n\n"),
     chars: parts.reduce((sum, part) => sum + part.length, 0),
@@ -101,8 +129,9 @@ export function roundHeadline(
   state: RoundProcessState
 ): string {
   for (const step of steps) {
-    if (!stepHasReasoning(step)) continue;
-    const firstLine = step.reasoning!.trim().split(/\r?\n/, 1)[0]?.trim();
+    const text = trimmedReasoning(step);
+    if (!text) continue;
+    const firstLine = text.split(/\r?\n/, 1)[0]?.trim();
     if (firstLine) return firstLine;
   }
   return HEADLINE[state];

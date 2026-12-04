@@ -2,7 +2,9 @@ import { useEffect, useId, useState } from "react";
 import { cx } from "../../lib/cx";
 import { LONG_TEXT } from "../../lib/longContent";
 import {
+  mountedControls,
   roundProcess,
+  thinkingFoldKey,
   type RoundProcessState,
 } from "../../lib/roundProcess";
 import type { StepRecord, StopReason, TraceMarker } from "../../types";
@@ -60,6 +62,10 @@ export function TurnProcess({
   const [thinkingOpen, setThinkingOpen] = useState(false);
   const bodyId = useId();
   const thinkingId = useId();
+  // Only a task/round identity change resets the fold. Reasoning can land
+  // while the same live round is open; that must not fold what the user
+  // expanded (#379 review).
+  const thinkingKey = thinkingFoldKey(taskId, steps[0]?.round);
 
   // Follow the live round: open while it runs, fold once it settles (dsh).
   // A manual toggle in between is respected until the next transition.
@@ -69,7 +75,7 @@ export function TurnProcess({
   // A replaced record (task switch / refreshed snapshot) starts folded again.
   useEffect(() => {
     setThinkingOpen(false);
-  }, [taskId, steps[0]?.round, round.reasoning]);
+  }, [thinkingKey]);
 
   if (!steps.length) return null;
 
@@ -130,7 +136,7 @@ export function TurnProcess({
         open={open}
         onToggle={() => setOpen((value) => !value)}
         dot={DOT[round.state]}
-        controls={bodyId}
+        controls={mountedControls(open, bodyId)}
       >
         {head}
       </DisclosureHead>
@@ -145,7 +151,7 @@ export function TurnProcess({
               <button
                 type="button"
                 aria-expanded={thinkingOpen}
-                aria-controls={thinkingId}
+                aria-controls={mountedControls(thinkingOpen, thinkingId)}
                 aria-label={thinkingOpen ? "收起本轮思考" : "展开本轮思考"}
                 onClick={() => setThinkingOpen((value) => !value)}
                 className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-meta text-tertiary"
