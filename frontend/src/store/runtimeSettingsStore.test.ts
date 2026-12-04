@@ -69,7 +69,48 @@ describe("runtimeSettingsStore (#364b)", () => {
     const state = useRuntimeSettingsStore.getState();
     expect(saved).toBe(false);
     expect(state.data).toEqual({ max_steps: 15, source: "env" });
-    expect(state.saveError).toContain("max_steps 必须 >= 1");
+    expect(state.saveError).toBe("保存失败：max_steps 必须 >= 1");
+    expect(state.saving).toBe(false);
+  });
+
+  it("does not repeat the 保存失败： prefix when the server detail already has one (#371)", async () => {
+    const detail =
+      "保存失败：[WinError 5] 拒绝访问；旧文件未被修改（data/runtime.json）。修法：确认 data/ 可写 / 磁盘空间后重试。";
+    getMock.mockResolvedValue(ok({ max_steps: 15, source: "env" }));
+    putMock.mockResolvedValue({
+      code: 1,
+      detail,
+    } as unknown as ApiResponse<RuntimeSettingsData>);
+    await useRuntimeSettingsStore.getState().refresh();
+
+    const saved = await useRuntimeSettingsStore.getState().save(30);
+
+    const state = useRuntimeSettingsStore.getState();
+    expect(saved).toBe(false);
+    expect(state.saveError).toBe(detail);
+    expect(state.saveError.match(/保存失败：/g)).toHaveLength(1);
+    expect(state.data).toEqual({ max_steps: 15, source: "env" });
+    expect(state.saving).toBe(false);
+  });
+
+  it("keeps the old snapshot after a prefixed failure and applies the retried save (#371)", async () => {
+    getMock.mockResolvedValue(ok({ max_steps: 15, source: "env" }));
+    putMock
+      .mockResolvedValueOnce({
+        code: 1,
+        detail: "保存失败：磁盘只读；旧文件未被修改。",
+      } as unknown as ApiResponse<RuntimeSettingsData>)
+      .mockResolvedValueOnce(ok({ max_steps: 30, source: "file" }));
+    await useRuntimeSettingsStore.getState().refresh();
+
+    await expect(useRuntimeSettingsStore.getState().save(30)).resolves.toBe(false);
+    expect(useRuntimeSettingsStore.getState().data).toEqual({ max_steps: 15, source: "env" });
+
+    await expect(useRuntimeSettingsStore.getState().save(30)).resolves.toBe(true);
+    const state = useRuntimeSettingsStore.getState();
+    expect(state.data).toEqual({ max_steps: 30, source: "file" });
+    expect(state.saveError).toBe("");
+    expect(state.saveNote).toContain("下一轮");
     expect(state.saving).toBe(false);
   });
 });
