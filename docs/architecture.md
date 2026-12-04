@@ -60,7 +60,7 @@ backend/
 │                        persistence.py tasks.json · plan_file.py 计划文件 · trace.py JSONL trace
 │                        model_store.py Provider/模型目录与凭据 · auth.py token 签发/校验
 │                        plugins_store.py data/plugins.json 读/写（atomic）与生效解析
-│                        runtime_settings.py data/runtime.json 读/写（atomic）与 max_steps 生效解析（#364b）
+│                        runtime_settings.py data/runtime.json 读/写（atomic）与 max_steps / 上下文预算生效解析（#364b / #362b）
 │                        server_control.py 共享后台优雅停止（拒新运行→停任务→等 worker→释放锁）
 └── utils/               logging.py · sandbox.py（shell 进程组/超时）· winjob.py（Windows Job Object）
 
@@ -192,18 +192,18 @@ START → agent ──有 tool call──→ tool ──→ agent
 | GET | `/api/mcp/servers` | MCP 服务器连接状态 | — | `{servers: McpServerInfo[]}`（未启用 → `[]`） |
 | GET | `/api/plugins` | 能力包 / 预设：目录 + 已保存文件 + 运行期生效面 | — | `{presets, packages, saved, active, restart_required}`（信封 `data`）；运行中被外部改坏的文件 → 500（detail 含路径与修法） |
 | PUT | `/api/plugins` | 保存 preset + overrides 到 `data/plugins.json`（atomic，重启生效） | `{preset, overrides}` | 同 GET 的 `data` 形状；未知 preset / 包 id → 400（不写）；非布尔 override → 422（不写） |
-| GET | `/api/runtime-settings` | 全局运行时设置：当前生效值 + 来源（#364b）；文件缺失 = env / 默认，不创建空文件 | — | `{max_steps, source}`，`source` ∈ `file` / `env` / `default` |
-| PUT | `/api/runtime-settings` | 保存 `max_steps` 到 `data/runtime.json`（v1，仅此字段，atomic）；下一轮生效，运行中的轮不变（#364b） | `{max_steps}`（正整数） | 同 GET；请求体非法 → 422；store 校验失败 → 400；写盘失败 → 500（旧文件不变，`detail` 含修法） |
+| GET | `/api/runtime-settings` | 全局运行时设置：`max_steps` + 生效上下文预算 / file override / 来源（#364b / #362b）；文件缺失 = env / 默认，不创建空文件 | — | `{max_steps, source, context_token_budget, context_token_budget_override, context_token_budget_source}`；`source` ∈ `file` / `env` / `default`，`context_token_budget_source` 为统一枚举 `file` / `env` / `model` / `default`（本版只发前三） |
+| PUT | `/api/runtime-settings` | 部分更新 `max_steps` / `context_token_budget_override` 到 `data/runtime.json`（v2，atomic）；下一轮生效，运行中的轮不变（#364b / #362b） | `{max_steps?, context_token_budget_override?}`：省略 = 不改；`max_steps` 不可为 null；override 显式 null = 清除 | 同 GET；字段类型错 / 两字段都省略 / `max_steps:null` / `max_steps<1` → 422；override<1 由 store 校验 → 400；写盘失败 → 500（旧文件不变，`detail` 含修法） |
 
 > 契约细节（状态码、字段形状）以 [`backend/api/routes.py`](../backend/api/routes.py) 与运行时 Swagger `/docs` 为准；本表与路由的「方法+路径」由人工维护，无自动守卫——新增/删除端点时**必须**同步本表。
 
-**运行时设置 v1（#364b）**
+**运行时设置 v2（#364b / #362b）**
 
-- 文件：`data/runtime.json` = `{"schema_version": 1, "max_steps": N}`，首版只放 `max_steps`；`context_*` 留给 #362，不在这里预埋。
-- 优先级：运行时文件 > `Settings.max_steps`（`.env` 显式设置）> 代码默认 15；`source` 取值 `file` / `env` / `default`。文件缺失时使用 env / 默认，不创建空文件。
-- 校验：只接受 `>= 1` 的整数；用户 2026-12-03 拍板**不设额外业务硬顶**、**无无限模式**；**不做任务级 override**。文件里的坏内容（解析失败 / 字段非法）在启动时可读 fail-fast（带路径与修法），不静默重置或改写；PUT 的非法值走 422 / 400，不触碰旧文件。
-- 原子写：`mkstemp` + `os.replace`（Windows 短暂占用时有限重试）；写失败旧文件不变，缓存只在 replace 成功后更新。
-- 生效时间：保存只影响**下一轮**；运行中的轮不改变。轮首 `_build_runtime` 捕获一次 effective `max_steps` 并记入该任务的轮首快照；同一轮的主任务 runtime、该轮派发的子代理、确定性收尾文本、`task_interrupted.limit` 与本次 invoke 的 `recursion_limit` 都按这个轮首值工作。下一轮 `_build_runtime` 才读取新值；子代理读父任务的轮首快照，不读 live 值。
+- 文件：`data/runtime.json` = `{"schema_version": 2, "max_steps": N, "context_token_budget_override": M | null}`。`max_steps` 必填；`context_token_budget_override` 可省略或为 `null`（= 未设置 file override）。新 build **接受 v1 与 v2**：v1（只有 `max_steps`）加载为无 override，**读取不写文件**；首次显式保存才写 v2 并保留所有字段。旧 build 遇 v2 按既有严格版本检查 fail-fast，不会读取后写回并剥掉新字段；不承诺旧 build 写入兼容。
+- 生效优先级：`max_steps` 为运行时文件 > `Settings.max_steps`（`.env` 显式设置）> 代码默认 15；上下文预算为**文件 override > `.env` 的 `context_token_budget` > 默认 32000**。来源枚举统一为 `file` / `env` / `model` / `default`；本版只发 `file` / `env` / `default`，`model` 留给 362c。文件缺失时使用 env / 默认，不创建空文件；env 生效时 GET 的 `context_token_budget_override` 仍是 `null`，不把 env 值写成 file override。
+- 校验：`max_steps` 只接受 `>= 1` 的整数（用户 2026-12-03 拍板**不设额外业务硬顶**、**无无限模式**；**不做任务级 override**）。PUT 两字段都省略 / 类型错 / `max_steps:null` / `max_steps<1` → 422；override `<1` 由 store 校验 → 400。文件里的坏内容（解析失败 / 版本 > 2 / 字段非法）在启动时可读 fail-fast（带路径与修法），不静默重置或改写；写盘失败 → 500，旧文件不变。
+- 原子写：`mkstemp` + `os.replace`（Windows 短暂占用时有限重试）；写失败旧文件不变，缓存只在 replace 成功后更新。保存支持部分更新：省略字段不改，override 显式 `null` 清除，保存一个字段不得丢另一个。
+- 生效时间：保存只影响**下一轮**；运行中的轮不改变。轮首 `_build_runtime` 捕获一次 effective `max_steps` 与 `context_budget`（含来源）并记入该任务的轮首快照；同一轮的主任务 runtime、该轮派发的子代理、确定性收尾文本、`task_interrupted.limit` 与本次 invoke 的 `recursion_limit` 都按这个轮首值工作。`_build_messages` 读 runtime 的 `context_budget`，不再直接读 `Settings.context_token_budget`；`context_compressed` 事件带 `budget` 与 `budget_source`（与 GET 共用枚举）。下一轮 `_build_runtime` 才读取新值；子代理读父任务的轮首快照，不读 live 值。
 
 **模型配置 v2（D-33 / D-34 / D-35 / D-36）**
 
@@ -241,7 +241,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | `task_interrupted` | `{task_id, status, stop_reason?: "round_end" \| "user_stop" \| "step_budget", limit?: int}` | 停下：状态仍是 `INTERRUPTED`；`stop_reason` 区分正常轮末 / 用户停止 / 步数耗尽，`limit` 仅 `step_budget` 出现。旧事件没有这两个字段，按“原因未知”兼容；界面只对当前/最近停下轮使用原因（ADR 0008 决策 5 2026-12-03 补记） |
 | `task_resumed` | `{task_id, status}` | 从检查点续跑 / 新消息续跑启动（P3；#139 起多轮对话共用） |
 | `tool_result_evicted` | `{tool_call_id, tool_name, original_chars, step_index}` | 旧的大段 tool 结果被换成占位（T1.4，全文留 trace） |
-| `context_compressed` | `{step_index, dropped, band_evicted, converged, context_tokens, strategy, model, model_profile}` | 上下文压缩发生。#49 起含带内挤压：`band_evicted` = 保护带里被挤成便签的条数；`converged` = 结果是否已进预算，`false` = 角色闸门下够不到、已如实停手不空转；`strategy=summarize` 时同样可非 0，`dropped=0` 时也可非 0（#85：摘要与截断共享带内挤压） |
+| `context_compressed` | `{step_index, dropped, band_evicted, converged, context_tokens, strategy, budget, budget_source, model, model_profile}` | 上下文压缩发生。#49 起含带内挤压：`band_evicted` = 保护带里被挤成便签的条数；`converged` = 结果是否已进预算，`false` = 角色闸门下够不到、已如实停手不空转；`strategy=summarize` 时同样可非 0，`dropped=0` 时也可非 0（#85：摘要与截断共享带内挤压）。#362b 起 `budget` = 本轮生效预算整数，`budget_source` 与 GET 共用 `file/env/model/default` 枚举（本版只发 `file/env/default`）；旧事件缺这两个字段时界面只显示压缩后估算。 |
 | `subtask_start` | `{subtask_id, name, status, parent_task_id}` | 子任务已派生（#70 裁定 A 恢复；只发在父频道） |
 | `subtask_result` | `{subtask_id, name, status, summary, artifacts}` | 子任务 `completed` 的折叠回传（#70 裁定 A；父频道）。`artifacts` 是现役字段 |
 | `subtask_failed` | `{subtask_id, name, error}` | 子任务超时 / worker 崩溃 / 折回 `failed`（#70 裁定 A；父频道，与一条失败的 `tool_result` 并存、父任务不死） |
@@ -297,7 +297,7 @@ checkpoint 采用 `SqliteSaver` + `durability="sync"`（`task_manager.py` 的 `_
 
 1. **注入块**（`context_inject_enabled`，默认开）：home 层 `~/.agents/AGENTS.md` → 任务目录 `AGENTS.md` 两层合并 + skills 清单（字符预算，超额从尾部整卡丢弃）+ 环境事实；每任务计算一次，**不计入压缩预算**，永不淘汰。skills 清单片段归 `skills` 能力包（关闭则该片段不注入；AGENTS.md / 环境事实不受影响）。实现 [`backend/core/agent/inject.py`](../backend/core/agent/inject.py)。
 2. **工具结果驱逐**（`context_evict_enabled`，默认开）：单条 tool 消息超过阈值（默认 4000 字符）时替换为「标记 + 工具名 + 原文字数 + trace 指针 + 首尾预览」；最近 N 条永不驱逐；纯机械、零额外 LLM 调用。发 `tool_result_evicted`。
-3. **压缩**（`context_*`）：估算 token（chars/4）超预算或条数超限时触发；默认 `truncate`（零额外调用），可选 `summarize`（用当前模型写摘要）。先驱逐、后压缩（顺序固定）。发 `context_compressed`。
+3. **压缩**（`context_*`）：估算 token（chars/4）超预算或条数超限时触发；预算来自轮首冻结的 runtime `context_budget`（file override > env > 默认，见 §3.3 运行时设置），不在调用中重读全局值。默认 `truncate`（零额外调用），可选 `summarize`（用当前模型写摘要）。先驱逐、后压缩（顺序固定）。发 `context_compressed`（含 `budget` / `budget_source`）。
 4. 计划的版本核对插在第 1、3 步之间/之后（见 §4.3）。
 
 ### 4.5 工具执行与危险动作
@@ -406,7 +406,7 @@ python start.py               # 开发：改前端时用（后端 --reload + Vit
 | `data/server.json` | 共享后台单实例记录（pid / port / started_at / instance；原子写） | 启动器 / `status` / `stop` 的实例权威 |
 | `data/logs/server.log` | 后台启动期 stdout/stderr 与异常 | 应用日志仍在 `data/logs/agent.log` |
 | `data/models.json` | 模型配置 v2（Provider + 模型目录，**不含 Key**）；v1 明确拒绝、原文不变，不迁移不备份 | 全局默认 / 每任务模型条目 id |
-| `data/runtime.json` | 全局运行时设置 v1（仅 `max_steps`；文件 > env > 默认；原子写；坏文件启动可读报错且不改写，#364b） | 可选；缺失 = env / 默认，不创建空文件 |
+| `data/runtime.json` | 全局运行时设置 v2（`max_steps` + 可选 `context_token_budget_override`；文件 > env > 默认；原子写；v1 可读不改写、首次保存写 v2；坏文件启动可读报错且不改写，#364b / #362b） | 可选；缺失 = env / 默认，不创建空文件 |
 | `~/.qianfan/credentials.json` | 界面粘贴的 Key | 仓库外；接口只回 `key_set` / `key_source` |
 | `data/traces/<task_id>.jsonl` | 事件 + trace 时间线 | `trace_end` 只在这里 |
 | `data/checkpoints/checkpoints.sqlite` | LangGraph checkpoint | 格式戳 v2；v1 拒绝挂载 |

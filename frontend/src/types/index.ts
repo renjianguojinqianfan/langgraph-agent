@@ -420,7 +420,7 @@ export type SSEventType =
   | "step_start"
   | "tool_call"
   | "tool_result"
-  | "context_compressed" // P0: {step_index, dropped, band_evicted, converged, context_tokens, strategy}
+  | "context_compressed" // P0: {step_index, dropped, band_evicted, converged, context_tokens, strategy, budget, budget_source}
   | "final_answer"
   | "task_failed"
   | "task_interrupted"

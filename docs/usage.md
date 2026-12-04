@@ -113,11 +113,19 @@ qianfan repl
   没有额外业务硬顶，也没有无限模式。保存后**下一轮生效**，运行中的轮（含该轮已派发的子代理、
   recursion limit、收尾文本与 `task_interrupted.limit`）保持原值；重启后文件仍在，所以设置保留。
   文件优先于 `.env` 的 `max_steps`，只有文件不存在时才用环境变量 / 默认。
+- **上下文预算**：设置页「运行」区另有 `context_token_budget_override` 输入框，留空 = 不设置文件
+  override，填正整数 = 写入 `data/runtime.json`，清空后保存 = 清除。生效优先级为**文件 override >
+  `.env` 的 `context_token_budget` > 默认 32000**；环境变量生效时输入框保持为空，旁边显示
+  「生效 N（环境变量）」，不会把 env 值预填成文件 override；默认生效显示「生效 32000（默认）」。
+  保存后下一轮生效，同一轮的主任务与子代理都保持轮首预算；`context_compressed` 事件同时带
+  `budget`（生效整数）与 `budget_source`（`file` / `env` / `default`），压缩标记显示
+  「预算 X · 压缩后估算 Y」，不再写「剩余」。本版不做模型窗口自动推导（留给 362c）。
 - **坏运行时文件**：`data/runtime.json` 解析失败 / 字段非法时，启动会拒绝并在开发终端 / 后台启动
   日志（`data/logs/server.log`）里给出带路径与修法的可读错误；不会自动重置或改写。
   修法：删掉该文件回到 env / 默认，或写成
-  `{"schema_version": 1, "max_steps": <正整数>}` 后重启。步数耗尽收尾里的「调大单轮步数上限」现在
-  指设置页「运行」区，不需要改 `.env` 或重启（#364b）。
+  `{"schema_version": 2, "max_steps": <正整数>, "context_token_budget_override": <正整数或 null>}`
+  后重启；旧 v1 文件（只有 `max_steps`）仍可读，读取不会改写，首次在设置页保存才写 v2。步数耗尽
+  收尾里的「调大单轮步数上限」现在指设置页「运行」区，不需要改 `.env` 或重启（#364b / #362b）。
 
 ## 5. 模型与 Provider
 
@@ -142,7 +150,8 @@ qianfan repl
   Provider / 缺省。
 - **上下文窗口**：设置 → 模型目录 → 参数里的「上下文窗口（tokens）」可填模型真实窗口（正整数），
   留空 = 未知；清空后保存 = `null`。它只是数据面，**本版本不据此改变压缩预算 / 压缩行为**；
-  后续版本才按窗口推导。该字段保存在 `data/models.json` 的模型条目上，不是 Provider 默认，也不自动发现。
+  手动预算 override 见 §4「上下文预算」，按窗口自动推导留给 362c。该字段保存在 `data/models.json`
+  的模型条目上，不是 Provider 默认，也不自动发现。
 - **坏文件与旧格式**：旧格式 `data/models.json`（无 `schema_version` 的扁平 profile）不再迁移：
   加载时明确拒绝且原文件字节不变，请在设置页重新添加 Provider 与模型。JSON 解析失败、结构不是对象或
   未来版本会 quarantine 后 seed；v2 里单条非法 provider / 条目只丢弃该条。**非 UTF-8 文件也按
@@ -195,6 +204,7 @@ qianfan repl
   - **Shell 选择**：缺 `pwsh` 或 Git Bash 时给可读错误；可在配置里设 `pwsh_path` / `bash_path`。
   - **搜索源**：duckduckgo 不可达时切 `search_provider=exa` 或 `serpapi` 并配好 Key。
   - **运行时设置文件坏**：`data/runtime.json` 坏 / 版本不对会让启动拒绝；优先级与修法见 §4
-    「坏运行时文件」。外部手改文件需重启后台才生效，优先用设置页「运行」区保存。
+    「坏运行时文件」。旧 v1 文件可直接读，不改写；设置页首次保存才写 v2。外部手改文件需重启后台
+    才生效，优先用设置页「运行」区保存。
   - **文件预览失败**：按状态给原因——0 连不上后台、400 路径越界、401 登录失效、404 任务或文件不存在、
     409 任务工作区不存在、415 二进制不可预览、200 响应无法解析，其余状态显示 HTTP 码与后端原因。
