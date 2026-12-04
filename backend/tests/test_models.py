@@ -1554,6 +1554,10 @@ def test_context_window_round_trips_and_clears(tmp_path):
     assert entry.context_window == 200000
     assert store.resolve(entry.id).context_window == 200000
     assert store.model_public(entry.id)["context_window"] == 200000
+    # New files carry the key (additive v2 field, no schema bump).
+    raw = json.loads((settings.data_path / "models.json").read_text(encoding="utf-8"))
+    stored = next(m for m in raw["models"] if m["id"] == entry.id)
+    assert stored["context_window"] == 200000
 
     reloaded = ModelStore(settings, home_dir=tmp_path / "home")
     assert reloaded.resolve(entry.id).context_window == 200000
@@ -1565,6 +1569,9 @@ def test_context_window_round_trips_and_clears(tmp_path):
     cleared = store.update_model("p", entry.id, context_window=None)
     assert cleared.context_window is None
     assert store.resolve(entry.id).context_window is None
+    raw = json.loads((settings.data_path / "models.json").read_text(encoding="utf-8"))
+    stored = next(m for m in raw["models"] if m["id"] == entry.id)
+    assert stored["context_window"] is None
     reloaded = ModelStore(settings, home_dir=tmp_path / "home")
     assert reloaded.resolve(entry.id).context_window is None
 
