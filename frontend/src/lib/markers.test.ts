@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { StepRecord, TraceMarker } from "../types";
-import { groupMarkers } from "./markers";
+import { compressMarkerText, groupMarkers } from "./markers";
 
 function marker(stepIndex: number, dropped = 1): TraceMarker {
   return {
@@ -45,5 +45,34 @@ describe("groupMarkers", () => {
     const groups = groupMarkers([marker(3)], [step(3)]);
     expect(groups.byStep.get(3)).toHaveLength(1);
     expect(groups.loose).toEqual([]);
+  });
+});
+
+describe("#377 compress marker face", () => {
+  it("shows the round budget plus the post-compression estimate", () => {
+    const text = compressMarkerText({
+      step_index: 1,
+      dropped: 3,
+      band_evicted: 2,
+      context_tokens: 2934,
+      strategy: "truncate",
+      budget: 64000,
+      budget_source: "env",
+    });
+    expect(text).toContain("预算 64000");
+    expect(text).toContain("压缩后估算 2934 tokens");
+    expect(text).not.toContain("剩余");
+  });
+
+  it("falls back to the estimate alone for old events without budget", () => {
+    const text = compressMarkerText({
+      step_index: 1,
+      dropped: 3,
+      context_tokens: 2934,
+      strategy: "truncate",
+    });
+    expect(text).toContain("压缩后估算 2934 tokens");
+    expect(text).not.toContain("预算");
+    expect(text).not.toContain("剩余");
   });
 });

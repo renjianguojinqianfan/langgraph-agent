@@ -1161,10 +1161,16 @@ def mcp_servers(request: Request, _auth: str = Depends(verify_token)) -> ApiResp
     )
 
 
-# ── #364b: global runtime settings ──
+# ── #364b / #362b: global runtime settings ──
 def _runtime_settings_data(snapshot: RuntimeSettingsSnapshot) -> dict:
-    """GET/PUT shape: effective value + source (file / env / default)."""
-    return {"max_steps": snapshot.max_steps, "source": snapshot.source}
+    """GET/PUT shape: effective values + file override + both sources."""
+    return {
+        "max_steps": snapshot.max_steps,
+        "source": snapshot.source,
+        "context_token_budget": snapshot.context_token_budget,
+        "context_token_budget_override": snapshot.context_token_budget_override,
+        "context_token_budget_source": snapshot.context_token_budget_source,
+    }
 
 
 @router.get("/runtime-settings")
@@ -1181,9 +1187,19 @@ def put_runtime_settings(
     request: Request,
     _auth: str = Depends(verify_token),
 ) -> ApiResponse:
-    """Validate + atomically persist; the next round reads the new value."""
+    """Partially update; omitted fields keep their stored values."""
     try:
-        snapshot = _tm(request).save_runtime_max_steps(payload.max_steps)
+        snapshot = _tm(request).save_runtime_settings(
+            max_steps=(
+                payload.max_steps
+                if "max_steps" in payload.model_fields_set
+                else None
+            ),
+            context_token_budget_override=payload.context_token_budget_override,
+            override_provided=(
+                "context_token_budget_override" in payload.model_fields_set
+            ),
+        )
     except RuntimeSettingsWriteError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from None
     except RuntimeSettingsError as exc:

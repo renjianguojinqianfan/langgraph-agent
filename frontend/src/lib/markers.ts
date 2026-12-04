@@ -1,4 +1,9 @@
-import type { StepRecord, TraceMarker } from "../types";
+import {
+  compressFaceParts,
+  type ContextCompressedData,
+  type StepRecord,
+  type TraceMarker,
+} from "../types";
 
 export interface MarkerGroups {
   /** Live markers owned by a step, keyed by that step's index. */
@@ -29,4 +34,18 @@ export function groupMarkers(
     }
   }
   return { byStep, loose };
+}
+
+/**
+ * #362b compress marker face: the round budget (when the event carries it)
+ * plus the post-compression estimate. Never "剩余" — the estimate is not the
+ * remaining window size. Older events without `budget` keep the estimate only.
+ */
+export function compressMarkerText(d: ContextCompressedData): string {
+  const parts = [`上下文已压缩：${compressFaceParts(d)}`];
+  if (d.budget != null) parts.push(`预算 ${d.budget}`);
+  if (d.context_tokens != null) {
+    parts.push(`压缩后估算 ${d.context_tokens} tokens`);
+  }
+  return parts.join(" · ");
 }

@@ -273,11 +273,26 @@ class AuthTokenResponse(BaseModel):
     ok: bool = True
 
 
-# ── #364b: global runtime settings ──
+# ── #364b / #362b: global runtime settings ──
 class RuntimeSettingsUpdateRequest(BaseModel):
-    """PUT /api/runtime-settings body. #364b has no upper bound by design."""
+    """PUT /api/runtime-settings body. Partial updates are explicit.
 
-    max_steps: int = Field(ge=1)
+    Omitted fields keep their stored values. ``max_steps`` keeps #364b's
+    ``Field(ge=1)`` 422 path and may not be explicit null; the new
+    ``context_token_budget_override`` accepts null (clear) and is validated by
+    the store for positive integers, so a bad value is 400 per §5.2.1.
+    """
+
+    max_steps: Optional[int] = Field(default=None, ge=1)
+    context_token_budget_override: Optional[int] = Field(default=None, strict=True)
+
+    @model_validator(mode="after")
+    def _check_partial_update(self) -> "RuntimeSettingsUpdateRequest":
+        if not self.model_fields_set:
+            raise ValueError("至少提供 max_steps 或 context_token_budget_override")
+        if "max_steps" in self.model_fields_set and self.max_steps is None:
+            raise ValueError("max_steps 只能省略，不能为 null")
+        return self
 
 
 # ── #67 P4-2: capability packages / presets ──

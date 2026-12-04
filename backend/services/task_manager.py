@@ -240,6 +240,9 @@ class TaskManager:
         #: #364b: the max_steps frozen at each parent round's start. Subagents
         #: spawned by that round inherit it even if the global setting changes.
         self._round_max_steps: Dict[str, int] = {}
+        #: #362b: (effective context budget, source) frozen at each parent
+        #: round's start; subagents inherit this pair, not the live store.
+        self._round_context_budget: Dict[str, tuple[int, str]] = {}
         # D-53/D-56 (#67): global capability-package combination, resolved once
         # at manager construction. Precedence: explicit `packages` (test seam) >
         # the runtime's resolved `plugins` config (file/CLI) > resolve from
@@ -1259,9 +1262,27 @@ class TaskManager:
         """Directory a task without an explicit workspace runs in (#345)."""
         return self._default_workspace
 
+    def save_runtime_settings(
+        self,
+        *,
+        max_steps: int | None = None,
+        context_token_budget_override: int | None = None,
+        override_provided: bool = False,
+    ) -> RuntimeSettingsSnapshot:
+        """Persist + cache a partial runtime-settings update.
+
+        ``max_steps=None`` keeps the stored value; ``override_provided=False``
+        keeps the stored override. Only an explicit override null clears it.
+        """
+        return self.runtime_settings.save(
+            max_steps,
+            context_token_budget_override=context_token_budget_override,
+            override_provided=override_provided,
+        )
+
     def save_runtime_max_steps(self, max_steps: int) -> RuntimeSettingsSnapshot:
-        """Persist + cache the global value; the next round reads it."""
-        return self.runtime_settings.save(max_steps)
+        """#364b compatibility wrapper; the next round reads the value."""
+        return self.save_runtime_settings(max_steps=max_steps)
 
     def round_max_steps_for(self, task_id: str) -> int:
         """The value frozen when ``task_id``'s current round was built.
@@ -1273,6 +1294,18 @@ class TaskManager:
         with self._lock:
             return self._round_max_steps.get(
                 task_id, self.runtime_settings.max_steps
+            )
+
+    def round_context_budget_for(self, task_id: str) -> tuple[int, str]:
+        """#362b: the (budget, source) frozen at the parent round's start."""
+        with self._lock:
+            snapshot = self.runtime_settings.snapshot()
+            return self._round_context_budget.get(
+                task_id,
+                (
+                    snapshot.context_token_budget,
+                    snapshot.context_token_budget_source,
+                ),
             )
 
     def get_task(self, task_id: str) -> Optional[Task]:
@@ -1367,6 +1400,7 @@ class TaskManager:
             self._stop_flags.pop(task_id, None)
             self._round_models.pop(task_id, None)
             self._round_max_steps.pop(task_id, None)
+            self._round_context_budget.pop(task_id, None)
             self._interrupt_announced.discard(task_id)
             self._threads.pop(task_id, None)
         changes_removed = self.changes.cleanup_task(task_id)
@@ -1511,11 +1545,18 @@ class TaskManager:
     def _build_runtime(self, task: Task) -> AgentRuntime:
         """The per-round runtime; the three entries share this assembly."""
         model_id = self.model_id_for(task)
-        max_steps = self.runtime_settings.max_steps
-        # Freeze the round value before a tool can spawn; a mid-round global
+        snapshot = self.runtime_settings.snapshot()
+        max_steps = snapshot.max_steps
+        context_budget = snapshot.context_token_budget
+        context_budget_source = snapshot.context_token_budget_source
+        # Freeze the round values before a tool can spawn; a mid-round global
         # save must not leak into a later-spawned subagent.
         with self._lock:
             self._round_max_steps[task.id] = max_steps
+            self._round_context_budget[task.id] = (
+                context_budget,
+                context_budget_source,
+            )
         return AgentRuntime(
             task_id=task.id,
             task_manager=self,
@@ -1523,6 +1564,8 @@ class TaskManager:
             tools=self._tools,
             tool_schemas=self._tool_schemas,
             max_steps=max_steps,
+            context_budget=context_budget,
+            context_budget_source=context_budget_source,
             model_profile=model_id,
             reasoning_scope=self.reasoning_scope_for(model_id),
             packages=self.packages,

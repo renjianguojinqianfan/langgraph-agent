@@ -324,14 +324,31 @@ export interface ProviderUpdateRequest {
   key?: string;
 }
 
-// --- #364b: global runtime settings (data/runtime.json) ---
+// --- #364b / #362b: global runtime settings (data/runtime.json) ---
 
 /** Where the effective global max_steps came from. */
 export type RuntimeSettingsSource = "file" | "env" | "default";
 
+/**
+ * Where the effective context budget came from (#362b). The unified enum
+ * includes `model` for 362c; 362b can only emit the first three.
+ */
+export type ContextBudgetSource = "file" | "env" | "model" | "default";
+
 export interface RuntimeSettingsData {
   max_steps: number;
   source: RuntimeSettingsSource;
+  /** Effective context budget (the same integer as the compression event). */
+  context_token_budget: number;
+  /** File-layer override only; env/default stay null (#362b). */
+  context_token_budget_override: number | null;
+  context_token_budget_source: ContextBudgetSource;
+}
+
+/** PUT /api/runtime-settings: omitted keys keep their stored values. */
+export interface RuntimeSettingsPatch {
+  max_steps?: number;
+  context_token_budget_override?: number | null;
 }
 
 // --- #67 P4-2: plugin packages / presets (data/plugins.json) ---
@@ -441,6 +458,10 @@ export interface ContextCompressedData {
   converged?: boolean;
   context_tokens: number;
   strategy: string;
+  /** Effective round budget (#362b); absent on older events. */
+  budget?: number;
+  /** Same enum as GET `context_token_budget_source`; absent on older events. */
+  budget_source?: ContextBudgetSource;
   /** Model used for the summary (M1 / ADR 0010); absent on older events. */
   model?: string;
   model_profile?: string;

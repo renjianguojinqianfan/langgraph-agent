@@ -4,7 +4,7 @@ import {
   getRuntimeSettings,
   putRuntimeSettings,
 } from "../api/client";
-import type { RuntimeSettingsData } from "../types";
+import type { RuntimeSettingsData, RuntimeSettingsPatch } from "../types";
 
 interface RuntimeSettingsState {
   data: RuntimeSettingsData | null;
@@ -14,7 +14,7 @@ interface RuntimeSettingsState {
   saveError: string;
   saveNote: string;
   refresh: () => Promise<void>;
-  save: (maxSteps: number) => Promise<boolean>;
+  save: (patch: RuntimeSettingsPatch) => Promise<boolean>;
   clearNotes: () => void;
 }
 
@@ -67,12 +67,12 @@ export const useRuntimeSettingsStore = create<RuntimeSettingsState>((set, get) =
         if (gen === requestGen) set({ loading: false });
       }
     },
-    save: async (maxSteps) => {
+    save: async (patch) => {
       if (get().saving) return false;
       requestGen += 1;
       set({ saving: true, loading: false, saveError: "", saveNote: "" });
       try {
-        const result = await putRuntimeSettings(maxSteps);
+        const result = await putRuntimeSettings(patch);
         requestGen += 1;
         if (result.data) {
           set({

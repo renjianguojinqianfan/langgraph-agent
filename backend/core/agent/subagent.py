@@ -368,6 +368,11 @@ class SubAgentExecutor:
             # #364b: this is the parent round's frozen value, not a live read;
             # a mid-round global save cannot change this subtask's budget.
             max_steps = self.tm.round_max_steps_for(parent_id)
+            # #362b: same rule for the context budget — inherit the parent
+            # round's (effective value, source), never the live store.
+            context_budget, context_budget_source = (
+                self.tm.round_context_budget_for(parent_id)
+            )
             # #343 review fix: a spawned subtask edits the parent's workspace
             # but is not an independent Task — its successful write/edit lands
             # on the parent task and the parent round (spec §5.1). Without a
@@ -405,6 +410,8 @@ class SubAgentExecutor:
                 tools=tools,
                 tool_schemas=schemas,
                 max_steps=max_steps,
+                context_budget=context_budget,
+                context_budget_source=context_budget_source,
                 parent_task_id=spec.parent_task_id,  # Issue #60: obey the parent's stop
                 model_profile=model_profile,
                 reasoning_scope=reasoning_scope,
