@@ -236,7 +236,8 @@ class ProviderUpdateRequest(BaseModel):
 
 
 class ProviderModelUpdateRequest(BaseModel):
-    """Partial entry edit (D-36); `id` / `provider_id` / `source` are immutable."""
+    """Partial entry edit (D-36 + optional context window); `id` /
+    `provider_id` / `source` are immutable."""
 
     model: Optional[str] = None
     name: Optional[str] = None

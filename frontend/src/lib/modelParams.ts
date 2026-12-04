@@ -32,7 +32,8 @@ export interface ModelParamDraft {
 export type ModelParamErrors = Partial<Record<keyof ModelParamDraft, string>>;
 
 export interface ModelParamPatchResult {
-  /** Only the changed fields; explicit null means "clear this override". */
+  /** Only the changed fields; explicit null clears a D-36 override / the
+   * context window (to unknown). */
   patch: ModelParamsUpdate;
   errors: ModelParamErrors;
   changed: boolean;

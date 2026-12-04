@@ -104,7 +104,7 @@ export function ModelParamsForm({
       return;
     }
     if (!result.changed) {
-      setNote({ kind: "ok", text: "没有改动（未填的字段都继承 Provider 默认）。" });
+      setNote({ kind: "ok", text: "没有改动。" });
       return;
     }
     setSaving(true);
@@ -115,7 +115,7 @@ export function ModelParamsForm({
         await onRefresh();
         setNote({
           kind: "ok",
-          text: "参数已保存；未设置 / 清空的字段继承 Provider 默认。",
+          text: "参数已保存；采样参数清空后继承 Provider 默认，上下文窗口清空后为未知。",
         });
       } else {
         // Verbatim service reason (e.g. Anthropic + thinking 400 already names
@@ -273,8 +273,8 @@ export function ModelParamsForm({
       </div>
 
       <p className="text-meta text-tertiary">
-        只提交改动的字段；清空数值 = 传 null（回到继承）。本片只编辑条目级参数，Provider
-        级默认见上方说明。
+        只提交改动的字段；清空采样参数 = 传 null（回到继承），清空上下文窗口 = 未知。这里只编辑
+        条目级参数，Provider 级默认见上方说明。
       </p>
       {anthropicNote && (
         <p className="text-meta text-tertiary">
