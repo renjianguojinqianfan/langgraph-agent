@@ -46,6 +46,7 @@ implementing without further clarification.
 | 规划类 | 两个标签都不打 | 方向已定，但范围/清单/影响面未定 |
 | 访谈类 | `needs-info` | 需人拍板，不问就不能动 |
 
+- 打 `ready-for-agent` / 认领前，按 [`workflow.md`](workflow.md)「开工门」核对未决项、AC、调研与 brief 清单；不齐则先分诊。
 - 规划类刻意用「无标签即信号」：既不能直接开工，也不是在等人补资料。
 - 挂起票（如「只记录不实现」那类）保持原标签，**不要**误标 `needs-info`——它不缺信息，是不打算做。
 
