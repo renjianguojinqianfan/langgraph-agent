@@ -53,12 +53,13 @@ function isReasoningDraft(value: string): value is ReasoningDraft {
 
 /**
  * #267 / D-36: entry-level parameter editor (temperature / max_tokens /
- * thinking / reasoning_effort).
+ * thinking / reasoning_effort), plus the optional context window (#376).
  *
  * Saves only the changed fields through
  * `PUT /providers/{id}/models/{model_id}`; emptying a numeric field sends an
- * explicit null, which clears the entry override and inherits the provider
- * default. The protocol-specific combination rules (Anthropic rejects
+ * explicit null, which clears the entry override (back to the provider default
+ * for D-36 fields, "unknown" for the context window). The protocol-specific
+ * combination rules (Anthropic rejects
  * thinking / reasoning_effort) are NOT pre-blocked: the service owns that 400
  * and its reason is shown verbatim.
  */
@@ -191,6 +192,37 @@ export function ModelParamsForm({
               className="text-meta text-state-danger"
             >
               {fieldError("max_tokens")}
+            </span>
+          )}
+        </label>
+
+        <label className="flex flex-col gap-0.5 text-meta text-secondary">
+          <span>上下文窗口（tokens）</span>
+          <input
+            aria-label={`上下文窗口 tokens：${entry.model}`}
+            value={draft.context_window}
+            placeholder="留空 = 未知"
+            inputMode="numeric"
+            disabled={saving}
+            aria-invalid={fieldError("context_window") ? true : undefined}
+            aria-describedby={
+              fieldError("context_window")
+                ? errorId("context_window")
+                : undefined
+            }
+            onChange={(event) => setField("context_window", event.target.value)}
+            className="h-7 rounded-control border border-rule bg-surface-well px-2 text-meta text-primary placeholder:text-tertiary disabled:opacity-50"
+          />
+          <span className="text-machine text-tertiary">
+            留空 = 未知；本版本不据此改变压缩，后续按窗口推导预算。
+          </span>
+          {fieldError("context_window") && (
+            <span
+              id={errorId("context_window")}
+              role="alert"
+              className="text-meta text-state-danger"
+            >
+              {fieldError("context_window")}
             </span>
           )}
         </label>

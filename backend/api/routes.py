@@ -541,6 +541,7 @@ def create_provider_model(
             max_tokens=payload.max_tokens,
             thinking=payload.thinking,
             reasoning_effort=payload.reasoning_effort,
+            context_window=payload.context_window,
         )
     except KeyError:
         raise HTTPException(status_code=404, detail="provider not found") from None

@@ -245,6 +245,8 @@ def test_task_model_switch_accepts_entry_id_and_provider_pair(tmp_path):
             "max_tokens": None,
             "thinking": None,
             "reasoning_effort": None,
+            # 362a: new optional field, absent = unknown.
+            "context_window": None,
         }
 
         # The same pair reuses one entry instead of growing the catalog.

@@ -181,6 +181,8 @@ class ProviderModelCreateRequest(BaseModel):
     max_tokens: Optional[int] = None
     thinking: Optional[bool] = None
     reasoning_effort: Optional[str] = None
+    #: #376 / 362a: the model's real context window in tokens; None = unknown.
+    context_window: Optional[int] = None
 
 
 class ProviderCreateRequest(BaseModel):
@@ -242,6 +244,7 @@ class ProviderModelUpdateRequest(BaseModel):
     max_tokens: Optional[int] = None
     thinking: Optional[bool] = None
     reasoning_effort: Optional[str] = None
+    context_window: Optional[int] = None
 
 
 class SendMessageRequest(BaseModel):

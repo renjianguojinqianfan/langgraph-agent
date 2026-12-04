@@ -189,6 +189,10 @@ class ModelEntry:
     max_tokens: Optional[int] = None
     thinking: Optional[bool] = None
     reasoning_effort: Optional[str] = None
+    #: The model's real context window in tokens (#376 / 362a). Optional and
+    #: entry-level only: None = unknown. This slice stores it but does not use
+    #: it for compression budgets.
+    context_window: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -199,7 +203,8 @@ class ResolvedModel:
     decision 1). ``id`` is the model entry id a task pins; the provider fields
     decide the adapter; the four D-36 values are already inherited (entry
     override else provider default) and ``None`` means "the client's own
-    default".
+    default". ``context_window`` is the entry's own optional data (#376); it
+    has no provider fallback and is not read by the compression path yet.
     """
 
     id: str
@@ -213,6 +218,7 @@ class ResolvedModel:
     max_tokens: Optional[int] = None
     thinking: Optional[bool] = None
     reasoning_effort: Optional[str] = None
+    context_window: Optional[int] = None
 
 
 class ModelStore:
@@ -369,6 +375,7 @@ class ModelStore:
                     max_tokens=_optional_int(item.get("max_tokens")),
                     thinking=_optional_bool(item.get("thinking")),
                     reasoning_effort=_optional_str(item.get("reasoning_effort")),
+                    context_window=_optional_int(item.get("context_window")),
                 )
             except (KeyError, TypeError):
                 continue
@@ -445,17 +452,29 @@ class ModelStore:
             protocol=provider.protocol,
             base_url=provider.base_url,
             api_key_env=provider.api_key_env,
+            context_window=entry.context_window,
             **self._effective_params(provider, entry),
         )
 
     def model_public(self, model_id: str) -> Dict[str, Any]:
-        """One model entry as stored (id / provider_id / model / name / source)."""
+        """One model entry as stored, including its raw optional fields."""
         entry = self.model_entries.get(model_id)
         if entry is None:
             raise KeyError(model_id)
         return asdict(entry)
 
     # ── validation ──
+    @staticmethod
+    def _validate_context_window(context_window: Optional[int]) -> None:
+        """The window is entry-level and optional; when set it is a positive
+        int (bool is rejected even though Python treats it as one)."""
+        if context_window is None:
+            return
+        if isinstance(context_window, bool) or not isinstance(context_window, int):
+            raise ValueError("context_window must be a positive integer")
+        if context_window < 1:
+            raise ValueError("context_window must be a positive integer")
+
     @staticmethod
     def _validate_provider_fields(
         *,
@@ -590,9 +609,10 @@ class ModelStore:
         max_tokens: Optional[int] = None,
         thinking: Optional[bool] = None,
         reasoning_effort: Optional[str] = None,
+        context_window: Optional[int] = None,
         reserved: Optional[set[str]] = None,
     ) -> ModelEntry:
-        """Validate one entry's D-36 params and build it without persisting.
+        """Validate one entry's params and build it without persisting.
 
         Shared by the single-entry and atomic batch create paths: the caller
         owns the provider/duplicate checks and the rollback boundary.
@@ -613,6 +633,7 @@ class ModelStore:
                 else provider.reasoning_effort
             ),
         )
+        self._validate_context_window(context_window)
         return ModelEntry(
             id=self._new_entry_id(reserved),
             provider_id=provider.id,
@@ -623,6 +644,7 @@ class ModelStore:
             max_tokens=max_tokens,
             thinking=thinking,
             reasoning_effort=reasoning_effort,
+            context_window=context_window,
         )
 
     def set_default(self, model_id: str) -> None:
@@ -758,6 +780,7 @@ class ModelStore:
                 max_tokens=draft.get("max_tokens"),
                 thinking=draft.get("thinking"),
                 reasoning_effort=draft.get("reasoning_effort"),
+                context_window=draft.get("context_window"),
                 reserved=reserved_ids,
             )
             reserved_ids.add(entry.id)
@@ -888,6 +911,7 @@ class ModelStore:
         max_tokens: Optional[int] = None,
         thinking: Optional[bool] = None,
         reasoning_effort: Optional[str] = None,
+        context_window: Optional[int] = None,
     ) -> ModelEntry:
         if provider_id not in self.providers:
             raise KeyError(provider_id)
@@ -906,6 +930,7 @@ class ModelStore:
             max_tokens=max_tokens,
             thinking=thinking,
             reasoning_effort=reasoning_effort,
+            context_window=context_window,
         )
         self.model_entries[entry.id] = entry
         self._save()
@@ -924,6 +949,7 @@ class ModelStore:
         max_tokens: Any = _UNSET,
         thinking: Any = _UNSET,
         reasoning_effort: Any = _UNSET,
+        context_window: Any = _UNSET,
     ) -> ModelEntry:
         """Edit one catalog entry (D-36 write path).
 
@@ -931,6 +957,8 @@ class ModelStore:
         set on the entry override the provider-level defaults. Passing one of
         them as an explicit ``None`` clears the override (omitting it keeps the
         stored value) — that is the only way back to "inherit from provider".
+        ``context_window`` is entry-only: omitted keeps it, explicit ``None``
+        clears it to "unknown" (#376).
         """
         if provider_id not in self.providers:
             raise KeyError(provider_id)
@@ -958,6 +986,7 @@ class ModelStore:
             max_tokens=_pick(max_tokens, entry.max_tokens),
             thinking=_pick(thinking, entry.thinking),
             reasoning_effort=_pick(reasoning_effort, entry.reasoning_effort),
+            context_window=_pick(context_window, entry.context_window),
         )
         self._validate_model_params(
             protocol=provider.protocol,
@@ -979,6 +1008,7 @@ class ModelStore:
                 else provider.reasoning_effort
             ),
         )
+        self._validate_context_window(candidate.context_window)
         self.model_entries[entry.id] = candidate
         self._save()
         return candidate

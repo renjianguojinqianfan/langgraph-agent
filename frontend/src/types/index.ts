@@ -239,6 +239,8 @@ export interface ModelParamsUpdate {
   max_tokens?: number | null;
   thinking?: boolean | null;
   reasoning_effort?: ReasoningEffort | null;
+  /** #376 / 362a: real context window in tokens; null = unknown. */
+  context_window?: number | null;
 }
 
 /** One API host (D-34): several model entries share its address / key /
@@ -266,6 +268,8 @@ export interface ModelEntry extends ModelParamFields {
   provider_id: string;
   model: string;
   name: string;
+  /** #376 / 362a: real context window in tokens; null / absent = unknown. */
+  context_window?: number | null;
 }
 
 /** One candidate from `POST /api/providers/{id}/models/discover` (preview,

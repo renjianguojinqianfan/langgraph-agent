@@ -32,6 +32,7 @@ const provider = (overrides: Partial<Provider> = {}): Provider => ({
 const draft = (overrides: Partial<ModelParamDraft> = {}): ModelParamDraft => ({
   temperature: "",
   max_tokens: "",
+  context_window: "",
   thinking: "inherit",
   reasoning_effort: "inherit",
   ...overrides,
@@ -42,6 +43,7 @@ describe("draftFromEntry (raw entry overrides → form strings)", () => {
     expect(draftFromEntry(entry({ temperature: null, max_tokens: null, thinking: null, reasoning_effort: null }))).toEqual({
       temperature: "",
       max_tokens: "",
+      context_window: "",
       thinking: "inherit",
       reasoning_effort: "inherit",
     });
@@ -55,6 +57,7 @@ describe("draftFromEntry (raw entry overrides → form strings)", () => {
     ).toEqual({
       temperature: "0.5",
       max_tokens: "4096",
+      context_window: "",
       thinking: "on",
       reasoning_effort: "high",
     });
@@ -160,5 +163,37 @@ describe("paramInheritHints (entry override vs provider default)", () => {
     expect(hints.thinking).toContain("关");
     expect(hints.reasoning_effort).toContain("清空后继承");
     expect(hints.reasoning_effort).toContain("low");
+  });
+});
+
+// #376 / 362a: optional context window (entry-level data only; no budget use).
+describe("context_window (362a)", () => {
+  it("maps an unset window to an empty input and a set one to its digits", () => {
+    expect(draftFromEntry(entry({ context_window: null })).context_window).toBe("");
+    expect(draftFromEntry(entry({ context_window: 200000 })).context_window).toBe("200000");
+  });
+
+  it("emits no body when the window did not change", () => {
+    const original = entry({ context_window: 200000 });
+    const result = modelParamPatch(original, draftFromEntry(original), "openai-compatible");
+    expect(result.errors).toEqual({});
+    expect(result.patch).toEqual({});
+  });
+
+  it("adds a window and clears it with an explicit null", () => {
+    expect(
+      modelParamPatch(entry({}), draft({ context_window: "200000" }), "openai-compatible").patch
+    ).toEqual({ context_window: 200000 });
+    expect(
+      modelParamPatch(entry({ context_window: 200000 }), draft({ context_window: " " }), "openai-compatible").patch
+    ).toEqual({ context_window: null });
+  });
+
+  it("rejects non-positive / non-integer / non-numeric windows", () => {
+    for (const bad of ["0", "-1", "1.5", "abc"]) {
+      expect(
+        modelParamPatch(entry({}), draft({ context_window: bad }), "openai-compatible").errors.context_window
+      ).toContain("正整数");
+    }
   });
 });
