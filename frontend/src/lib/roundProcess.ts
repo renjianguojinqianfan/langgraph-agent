@@ -39,7 +39,6 @@ export interface RoundProcess {
   /** Every tool call in the round, in `steps.flatMap` order (#363 AC3). */
   tools: ToolCallRecord[];
   toolCount: number;
-  stepCount: number;
   /** Whether expanding the round would reveal reasoning or tools (markers
    * are added by the component, which knows their ownership). */
   hasBody: boolean;
@@ -123,7 +122,6 @@ export function roundProcess(input: RoundProcessInput): RoundProcess {
     reasoningChars,
     tools,
     toolCount: tools.length,
-    stepCount: input.steps.length,
     hasBody: reasoningChars > 0 || tools.length > 0,
   };
 }
