@@ -157,6 +157,8 @@ task_interrupted data = {
 
 ### 3.6 #364b：`max_steps` 的运行时设置（已交付并冻结）
 
+> **2026-12-04 评审后取代（仅本节 API/校验句）**：为支持 #362 在同一 `PUT /api/runtime-settings` 上做部分更新，`max_steps` 改为**可选**；省略 = 不改，`max_steps: null` 非法；body 所有字段都省略 → 422。`max_steps` 的生效时间、轮首冻结、子代理继承、优先级与 recursion limit 语义**不变**。请求 schema 非法 = 422；进入 store 后的校验失败 = 400；写盘失败 = 500（旧文件不变）。本节下方“schema version 1 / PUT body `{max_steps}` / 请求体非法 → 422”等句按此取代；完整契约见 [`context-window-budget.md`](context-window-budget.md) §5.2。
+
 > 本节是最终代码事实；#364b 已随 PR #369 合并（`26036cb`），本 spec 作为交付后的实现记录冻结，不做额外设计改写。实现见 [`backend/services/runtime_settings.py`](../../backend/services/runtime_settings.py)、[`backend/api/routes.py`](../../backend/api/routes.py) 与 [`frontend/src/components/settings/RuntimeSection.tsx`](../../frontend/src/components/settings/RuntimeSection.tsx)。
 
 - **存储**：`data/runtime.json`，schema version 1，首版只放 `max_steps`：`{"schema_version": 1, "max_steps": N}`；**不把** `context_*` 放进 #364b。文件缺失 = 使用 `Settings.max_steps`（`.env` / 默认），不创建空文件；保存时 tmp + `os.replace` 原子写，失败时旧文件不变。
