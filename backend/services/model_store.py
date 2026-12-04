@@ -470,9 +470,11 @@ class ModelStore:
         int (bool is rejected even though Python treats it as one)."""
         if context_window is None:
             return
-        if isinstance(context_window, bool) or not isinstance(context_window, int):
-            raise ValueError("context_window must be a positive integer")
-        if context_window < 1:
+        if (
+            isinstance(context_window, bool)
+            or not isinstance(context_window, int)
+            or context_window < 1
+        ):
             raise ValueError("context_window must be a positive integer")
 
     @staticmethod
