@@ -175,7 +175,7 @@ GET /api/runtime-settings data:
   "source": "file" | "env" | "default",              // 既有：max_steps 来源
   "context_token_budget": 64000,                       // 生效整数；始终是 int
   "context_token_budget_override": 64000 | null,       // 仅 file 层 override
-  "context_token_budget_source": "file" | "env" | "default"
+  "context_token_budget_source": "file" | "env" | "model" | "default"
 }
 
 PUT /api/runtime-settings body:
@@ -201,10 +201,10 @@ PUT /api/runtime-settings body:
 
 ```text
 "budget": <生效整数>,
-"budget_source": "file" | "env" | "default"
+"budget_source": "file" | "env" | "model" | "default"
 ```
 
-362b 事件只发三值；362c 才加 `"model"`。事件与 GET 共用同一枚举，不允许另造来源值。
+362b 事件实际只发 `file/env/default`；362c 才发 `"model"`。事件与 GET 共用同一枚举，不允许另造来源值。
 - `CompressMarker`：改为“预算 X · 压缩后估算 Y”；旧事件无 `budget` 时只显示“压缩后估算 Y”；删除“剩余”措辞。
 - 设置页“运行”区增加 override 输入 + 生效值/来源展示：
   - 输入框代表 `context_token_budget_override`，留空 = 不设置 file override；
