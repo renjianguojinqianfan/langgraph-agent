@@ -79,6 +79,12 @@ export function TurnProcess({
     byStep.set(index, [...(byStep.get(index) ?? []), marker]);
   }
   const hasBody = round.hasBody || markers.length > 0;
+  const toolSteps = steps
+    .map((step) => ({ step, markers: byStep.get(step.index) ?? [] }))
+    .filter(
+      ({ step, markers: owned }) =>
+        step.tool_calls.length > 0 || owned.length > 0
+    );
 
   const facts = [
     round.reasoningChars > 0 ? `思考 ${round.reasoningChars} 字` : "",
@@ -174,20 +180,16 @@ export function TurnProcess({
             </div>
           )}
 
-          {steps.map((step) => {
-            const owned = byStep.get(step.index) ?? [];
-            if (!step.tool_calls.length && !owned.length) return null;
-            return (
-              <div key={step.index} className="flex flex-col gap-1.5">
-                {step.tool_calls.map((tc) => (
-                  <ToolRow key={tc.id} tc={tc} />
-                ))}
-                {owned.map((marker, i) => (
-                  <CompressMarker key={i} marker={marker} />
-                ))}
-              </div>
-            );
-          })}
+          {toolSteps.map(({ step, markers: owned }) => (
+            <div key={step.index} className="flex flex-col gap-1.5">
+              {step.tool_calls.map((tc) => (
+                <ToolRow key={tc.id} tc={tc} />
+              ))}
+              {owned.map((marker, i) => (
+                <CompressMarker key={i} marker={marker} />
+              ))}
+            </div>
+          ))}
         </div>
       )}
     </section>

@@ -111,17 +111,19 @@ export function roundHeadline(
 
 export function roundProcess(input: RoundProcessInput): RoundProcess {
   const state = roundState(input);
-  const reasoning = roundReasoning(input.steps);
+  const { text: reasoning, chars: reasoningChars } = roundReasoning(
+    input.steps
+  );
   const tools = roundTools(input.steps);
   return {
     state,
     label: LABEL[state],
     headline: roundHeadline(input.steps, state),
-    reasoning: reasoning.text,
-    reasoningChars: reasoning.chars,
+    reasoning,
+    reasoningChars,
     tools,
     toolCount: tools.length,
     stepCount: input.steps.length,
-    hasBody: reasoning.chars > 0 || tools.length > 0,
+    hasBody: reasoningChars > 0 || tools.length > 0,
   };
 }
