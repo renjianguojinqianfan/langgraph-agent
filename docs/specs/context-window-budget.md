@@ -86,7 +86,7 @@
 | D2 | 模型窗口来源 | `context_window` 挂在模型条目，手填可选；默认未知；不做 Provider 级默认/自动发现 | 用户拍板 |
 | D3 | 生效优先级 | `file` > `env`（`Settings.context_token_budget` 显式设置）> `model`（自动）> `default`（32000） | 用户拍板 |
 | D4 | 生效时间 | 轮首冻结；当前轮不变；下一轮重算；子代理继承父轮值，不读 live 值 | 用户拍板 |
-| D5 | 安全目标 | **不超窗优先**；自动预算 = `floor(window * 0.8)`（校准估算器单位）；显式 override 高于安全值时**不静默 clamp**：原值生效，UI/GET 明示 `file` 来源与“可能超过安全预算”警告 | 用户拍板（评审后措辞修订） |
+| D5 | 安全目标 | **不超窗优先**；自动预算 = `floor(window * 0.8)`（校准估算器单位）；显式 override 高于安全值时**不静默 clamp**：原值生效，GET/事件 source=`file`，UI 显示“可能超过安全预算”警告 | 用户拍板（评审后措辞修订） |
 | D6 | 估算器 | 先评估/实现无依赖 CJK 校准；**不直接引入 tokenizer**。校准不通过则 362c 不得宣称 200k 支持 | 用户拍板 |
 | D7 | 运行时文件 schema | **schema v2**：新 build 读 v1 + v2；读取 v1 不写文件；首次显式保存写 v2 并保留所有字段；旧 build 遇 v2 按既有 fail-fast 拒绝。**不承诺旧 build 写入兼容**，避免静默剥字段 | 用户拍板（评审后修订） |
 | D8 | 配置保存语义 | PUT 写 `context_token_budget_override`：省略 = 不改；显式 `null` = 清除；`max_steps` 省略 = 不改、`null` 非法；保存不得丢其他已存字段 | 用户拍板 |
