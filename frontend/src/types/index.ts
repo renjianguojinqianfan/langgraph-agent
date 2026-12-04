@@ -232,13 +232,16 @@ export interface ModelParamFields {
   reasoning_effort?: ReasoningEffort | null;
 }
 
-/** Partial entry-parameter write (D-36): an omitted field is unchanged, an
- * explicit null clears the entry override (back to the provider default). */
+/** Partial entry-parameter write: an omitted field is unchanged; an explicit
+ * null clears a D-36 override (back to the provider default) or the context
+ * window (back to unknown). */
 export interface ModelParamsUpdate {
   temperature?: number | null;
   max_tokens?: number | null;
   thinking?: boolean | null;
   reasoning_effort?: ReasoningEffort | null;
+  /** #376 / 362a: real context window in tokens; null = unknown. */
+  context_window?: number | null;
 }
 
 /** One API host (D-34): several model entries share its address / key /
@@ -266,6 +269,8 @@ export interface ModelEntry extends ModelParamFields {
   provider_id: string;
   model: string;
   name: string;
+  /** #376 / 362a: real context window in tokens; null / absent = unknown. */
+  context_window?: number | null;
 }
 
 /** One candidate from `POST /api/providers/{id}/models/discover` (preview,

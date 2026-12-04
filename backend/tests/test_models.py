@@ -1506,3 +1506,146 @@ def test_protocol_switch_revalidates_entry_level_temperature(tmp_path):
     store.update_provider("gw2", temperature=1.5)
     with pytest.raises(ValueError, match="temperature"):
         store.update_provider("gw2", protocol=PROTOCOL_ANTHROPIC)
+
+
+# ── #376 / 362a: optional context window (data plane only, behavior-neutral) ──
+def test_v2_file_without_context_window_loads_with_none(tmp_path):
+    """362a-AC1: an old v2 file lacking the key still loads; the field is None."""
+    settings = _write_v2_file(
+        tmp_path,
+        {
+            "schema_version": 2,
+            "default": "keep",
+            "providers": [
+                {
+                    "id": "keep",
+                    "name": "Keep",
+                    "protocol": "openai-compatible",
+                    "base_url": "https://keep.test/v1",
+                }
+            ],
+            "models": [
+                {
+                    "id": "keep",
+                    "provider_id": "keep",
+                    "model": "m1",
+                    "name": "M1",
+                    "source": "manual",
+                }
+            ],
+        },
+    )
+
+    store = ModelStore(settings, home_dir=tmp_path / "home")
+
+    resolved = store.resolve("keep")
+    assert resolved is not None
+    assert resolved.context_window is None
+    assert store.model_public("keep")["context_window"] is None
+    assert store.list_models("keep")[0]["context_window"] is None
+
+
+def test_context_window_round_trips_and_clears(tmp_path):
+    """362a-AC2: create/update persists the window; explicit None clears it;
+    omitting the field keeps the stored value; a reload keeps both states."""
+    store, settings = _store(tmp_path)
+    store.add_provider(id="p", name="P", base_url="https://p.test/v1")
+    entry = store.add_model("p", model="m1", context_window=200000)
+    assert entry.context_window == 200000
+    assert store.resolve(entry.id).context_window == 200000
+    assert store.model_public(entry.id)["context_window"] == 200000
+    # New files carry the key (additive v2 field, no schema bump).
+    raw = json.loads((settings.data_path / "models.json").read_text(encoding="utf-8"))
+    stored = next(m for m in raw["models"] if m["id"] == entry.id)
+    assert stored["context_window"] == 200000
+
+    reloaded = ModelStore(settings, home_dir=tmp_path / "home")
+    assert reloaded.resolve(entry.id).context_window == 200000
+
+    # Omitted on update = unchanged.
+    renamed = store.update_model("p", entry.id, name="Renamed")
+    assert renamed.context_window == 200000
+    # Explicit None = clear (unknown), and it survives a reload.
+    cleared = store.update_model("p", entry.id, context_window=None)
+    assert cleared.context_window is None
+    assert store.resolve(entry.id).context_window is None
+    raw = json.loads((settings.data_path / "models.json").read_text(encoding="utf-8"))
+    stored = next(m for m in raw["models"] if m["id"] == entry.id)
+    assert stored["context_window"] is None
+    reloaded = ModelStore(settings, home_dir=tmp_path / "home")
+    assert reloaded.resolve(entry.id).context_window is None
+
+
+def test_context_window_rejects_non_positive_without_touching_file(tmp_path):
+    """362a-AC3: 0 / negative are store ValueError (HTTP 400) and the previous
+    value and the on-disk bytes are unchanged."""
+    store, settings = _store(tmp_path)
+    store.add_provider(id="p", name="P", base_url="https://p.test/v1")
+    with pytest.raises(ValueError, match="context_window"):
+        store.add_model("p", model="bad-zero", context_window=0)
+    with pytest.raises(ValueError, match="context_window"):
+        store.add_model("p", model="bad-negative", context_window=-1)
+
+    entry = store.add_model("p", model="ok", context_window=128000)
+    path = settings.data_path / "models.json"
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="context_window"):
+        store.update_model("p", entry.id, context_window=0)
+    assert path.read_bytes() == before
+    assert store.resolve(entry.id).context_window == 128000
+
+
+def test_context_window_api_round_trip_null_and_validation(tmp_path):
+    """362a-AC4: the catalog read/write surface exposes the field; omitted
+    stays unchanged, explicit null clears, 0 is a 400 and a non-integer 422."""
+    client, _ = _client(tmp_path, None)
+    try:
+        created = client.post(
+            "/api/providers",
+            json={"id": "bailian", "name": "Bailian", "base_url": "https://dashscope.test/v1"},
+        )
+        assert created.status_code == 200
+        entry = client.post(
+            "/api/providers/bailian/models",
+            json={"model": "qwen", "context_window": 200000},
+        )
+        assert entry.status_code == 200
+        data = entry.json()["data"]
+        assert data["context_window"] == 200000
+        model_id = data["id"]
+
+        listed = client.get("/api/providers/bailian/models").json()["data"]["models"]
+        assert listed[0]["context_window"] == 200000
+
+        renamed = client.put(
+            f"/api/providers/bailian/models/{model_id}", json={"name": "Qwen"}
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["data"]["context_window"] == 200000
+
+        cleared = client.put(
+            f"/api/providers/bailian/models/{model_id}", json={"context_window": None}
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["data"]["context_window"] is None
+
+        assert client.put(
+            f"/api/providers/bailian/models/{model_id}", json={"context_window": 128000}
+        ).json()["data"]["context_window"] == 128000
+        path = client.app.state.task_manager.settings.data_path / "models.json"
+        before = path.read_bytes()
+        zero = client.put(
+            f"/api/providers/bailian/models/{model_id}", json={"context_window": 0}
+        )
+        assert zero.status_code == 400
+        assert "context_window" in zero.json()["detail"]
+        bad_type = client.put(
+            f"/api/providers/bailian/models/{model_id}", json={"context_window": "abc"}
+        )
+        assert bad_type.status_code == 422
+        assert path.read_bytes() == before
+        assert client.get("/api/providers/bailian/models").json()["data"]["models"][0][
+            "context_window"
+        ] == 128000
+    finally:
+        client.__exit__(None, None, None)

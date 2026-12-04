@@ -23,6 +23,8 @@ export type ReasoningDraft = "inherit" | ReasoningEffort;
 export interface ModelParamDraft {
   temperature: string;
   max_tokens: string;
+  /** #376 / 362a: model context window in tokens ("" = unknown). */
+  context_window: string;
   thinking: ThinkingDraft;
   reasoning_effort: ReasoningDraft;
 }
@@ -30,7 +32,8 @@ export interface ModelParamDraft {
 export type ModelParamErrors = Partial<Record<keyof ModelParamDraft, string>>;
 
 export interface ModelParamPatchResult {
-  /** Only the changed fields; explicit null means "clear this override". */
+  /** Only the changed fields; explicit null clears a D-36 override / the
+   * context window (to unknown). */
   patch: ModelParamsUpdate;
   errors: ModelParamErrors;
   changed: boolean;
@@ -41,6 +44,8 @@ export function draftFromEntry(entry: ModelEntry): ModelParamDraft {
   return {
     temperature: entry.temperature == null ? "" : String(entry.temperature),
     max_tokens: entry.max_tokens == null ? "" : String(entry.max_tokens),
+    context_window:
+      entry.context_window == null ? "" : String(entry.context_window),
     thinking: entry.thinking == null ? "inherit" : entry.thinking ? "on" : "off",
     reasoning_effort: entry.reasoning_effort ?? "inherit",
   };
@@ -97,6 +102,23 @@ export function modelParamPatch(
   }
   if (!errors.max_tokens && maxTokens !== (original.max_tokens ?? null)) {
     patch.max_tokens = maxTokens;
+  }
+
+  const contextWindowText = draft.context_window.trim();
+  let contextWindow: number | null = null;
+  if (contextWindowText !== "") {
+    const parsed = Number(contextWindowText);
+    if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1) {
+      errors.context_window = "填正整数，例如 200000";
+    } else {
+      contextWindow = parsed;
+    }
+  }
+  if (
+    !errors.context_window &&
+    contextWindow !== (original.context_window ?? null)
+  ) {
+    patch.context_window = contextWindow;
   }
 
   const thinking: boolean | null =

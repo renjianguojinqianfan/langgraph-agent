@@ -53,12 +53,13 @@ function isReasoningDraft(value: string): value is ReasoningDraft {
 
 /**
  * #267 / D-36: entry-level parameter editor (temperature / max_tokens /
- * thinking / reasoning_effort).
+ * thinking / reasoning_effort), plus the optional context window (#376).
  *
  * Saves only the changed fields through
  * `PUT /providers/{id}/models/{model_id}`; emptying a numeric field sends an
- * explicit null, which clears the entry override and inherits the provider
- * default. The protocol-specific combination rules (Anthropic rejects
+ * explicit null, which clears the entry override (back to the provider default
+ * for D-36 fields, "unknown" for the context window). The protocol-specific
+ * combination rules (Anthropic rejects
  * thinking / reasoning_effort) are NOT pre-blocked: the service owns that 400
  * and its reason is shown verbatim.
  */
@@ -103,7 +104,7 @@ export function ModelParamsForm({
       return;
     }
     if (!result.changed) {
-      setNote({ kind: "ok", text: "没有改动（未填的字段都继承 Provider 默认）。" });
+      setNote({ kind: "ok", text: "没有改动。" });
       return;
     }
     setSaving(true);
@@ -114,7 +115,7 @@ export function ModelParamsForm({
         await onRefresh();
         setNote({
           kind: "ok",
-          text: "参数已保存；未设置 / 清空的字段继承 Provider 默认。",
+          text: "参数已保存；采样参数清空后继承 Provider 默认，上下文窗口清空后为未知。",
         });
       } else {
         // Verbatim service reason (e.g. Anthropic + thinking 400 already names
@@ -196,6 +197,37 @@ export function ModelParamsForm({
         </label>
 
         <label className="flex flex-col gap-0.5 text-meta text-secondary">
+          <span>上下文窗口（tokens）</span>
+          <input
+            aria-label={`上下文窗口 tokens：${entry.model}`}
+            value={draft.context_window}
+            placeholder="留空 = 未知"
+            inputMode="numeric"
+            disabled={saving}
+            aria-invalid={fieldError("context_window") ? true : undefined}
+            aria-describedby={
+              fieldError("context_window")
+                ? errorId("context_window")
+                : undefined
+            }
+            onChange={(event) => setField("context_window", event.target.value)}
+            className="h-7 rounded-control border border-rule bg-surface-well px-2 text-meta text-primary placeholder:text-tertiary disabled:opacity-50"
+          />
+          <span className="text-machine text-tertiary">
+            留空 = 未知；本版本不据此改变压缩，后续按窗口推导预算。
+          </span>
+          {fieldError("context_window") && (
+            <span
+              id={errorId("context_window")}
+              role="alert"
+              className="text-meta text-state-danger"
+            >
+              {fieldError("context_window")}
+            </span>
+          )}
+        </label>
+
+        <label className="flex flex-col gap-0.5 text-meta text-secondary">
           <span>思考（thinking）</span>
           <select
             aria-label={`思考 thinking：${entry.model}`}
@@ -241,8 +273,8 @@ export function ModelParamsForm({
       </div>
 
       <p className="text-meta text-tertiary">
-        只提交改动的字段；清空数值 = 传 null（回到继承）。本片只编辑条目级参数，Provider
-        级默认见上方说明。
+        只提交改动的字段；清空采样参数 = 传 null（回到继承），清空上下文窗口 = 未知。这里只编辑
+        条目级参数，Provider 级默认见上方说明。
       </p>
       {anthropicNote && (
         <p className="text-meta text-tertiary">

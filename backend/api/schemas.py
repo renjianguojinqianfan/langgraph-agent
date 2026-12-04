@@ -181,6 +181,8 @@ class ProviderModelCreateRequest(BaseModel):
     max_tokens: Optional[int] = None
     thinking: Optional[bool] = None
     reasoning_effort: Optional[str] = None
+    #: #376 / 362a: the model's real context window in tokens; None = unknown.
+    context_window: Optional[int] = None
 
 
 class ProviderCreateRequest(BaseModel):
@@ -234,7 +236,8 @@ class ProviderUpdateRequest(BaseModel):
 
 
 class ProviderModelUpdateRequest(BaseModel):
-    """Partial entry edit (D-36); `id` / `provider_id` / `source` are immutable."""
+    """Partial entry edit (D-36 + optional context window); `id` /
+    `provider_id` / `source` are immutable."""
 
     model: Optional[str] = None
     name: Optional[str] = None
@@ -242,6 +245,7 @@ class ProviderModelUpdateRequest(BaseModel):
     max_tokens: Optional[int] = None
     thinking: Optional[bool] = None
     reasoning_effort: Optional[str] = None
+    context_window: Optional[int] = None
 
 
 class SendMessageRequest(BaseModel):

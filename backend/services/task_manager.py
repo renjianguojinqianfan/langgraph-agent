@@ -1111,6 +1111,7 @@ class TaskManager:
         max_tokens: Optional[int] = None,
         thinking: Optional[bool] = None,
         reasoning_effort: Optional[str] = None,
+        context_window: Optional[int] = None,
     ) -> Dict[str, Any]:
         with self._lock:
             entry = self.models.add_model(
@@ -1121,6 +1122,7 @@ class TaskManager:
                 max_tokens=max_tokens,
                 thinking=thinking,
                 reasoning_effort=reasoning_effort,
+                context_window=context_window,
             )
             return self.models.model_public(entry.id)
 

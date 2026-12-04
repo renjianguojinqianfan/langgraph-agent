@@ -140,6 +140,9 @@ qianfan repl
 - **采样参数**：挂在模型条目上、Provider 可给默认值——`temperature`（缺省 0.2）、`max_tokens`、
   `thinking` / `reasoning_effort`（限 `low` / `medium` / `high`）；参数可显式清空回落到
   Provider / 缺省。
+- **上下文窗口**：设置 → 模型目录 → 参数里的「上下文窗口（tokens）」可填模型真实窗口（正整数），
+  留空 = 未知；清空后保存 = `null`。它只是数据面，**本版本不据此改变压缩预算 / 压缩行为**；
+  后续版本才按窗口推导。该字段保存在 `data/models.json` 的模型条目上，不是 Provider 默认，也不自动发现。
 - **坏文件与旧格式**：旧格式 `data/models.json`（无 `schema_version` 的扁平 profile）不再迁移：
   加载时明确拒绝且原文件字节不变，请在设置页重新添加 Provider 与模型。JSON 解析失败、结构不是对象或
   未来版本会 quarantine 后 seed；v2 里单条非法 provider / 条目只丢弃该条。**非 UTF-8 文件也按
