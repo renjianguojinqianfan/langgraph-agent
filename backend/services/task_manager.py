@@ -1298,8 +1298,8 @@ class TaskManager:
 
     def round_context_budget_for(self, task_id: str) -> tuple[int, str]:
         """#362b: the (budget, source) frozen at the parent round's start."""
+        snapshot = self.runtime_settings.snapshot()
         with self._lock:
-            snapshot = self.runtime_settings.snapshot()
             return self._round_context_budget.get(
                 task_id,
                 (

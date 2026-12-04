@@ -229,9 +229,10 @@ class RuntimeSettingsStore:
         """Resolve file > env > default; the model layer arrives in 362c."""
         if override is not None:
             return override, "file"
+        value = int(self.settings.context_token_budget)
         if "context_token_budget" in self.settings.model_fields_set:
-            return int(self.settings.context_token_budget), "env"
-        return int(self.settings.context_token_budget), "default"
+            return value, "env"
+        return value, "default"
 
     def _error(self, detail: str) -> RuntimeSettingsError:
         path = self.path
