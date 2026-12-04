@@ -7,14 +7,23 @@ interface DisclosureHeadProps {
   onToggle: () => void;
   /** Status dot class; the row shape is shared by step and turn disclosures. */
   dot: string;
+  /** Optional body id, so a disclosure can expose `aria-controls` (#363). */
+  controls?: string;
   children: ReactNode;
 }
 
-export function DisclosureHead({ open, onToggle, dot, children }: DisclosureHeadProps) {
+export function DisclosureHead({
+  open,
+  onToggle,
+  dot,
+  controls,
+  children,
+}: DisclosureHeadProps) {
   return (
     <button
       type="button"
       aria-expanded={open}
+      aria-controls={controls}
       onClick={onToggle}
       className="flex w-full items-center gap-2.5 px-1 py-2 text-left"
     >
