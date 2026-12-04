@@ -92,7 +92,7 @@
 | `PlanPane` | 渲染 Markdown + 标题目录；版本 / 状态徽标；**编辑在「已停下」或「失败」（B1 已放宽，见 §9）可用**；运行中点编辑给出原因而不是藏按钮；保存提示「下一条消息生效」。计划正常停下时另有「按计划执行」（切执行 + 发固定消息）；编辑中禁用；FAILED / build 停下 / 无计划不显示。 |
 | `EventPane` | 时间 mono + 类型词 + 摘要；不做可点假象；注明事件只做旁证、状态以快照为准。心跳（`heartbeat`）不进用户可见账本：store 只追加 `isLedgerType` 事件（当前 = 除 heartbeat 外全部），EventPane 再按同一判定过滤；Trace 仍保留原始流。 |
 | `TraceFace` | 保留现役 `TraceTab` 能力（`GET /trace`，NDJSON 回放 / 导出）；入口在右栏事件页底部，打开时中栏临时全宽显示并带返回；本期不重构。 |
-| `SettingsDialog` | 原生 `<dialog>`（焦点圈定 / Esc / 归还焦点）；Provider 卡片列表（名称 / ID / 地址 / 协议 / Key 状态 / 设为默认 / 编辑 / 删除二次确认）+「添加模型提供商」（第三方预设 / 自定义两页签；预设来自后端 `preset` 卡片 + 内置 OpenCode Go 模板（只预填字段、不写存储），后端没有预设卡片时不虚构；自定义页签含草稿模型目录：可搜索 / 勾选 / 全选 / 手动添加，保存时随 Provider 原子创建）；每卡模型目录（获取可用模型 = 预览勾选后加入、手动添加、逐条测试 / 删除）；条目级参数编辑（#267 / D-36：temperature / max_tokens / thinking / reasoning_effort，显式清空 = 传 null 回到继承，未改字段省略）；Key 只写不读，编辑时可清除粘贴 Key；另有「运行」区（#364b，见下一行）。 |
+| `SettingsDialog` | 原生 `<dialog>`（焦点圈定 / Esc / 归还焦点）；Provider 卡片列表（名称 / ID / 地址 / 协议 / Key 状态 / 设为默认 / 编辑 / 删除二次确认）+「添加模型提供商」（第三方预设 / 自定义两页签；预设来自后端 `preset` 卡片 + 内置 OpenCode Go 模板（只预填字段、不写存储），后端没有预设卡片时不虚构；自定义页签含草稿模型目录：可搜索 / 勾选 / 全选 / 手动添加，保存时随 Provider 原子创建）；每卡模型目录（获取可用模型 = 预览勾选后加入、手动添加、逐条测试 / 删除）；条目级参数编辑（#267 / D-36：temperature / max_tokens / thinking / reasoning_effort，显式清空 = 传 null 回到继承，未改字段省略；#376：可选「上下文窗口（tokens）」，留空 = 未知，本版不参与压缩）；Key 只写不读，编辑时可清除粘贴 Key；另有「运行」区（#364b，见下一行）。 |
 | `RuntimeSection` | #364b：设置 →「运行」区只做全局 `max_steps`；显示当前生效值与来源（文件 / 环境变量 / 默认值），输入 `>=1` 的整数（无额外业务硬顶、无无限模式），保存后提示「下一轮生效」；保存中禁用、失败保留旧快照并给原因（可再次保存）；运行中的轮（含该轮子代理）不变，重启保留。 |
 
 ### 现役组件 → 目标组件（实施对照）
@@ -234,6 +234,17 @@
 - [ ] 非法值：temperature 非数字 / 超范围（OpenAI 兼容 0–2、Anthropic 0–1）、max_tokens 非正整数 → 字段错误可读且不发请求。
 - [ ] 协议限制：Anthropic 卡把 thinking 设为「开」或 reasoning_effort 设为 low/medium/high 保存 → 服务端 400 原因（含下一步）原样显示；thinking 设为「关」/ 清空 reasoning_effort 可正常保存（后端只拒「开 + 非空」组合）。前端不静默拦截、不留下半套配置。
 - [ ] 读屏 / 键盘：轮级「思考」折叠按钮有 `aria-expanded` / `aria-controls`，展开与收起时名称分别读作「展开 / 收起本轮思考」；参数表单控件有 `aria-label`，字段错误经 `aria-describedby` 关联，保存中字段禁用，保存成功 / 失败走 `role=status` / `role=alert`；Tab 顺序不跳出参数表单。
+
+### 362a 上下文窗口数据面手测清单（#376）
+
+机械面由 `lib/modelParams.test.ts`（draft / 只提交改动字段 / 空值转 null / 正整数校验）覆盖；下列为组件接线与真实后端走查项。
+
+- [ ] 设置 → 模型目录 →「参数」：可见「上下文窗口（tokens）」输入，未设置时留空并提示「留空 = 未知」；说明写明本版不改变压缩。
+- [ ] 填 `200000` 保存 → 刷新设置 / 重新选中任务后仍在；DevTools 的 PUT body 含 `context_window: 200000`。
+- [ ] 清空保存 → PUT body 该字段为 `null`，刷新后显示未知。
+- [ ] 填 `0` / 负数 / `1.5` / 非数字 → 字段错误可读且不发请求；绕过前端直接请求时服务端 400（非整数类型 422），旧值不被改。
+- [ ] 只改其他参数（如 temperature）→ PUT body 不含 `context_window`，窗口保持不变。
+- [ ] 跑一个普通任务 → 压缩行为与改造前一致（本版不读窗口推导预算）。
 
 ### P4-2 能力包与预设手测清单（#67，P4-2）
 
@@ -513,3 +524,4 @@
 - 2026-12-03（#364b 运行时上限，已交付）：设置页新增「运行」区，显示全局 `max_steps` 的当前生效值与来源（文件 / 环境变量 / 默认），只接受 `>=1` 的整数，保存后下一轮生效、运行中的轮不变、重启保留；`data/runtime.json` 优先于 `.env`，坏文件由后端启动 fail-fast。§4 增 `RuntimeSection` 组件行、§5 增运行上限规则、§6 增 #364b 手测清单并已执行（10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)）；已知限制：子代理下一轮派发、运行中任务对账、recursion limit 日志与真实模型 `user_stop` 未覆盖；保存失败重复前缀已由 #371 修复。
 - 2026-12-04（#363 轮级转录）：主转录改为轮级过程——`TurnProcess` 折叠行显示思考首行 + `思考 N 字 · N 次工具调用`，展开只含一个轮级「思考」折叠块（字符数 = 本轮各 step `reasoning.trim().length` 之和，空 / 缺省不渲染，长文限高滚动）与本轮全部工具调用（`StepRecord` 顺序聚合，`ToolRow` 保留名称 / 参数 / 状态 / 错误）；主转录不再挂载 `StepRow`，也不把 `step.thought` 当标题（`Step N: acting.` 从用户面消失，数据面与 trace / SSE 不变）；`lib/roundProcess.ts` 收敛 headline / reasoning / tool 聚合 / park 矩阵，`user_stop` 与无回答历史轮显示中性「已停下」，只有当前/最近 `step_budget` 轮显示「未完成」；`DisclosureHead` 补可选 `aria-controls`，轮级思考按钮用 `useId` 关联正文；§4 组件表、§5 多轮规则、§6 P2-4 与 #363 手测清单同步。纯函数 / 源码守卫由 `lib/roundProcess.test.ts` 覆盖，未引 jsdom。2026-12-04 实施侧在隔离数据目录执行浏览器手测 8/8（临时 `tasks.json` + 临时工作区，无真实模型调用；证据在 PR，不在仓库提交截图）。
 - 2026-12-04（#379 评审返工）：轮级思考折叠的重置键只看 `taskId` / `round`，活轮 reasoning 落盘不再折叠用户已展开的思考；`aria-controls` 收起时省略、展开时才指向已挂载正文（轮级过程与思考按钮两处）；源码守卫从宽泛 `thought` 收窄为 `step.thought` / `StepRow` / `stepSummary`，并加正反例；轮级 reasoning 去掉非空断言，改用局部 trim helper（共享 `stepHasReasoning` 契约不变）。隔离 Vite harness + 浏览器复验 8/8，CI 见 PR #379。
+- 2026-12-04（#376 / 362a 模型窗口数据面）：模型条目新增可选 `context_window`（真实窗口 tokens）——设置页参数表单增加「上下文窗口（tokens）」输入，留空 = 未知、正整数、清空保存为 `null`、未改字段不出现在 PUT body；`GET /providers/{id}/models` 与条目写面透传该字段，旧 v2 `models.json` 缺键加载为 `None`；`lib/modelParams` 的 draft / diff / 校验同步。本版只存不用（不接压缩预算、不改 `runtime.json` / 压缩行为），§4 组件表与 §6 增 #376 手测清单。
