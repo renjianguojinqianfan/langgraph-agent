@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  budgetOverrideWarning,
   buildRuntimeSettingsPatch,
   effectiveBudgetLabel,
   parseContextBudgetOverride,
@@ -112,5 +113,42 @@ describe("#377 context budget helpers", () => {
     const result = buildRuntimeSettingsPatch(ENV_SNAPSHOT, "50", "0");
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("上下文预算");
+  });
+});
+
+describe("#378 model-derived budget warnings", () => {
+  it("warns only when a file override exceeds floor(window * 0.8)", () => {
+    const high = {
+      ...FILE_SNAPSHOT,
+      context_token_budget: 500000,
+      context_token_budget_override: 500000,
+      context_window: 200000,
+    };
+    expect(budgetOverrideWarning(high)).toContain("可能超过安全预算");
+
+    const exactlySafe = {
+      ...high,
+      context_token_budget: 160000,
+      context_token_budget_override: 160000,
+    };
+    expect(budgetOverrideWarning(exactlySafe)).toBeNull();
+  });
+
+  it("never warns for model/env/default or when the window is unknown", () => {
+    expect(
+      budgetOverrideWarning({
+        ...ENV_SNAPSHOT,
+        context_token_budget_source: "model",
+        context_token_budget: 160000,
+        context_window: 200000,
+      })
+    ).toBeNull();
+    expect(
+      budgetOverrideWarning({
+        ...FILE_SNAPSHOT,
+        context_token_budget: 500000,
+        context_token_budget_override: 500000,
+      })
+    ).toBeNull();
   });
 });

@@ -344,6 +344,8 @@ export interface RuntimeSettingsData {
   /** File-layer override only; env/default stay null (#362b). */
   context_token_budget_override: number | null;
   context_token_budget_source: ContextBudgetSource;
+  /** Default model's real window in tokens (#362c); absent = unknown. */
+  context_window?: number | null;
 }
 
 /** PUT /api/runtime-settings: omitted keys keep their stored values. */
@@ -463,6 +465,8 @@ export interface ContextCompressedData {
   budget?: number;
   /** Same enum as GET `context_token_budget_source`; absent on older events. */
   budget_source?: ContextBudgetSource;
+  /** Model window behind a model-derived budget (#362c); absent when unknown. */
+  context_window?: number | null;
   /** Model used for the summary (M1 / ADR 0010); absent on older events. */
   model?: string;
   model_profile?: string;

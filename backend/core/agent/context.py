@@ -3,8 +3,9 @@
 A long multi-step history can grow without bound and eventually blow the LLM
 context window. This module provides:
 
-* :func:`estimate_tokens` — cheap ``chars/4`` token estimate (conservative for
-  Chinese text);
+* :func:`estimate_tokens` — dependency-free calibrated estimate: ASCII/code at
+  four characters per token, every non-ASCII codepoint (CJK included) at no
+  less than one token per character;
 * :func:`evict_tool_results` — T1.4, runs *before* :func:`compress_messages`:
   replaces oversized old ``tool`` messages with a head/tail preview placeholder
   (pointing at the JSONL trace for the full text) — purely mechanical, zero
@@ -46,35 +47,51 @@ _MIN_KEEP_RECENT = 2
 Meta = Dict[str, Any]
 
 
-def estimate_tokens(messages: List[Dict[str, Any]]) -> int:
-    """Rough token estimate for OpenAI-style messages (≈ chars/4).
+def _text_units(text: str) -> int:
+    """Weighted units: 1 per ASCII char, 4 per non-ASCII codepoint (362c).
 
-    Content strings are counted as ``len(content) // 4`` (conservative for
-    Chinese). ``tool_calls`` JSON and a small per-message role overhead are
-    added on top. Returns at least 1.
+    Dividing the total by four keeps the historical four-ASCII-chars-per-token
+    behaviour while giving every non-ASCII character (CJK, kana, Hangul,
+    full-width punctuation, emoji) at least one token. The ASCII-only fast path
+    avoids a Python-level loop over large histories.
     """
-    total = 0
+    if text.isascii():
+        return len(text)
+    ascii_chars = len(text.encode("ascii", "ignore"))
+    return len(text) + 3 * (len(text) - ascii_chars)
+
+
+def estimate_tokens(messages: List[Dict[str, Any]]) -> int:
+    """Conservative, dependency-free token estimate for OpenAI-style messages.
+
+    ASCII / code counts as four characters per token. Every non-ASCII
+    codepoint counts as at least one token (CJK calibration, #378 / 362c), so
+    Chinese history is no longer under-counted ~2–3x by ``chars/4``.
+    ``tool_calls`` JSON and a small per-message role overhead are added on top.
+    Returns at least 1.
+    """
+    total_units = 0
     for msg in messages:
         content = msg.get("content")
         if isinstance(content, str):
-            total += len(content)
+            total_units += _text_units(content)
         elif isinstance(content, list):
             # Multimodal content parts: [{"type":"text","text":...}, ...]
             for part in content:
                 if isinstance(part, dict):
                     text = part.get("text")
                     if isinstance(text, str):
-                        total += len(text)
+                        total_units += _text_units(text)
                 elif isinstance(part, str):
-                    total += len(part)
+                    total_units += _text_units(part)
         tool_calls = msg.get("tool_calls")
         if tool_calls:
             try:
-                total += len(json.dumps(tool_calls, ensure_ascii=False))
+                total_units += _text_units(json.dumps(tool_calls, ensure_ascii=False))
             except Exception:
-                total += 256
-        total += 4  # role / separator overhead
-    return max(1, total // 4)
+                total_units += 256 * 4
+        total_units += 4  # role / separator overhead
+    return max(1, total_units // 4)
 
 
 # T1.4 tool-result eviction: the marker a tool note starts with (also part of the

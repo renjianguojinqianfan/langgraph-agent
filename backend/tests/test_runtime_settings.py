@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.api.schemas import ChatTurn, Task
+from backend.core.agent.nodes import AgentRuntime
 from backend.core.agent.state import initial_agent_state
 from backend.core.agent.subagent import SubTaskSpec
 from backend.core.llm.client import LLMResponse, MockLLMClient
@@ -18,8 +20,9 @@ from backend.services.runtime_settings import (
     RuntimeSettingsError,
     RuntimeSettingsStore,
     RuntimeSettingsWriteError,
+    derive_context_budget,
 )
-from backend.tests.conftest import make_manager, make_settings
+from backend.tests.conftest import make_agent_host, make_manager, make_settings
 
 
 class _LoopingWriteLLM(MockLLMClient):
@@ -93,6 +96,26 @@ def _task(settings) -> Task:
         workspace=str(settings.artifacts_path),
         conversation=[ChatTurn(role="user", content="hi")],
     )
+
+
+# ── 362c: pure derivation ────────────────────────────────────────────────
+def test_derive_context_budget_model_and_default():
+    """362c-AC1: known window -> floor(0.8 * window); unknown -> default."""
+    assert derive_context_budget(200000, None, None, 32000) == (160000, "model")
+    assert derive_context_budget(None, None, None, 32000) == (32000, "default")
+
+
+def test_derive_context_budget_override_and_env_win():
+    """362c-AC2: file > env > model > default."""
+    assert derive_context_budget(200000, 64000, None, 32000) == (64000, "file")
+    assert derive_context_budget(200000, None, 80000, 32000) == (80000, "env")
+    assert derive_context_budget(200000, 64000, 80000, 32000) == (64000, "file")
+
+
+def test_derive_context_budget_small_window_has_floor_one():
+    """362c scope: a tiny window must not be rounded up to 32000."""
+    assert derive_context_budget(1, None, None, 32000) == (1, "model")
+    assert derive_context_budget(125, None, None, 32000) == (100, "model")
 
 
 # ── store ────────────────────────────────────────────────────────────────
@@ -521,6 +544,71 @@ def test_build_runtime_reads_default_and_env_context_budget(tmp_path):
     assert env_runtime.context_budget_source == "env"
 
 
+def test_model_window_drives_the_effective_budget(tmp_path):
+    """362c-AC4 store side: a 200k entry yields 160000/model, never 32000."""
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings)
+    tm.models.update_model("default", "default", context_window=200000)
+
+    snapshot = tm.runtime_settings.snapshot()
+    assert snapshot.context_token_budget == 160000
+    assert snapshot.context_token_budget_override is None
+    assert snapshot.context_token_budget_source == "model"
+    assert snapshot.context_window == 200000
+
+    runtime = tm._build_runtime(_task(settings))
+    assert runtime.context_budget == 160000
+    assert runtime.context_budget_source == "model"
+    assert runtime.context_window == 200000
+
+
+def test_env_still_wins_over_the_model_window(tmp_path):
+    """362c-AC2 end-to-end: an explicit Settings value beats auto derivation."""
+    settings = make_settings(tmp_path, context_token_budget=80000)
+    tm = make_manager(settings)
+    tm.models.update_model("default", "default", context_window=200000)
+
+    snapshot = tm.runtime_settings.snapshot()
+    assert snapshot.context_token_budget == 80000
+    assert snapshot.context_token_budget_source == "env"
+    assert snapshot.context_token_budget_override is None
+    assert snapshot.context_window == 200000
+
+
+def test_model_window_freezes_at_round_start_and_next_round_recomputes(tmp_path):
+    """362c-AC5: a mid-round window change never mutates the built runtime."""
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings)
+    tm.models.update_model("default", "default", context_window=200000)
+    task = _task(settings)
+
+    before = tm._build_runtime(task)
+    assert (before.context_budget, before.context_budget_source) == (160000, "model")
+    assert tm.round_context_budget_for(task.id) == (160000, "model")
+
+    tm.models.update_model("default", "default", context_window=100000)
+    assert before.context_budget == 160000
+    assert before.context_budget_source == "model"
+    assert tm.round_context_budget_for(task.id) == (160000, "model")
+
+    after = tm._build_runtime(task)
+    assert (after.context_budget, after.context_budget_source) == (80000, "model")
+
+
+def test_high_file_override_is_not_clamped(tmp_path):
+    """362c-AC8 store side: the explicit value wins, source stays file."""
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings)
+    tm.models.update_model("default", "default", context_window=200000)
+
+    saved = tm.save_runtime_settings(
+        context_token_budget_override=500000, override_provided=True
+    )
+    assert saved.context_token_budget == 500000
+    assert saved.context_token_budget_source == "file"
+    assert saved.context_window == 200000
+
+
 def test_subagent_inherits_the_parent_round_context_budget(tmp_path, monkeypatch):
     """362b-AC9: the child sees the parent round's frozen budget, not live."""
     settings = make_settings(tmp_path, context_token_budget=64000)
@@ -606,6 +694,49 @@ def test_subagent_compression_event_uses_the_parent_round_budget(tmp_path):
     assert events[-1]["data"]["budget_source"] == "file"
 
 
+def test_subagent_inherits_the_parent_model_budget_and_window(tmp_path):
+    """362c-AC5: the child keeps the parent round's model-derived pair."""
+    settings = make_settings(
+        tmp_path, context_keep_recent=2
+    )
+    tm = make_manager(settings, _LongContentWriteLLM())
+    settings.artifacts_path.mkdir(parents=True, exist_ok=True)
+    tm.models.update_model("default", "default", context_window=1000)
+    parent = _task(settings)
+    assert tm.persistence.save_task(parent)
+
+    parent_runtime = tm._build_runtime(parent)
+    assert (parent_runtime.context_budget, parent_runtime.context_budget_source) == (
+        800,
+        "model",
+    )
+    assert parent_runtime.context_window == 1000
+    # A mid-round model-window edit must not leak into the spawned child.
+    tm.models.update_model("default", "default", context_window=100)
+
+    subtask_id = "parent:sub:model-window"
+    assert tm._subagent is not None
+    tm._subagent.run_subtask(
+        SubTaskSpec(
+            subtask_id=subtask_id,
+            name="model-window",
+            instruction="go",
+            parent_task_id=parent.id,
+            round_no=1,
+        )
+    )
+
+    events = [
+        event
+        for event in tm.event_bus.replay(subtask_id)
+        if event["type"] == "context_compressed"
+    ]
+    assert events, "the child must compress against the inherited model budget"
+    assert events[-1]["data"]["budget"] == 800
+    assert events[-1]["data"]["budget_source"] == "model"
+    assert events[-1]["data"]["context_window"] == 1000
+
+
 def test_context_compressed_event_carries_effective_budget_and_source(tmp_path):
     """362b-AC10: the event uses the same integer/enum as GET."""
     settings = make_settings(
@@ -636,6 +767,67 @@ def test_context_compressed_event_carries_effective_budget_and_source(tmp_path):
     assert events[-1]["data"]["budget_source"] == "file"
 
 
+def test_context_compressed_event_reports_the_model_budget(tmp_path):
+    """362c-AC4: a 200k model compresses at 160000/model, never 32000."""
+    settings = make_settings(tmp_path, context_keep_recent=2)
+    tm = make_manager(settings)
+    tm.models.update_model("default", "default", context_window=200000)
+    task = _task(settings)
+    runtime = tm._build_runtime(task)
+
+    state = initial_agent_state(task_id=task.id, user_input="x")
+    state["messages"] = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": "x" * 20000}
+        for i in range(40)
+    ]
+    runtime._build_messages(state, "SYS")
+
+    events = [
+        event
+        for event in tm.event_bus.replay(task.id)
+        if event["type"] == "context_compressed"
+    ]
+    assert events
+    payload = events[-1]["data"]
+    assert payload["budget"] == 160000
+    assert payload["budget_source"] == "model"
+    assert payload["context_window"] == 200000
+    assert payload["budget"] != 32000
+
+
+@pytest.mark.parametrize("source", ["file", "env", "model", "default"])
+def test_context_compressed_event_uses_every_budget_source(tmp_path, source):
+    """362c-AC7: all four enum values are emitted by the new event path."""
+    settings = make_settings(tmp_path)
+    task_id = f"source-{source}"
+    host = make_agent_host(settings)
+    runtime = AgentRuntime(
+        task_id=task_id,
+        task_manager=host,
+        llm=SimpleNamespace(model="fake"),
+        tools=[],
+        tool_schemas=[],
+        context_budget=100,
+        context_budget_source=source,
+        context_window=125 if source == "model" else None,
+    )
+
+    state = initial_agent_state(task_id=task_id, user_input="x")
+    state["messages"] = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": "y" * 200}
+        for i in range(20)
+    ]
+    runtime._build_messages(state, "SYS")
+
+    events = [
+        event
+        for event in host.event_bus.replay(task_id)
+        if event["type"] == "context_compressed"
+    ]
+    assert events
+    assert events[-1]["data"]["budget_source"] == source
+
+
 # ── API ──────────────────────────────────────────────────────────────────
 @pytest.fixture
 def client(tmp_path):
@@ -662,6 +854,39 @@ def test_api_get_shows_effective_value_and_source(client):
         "context_token_budget_override": None,
         "context_token_budget_source": "default",
     }
+
+
+def test_api_get_derives_from_the_default_model_window(client):
+    """362c-AC4 API side: 200k window -> 160000/model, override null."""
+    test_client, _settings, tm = client
+    tm.models.update_model("default", "default", context_window=200000)
+
+    response = test_client.get("/api/runtime-settings")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["context_token_budget"] == 160000
+    assert data["context_token_budget_override"] is None
+    assert data["context_token_budget_source"] == "model"
+    assert data["context_window"] == 200000
+    assert data["context_token_budget"] != 32000
+
+
+def test_api_high_override_is_not_clamped_but_warns(client):
+    """362c-AC8: an override above the safe value stays as-is."""
+    test_client, _settings, tm = client
+    tm.models.update_model("default", "default", context_window=200000)
+
+    put = test_client.put(
+        "/api/runtime-settings", json={"context_token_budget_override": 500000}
+    )
+
+    assert put.status_code == 200
+    for data in (put.json()["data"], test_client.get("/api/runtime-settings").json()["data"]):
+        assert data["context_token_budget"] == 500000
+        assert data["context_token_budget_override"] == 500000
+        assert data["context_token_budget_source"] == "file"
+        assert data["context_window"] == 200000
 
 
 def test_api_get_reads_v1_without_rewriting_it(tmp_path):

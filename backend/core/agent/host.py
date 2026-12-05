@@ -80,6 +80,10 @@ class SubAgentHost(AgentHost, Protocol):
         """The (context budget, source) frozen at the parent round's start (#362b)."""
         ...
 
+    def round_context_window_for(self, task_id: str) -> int | None:
+        """The model window frozen with the parent round's budget (#362c)."""
+        ...
+
     def get_task(self, task_id: str) -> Optional[Task]:
         """The live task record, or None when it does not exist."""
         ...

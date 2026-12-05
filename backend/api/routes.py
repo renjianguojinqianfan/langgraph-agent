@@ -1163,14 +1163,23 @@ def mcp_servers(request: Request, _auth: str = Depends(verify_token)) -> ApiResp
 
 # ── #364b / #362b: global runtime settings ──
 def _runtime_settings_data(snapshot: RuntimeSettingsSnapshot) -> dict:
-    """GET/PUT shape: effective values + file override + both sources."""
-    return {
+    """GET/PUT shape: effective values + file override + both sources.
+
+    ``context_window`` is additive (#362c): it is included only when the
+    default model has a known window, so older responses keep their exact
+    shape. The settings UI uses it to explain the auto budget and to warn when
+    a file override is above the window-safe value.
+    """
+    data = {
         "max_steps": snapshot.max_steps,
         "source": snapshot.source,
         "context_token_budget": snapshot.context_token_budget,
         "context_token_budget_override": snapshot.context_token_budget_override,
         "context_token_budget_source": snapshot.context_token_budget_source,
     }
+    if snapshot.context_window is not None:
+        data["context_window"] = snapshot.context_window
+    return data
 
 
 @router.get("/runtime-settings")
