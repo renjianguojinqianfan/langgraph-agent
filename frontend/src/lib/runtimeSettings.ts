@@ -77,7 +77,7 @@ export function effectiveBudgetLabel(
 
 /** #362c: floor(window * 0.8), the auto budget's window-safe line. */
 export function windowSafeBudget(window: number): number {
-  return Math.floor(window * 0.8);
+  return Math.floor((window * 4) / 5);
 }
 
 /**
@@ -101,12 +101,20 @@ export function budgetOverrideWarning(
   data: RuntimeSettingsData
 ): string | null {
   const override = data.context_token_budget_override;
-  if (override === null) return null;
-  if (!exceedsWindowSafeBudget(override, data.context_token_budget_source, data.context_window)) {
+  const window = data.context_window;
+  if (
+    override === null ||
+    window == null ||
+    !exceedsWindowSafeBudget(
+      override,
+      data.context_token_budget_source,
+      window
+    )
+  ) {
     return null;
   }
   return `显式 override ${override} 高于按当前模型窗口推导的安全预算 ${windowSafeBudget(
-    data.context_window as number
+    window
   )}，可能超过安全预算；不会自动截断。`;
 }
 
