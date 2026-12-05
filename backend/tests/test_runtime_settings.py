@@ -795,6 +795,40 @@ def test_context_compressed_event_reports_the_model_budget(tmp_path):
     assert payload["budget"] != 32000
 
 
+def test_high_override_event_keeps_the_override_and_window(tmp_path):
+    """362c-AC8 event side: no clamp; the source stays file."""
+    settings = make_settings(tmp_path, context_keep_recent=2)
+    tm = make_manager(settings)
+    tm.models.update_model("default", "default", context_window=1000)
+    task = _task(settings)
+    assert tm.persistence.save_task(task)
+    tm.save_runtime_settings(
+        context_token_budget_override=5000, override_provided=True
+    )
+    runtime = tm._build_runtime(task)
+    assert (runtime.context_budget, runtime.context_budget_source) == (5000, "file")
+    assert runtime.context_window == 1000
+
+    state = initial_agent_state(task_id=task.id, user_input="x")
+    state["messages"] = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": "z" * 2000}
+        for i in range(20)
+    ]
+    runtime._build_messages(state, "SYS")
+
+    events = [
+        event
+        for event in tm.event_bus.replay(task.id)
+        if event["type"] == "context_compressed"
+    ]
+    assert events
+    payload = events[-1]["data"]
+    assert payload["budget"] == 5000
+    assert payload["budget_source"] == "file"
+    assert payload["context_window"] == 1000
+    assert payload["budget"] > 1000 * 4 // 5
+
+
 @pytest.mark.parametrize("source", ["file", "env", "model", "default"])
 def test_context_compressed_event_uses_every_budget_source(tmp_path, source):
     """362c-AC7: all four enum values are emitted by the new event path."""
