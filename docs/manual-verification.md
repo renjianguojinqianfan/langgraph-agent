@@ -74,6 +74,21 @@
 > 文件列表与 Trace 模型调用查看均通过；显式 Git Bash 受本机 harness 的 MSYS 初始化限制未跑通
 > （工具如实返回 `3221225794` 与 stderr，未静默回退）；Anthropic Provider 未配置，原生协议真机未运行。
 
+### 上下文预算 200k 真机（#378 / 362c，2026-12-05）
+
+1. 隔离 `DATA_DIR` / `ARTIFACTS_DIR` / `TRACE_DIR` / `CHECKPOINT_DIR` / `CHANGES_DIR`，用
+   `start.py --backend-only --port 8011` 启动；模型条目声明 `context_window=200000`，Provider Key
+   只从环境变量读取。
+2. 设置页确认预算输入框留空、显示「生效 160000（模型窗口）」；`GET /api/runtime-settings` 的
+   `context_token_budget=160000`、override `null`、source `model`、`context_window=200000`。
+3. 网页端新建任务，先分 8 次读取大文件前 8 行，再整读 1800 行；首次 `context_compressed` 在 step 3，
+   `budget=160000`、`budget_source=model`、`context_tokens=899`；压缩前 `read` 结果约 185,400
+   估算 tokens。任务 `43baea8cb6ef42869e5d6a78b9ba2297` / `deepseek-flash`；provider usage 最大
+   `prompt_tokens=7705`（< 200000）。
+4. 高 override 500000 保存后显示「可能超过安全预算」，值未被 clamp；验证后清回 `null`。
+5. 证据：[`docs/assets/verification/2026-12-05/378-verification.md`](assets/verification/2026-12-05/378-verification.md)。
+6. 口径：只证明 `context_window >= 200000` 的模型自动预算 160000、不再固定 32k；不承诺 200k 真实 token。
+
 ## 结果记录
 
 | # | 日期 | 配置 / 模型 | 结果 | 证据 |

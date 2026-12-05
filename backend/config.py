@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     artifacts_dir: str = "data/artifacts"
 
     # ── Context compression (P0 item 1) ──
-    context_token_budget: int = 32000  # estimated tokens (chars/4) above this triggers compression; 对标 dsh ratio 制（0.8×窗口）按 128K 窗口保守折算——chars/4 对中文低估真实 token 2~3 倍，故不直接抄 ~105K
+    context_token_budget: int = 32000  # fallback estimated tokens; explicit env wins over the model-derived floor(window*0.8) (#362c). CJK-calibrated estimator: ASCII 4 chars/token, non-ASCII >=1 token/char
     context_keep_recent: int = 10  # keep the most recent N raw messages when compressing
     context_max_messages: int = 0  # 0 = only token-triggered; >0 also triggers by message count
     context_compress_strategy: str = "truncate"  # truncate | summarize (default: zero extra LLM calls)
