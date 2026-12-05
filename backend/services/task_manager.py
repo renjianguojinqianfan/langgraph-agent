@@ -216,9 +216,6 @@ class TaskManager:
         plugins: Optional[EffectivePluginsConfig] = None,
     ) -> None:
         self.settings = settings
-        # #364b: one global runtime setting, read before any round/runtime is
-        # built. A malformed file fails startup readably instead of resetting.
-        self.runtime_settings = RuntimeSettingsStore(settings)
         self.event_bus = event_bus
         self.persistence = persistence
         #: Where a task without an explicit workspace runs. ``backend.main``
@@ -227,7 +224,15 @@ class TaskManager:
         self._default_workspace = normalize_workspace(
             default_workspace or settings.artifacts_path
         )
+        # The model store comes first: #362c derives the effective context
+        # budget from the current default model's window. The provider is a
+        # callable, so later model edits are visible without a restart.
         self.models = model_store or ModelStore(settings)
+        # #364b: one global runtime setting, read before any round/runtime is
+        # built. A malformed file fails startup readably instead of resetting.
+        self.runtime_settings = RuntimeSettingsStore(
+            settings, model_window_provider=self.default_context_window
+        )
         self._injected_llm = llm_client
         self._llm = llm_client or create_llm_client(settings)
         self._llm_factory = llm_factory
@@ -243,6 +248,9 @@ class TaskManager:
         #: #362b: (effective context budget, source) frozen at each parent
         #: round's start; subagents inherit this pair, not the live store.
         self._round_context_budget: Dict[str, tuple[int, str]] = {}
+        #: #362c: the model window that produced the frozen budget, inherited by
+        #: subagents for event/marker warning context.
+        self._round_context_windows: Dict[str, int | None] = {}
         # D-53/D-56 (#67): global capability-package combination, resolved once
         # at manager construction. Precedence: explicit `packages` (test seam) >
         # the runtime's resolved `plugins` config (file/CLI) > resolve from
@@ -970,6 +978,19 @@ class TaskManager:
         """The model entry id a task runs with; empty task -> the global default."""
         return (task.model if task is not None else "") or self.models.default_id
 
+    def context_window_for(self, model_id: Optional[str]) -> int | None:
+        """The entry's optional real context window (#376 / 362a).
+
+        Unknown / deleted entries return ``None`` instead of inventing a
+        window; the derivation then falls back to env / default.
+        """
+        entry = self.models.get_model(model_id or self.models.default_id)
+        return entry.context_window if entry is not None else None
+
+    def default_context_window(self) -> int | None:
+        """The window of the global default model (settings GET / store reads)."""
+        return self.context_window_for(None)
+
     def redact(self, text: str) -> str:
         """Strip every known key from text before it is logged, stored or sent."""
         secrets = set(self._known_secrets) | self.models.secret_values()
@@ -1308,6 +1329,14 @@ class TaskManager:
                 ),
             )
 
+    def round_context_window_for(self, task_id: str) -> int | None:
+        """#362c: the model window frozen with the parent round's budget."""
+        with self._lock:
+            if task_id in self._round_context_windows:
+                return self._round_context_windows[task_id]
+        task = self.persistence.load_task(task_id)
+        return self.context_window_for(self.model_id_for(task))
+
     def get_task(self, task_id: str) -> Optional[Task]:
         return self.persistence.load_task(task_id)
 
@@ -1401,6 +1430,7 @@ class TaskManager:
             self._round_models.pop(task_id, None)
             self._round_max_steps.pop(task_id, None)
             self._round_context_budget.pop(task_id, None)
+            self._round_context_windows.pop(task_id, None)
             self._interrupt_announced.discard(task_id)
             self._threads.pop(task_id, None)
         changes_removed = self.changes.cleanup_task(task_id)
@@ -1545,18 +1575,20 @@ class TaskManager:
     def _build_runtime(self, task: Task) -> AgentRuntime:
         """The per-round runtime; the three entries share this assembly."""
         model_id = self.model_id_for(task)
-        snapshot = self.runtime_settings.snapshot()
+        context_window = self.context_window_for(model_id)
+        snapshot = self.runtime_settings.snapshot_for_window(context_window)
         max_steps = snapshot.max_steps
         context_budget = snapshot.context_token_budget
         context_budget_source = snapshot.context_token_budget_source
         # Freeze the round values before a tool can spawn; a mid-round global
-        # save must not leak into a later-spawned subagent.
+        # save or model-window edit must not leak into a later-spawned subagent.
         with self._lock:
             self._round_max_steps[task.id] = max_steps
             self._round_context_budget[task.id] = (
                 context_budget,
                 context_budget_source,
             )
+            self._round_context_windows[task.id] = context_window
         return AgentRuntime(
             task_id=task.id,
             task_manager=self,
@@ -1566,6 +1598,7 @@ class TaskManager:
             max_steps=max_steps,
             context_budget=context_budget,
             context_budget_source=context_budget_source,
+            context_window=context_window,
             model_profile=model_id,
             reasoning_scope=self.reasoning_scope_for(model_id),
             packages=self.packages,

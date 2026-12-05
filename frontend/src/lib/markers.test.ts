@@ -76,3 +76,61 @@ describe("#377 compress marker face", () => {
     expect(text).not.toContain("剩余");
   });
 });
+
+describe("#378 model-derived compress marker", () => {
+  it("shows the budget source for every new enum value", () => {
+    for (const [source, label] of [
+      ["file", "文件"],
+      ["env", "环境变量"],
+      ["model", "模型窗口"],
+      ["default", "默认"],
+    ] as const) {
+      const text = compressMarkerText({
+        step_index: 1,
+        dropped: 3,
+        context_tokens: 2934,
+        strategy: "truncate",
+        budget: 160000,
+        budget_source: source,
+      });
+      expect(text).toContain(`预算 160000（${label}）`);
+    }
+  });
+
+  it("warns when a file override exceeds the window-safe budget", () => {
+    const text = compressMarkerText({
+      step_index: 1,
+      dropped: 3,
+      context_tokens: 2934,
+      strategy: "truncate",
+      budget: 500000,
+      budget_source: "file",
+      context_window: 200000,
+    });
+    expect(text).toContain("可能超过安全预算");
+  });
+
+  it("does not warn for a model-derived budget or an unscoped override", () => {
+    expect(
+      compressMarkerText({
+        step_index: 1,
+        dropped: 3,
+        context_tokens: 2934,
+        strategy: "truncate",
+        budget: 160000,
+        budget_source: "model",
+        context_window: 200000,
+      })
+    ).not.toContain("可能超过安全预算");
+    expect(
+      compressMarkerText({
+        step_index: 1,
+        dropped: 3,
+        context_tokens: 2934,
+        strategy: "truncate",
+        budget: 500000,
+        budget_source: "file",
+      })
+    ).not.toContain("可能超过安全预算");
+  });
+});

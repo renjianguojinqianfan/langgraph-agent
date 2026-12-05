@@ -4,6 +4,10 @@ import {
   type StepRecord,
   type TraceMarker,
 } from "../types";
+import {
+  budgetSourceLabel,
+  exceedsWindowSafeBudget,
+} from "./runtimeSettings";
 
 export interface MarkerGroups {
   /** Live markers owned by a step, keyed by that step's index. */
@@ -43,9 +47,21 @@ export function groupMarkers(
  */
 export function compressMarkerText(d: ContextCompressedData): string {
   const parts = [`上下文已压缩：${compressFaceParts(d)}`];
-  if (d.budget != null) parts.push(`预算 ${d.budget}`);
+  if (d.budget != null) {
+    const source = d.budget_source
+      ? `（${budgetSourceLabel(d.budget_source)}）`
+      : "";
+    parts.push(`预算 ${d.budget}${source}`);
+  }
   if (d.context_tokens != null) {
     parts.push(`压缩后估算 ${d.context_tokens} tokens`);
+  }
+  if (
+    d.budget != null &&
+    d.budget_source != null &&
+    exceedsWindowSafeBudget(d.budget, d.budget_source, d.context_window)
+  ) {
+    parts.push("可能超过安全预算");
   }
   return parts.join(" · ");
 }

@@ -1,0 +1,109 @@
+{
+  "task_id": "43baea8cb6ef42869e5d6a78b9ba2297",
+  "model": "deepseek-flash",
+  "model_profile": "real-200k",
+  "declared_context_window": 200000,
+  "status": "INTERRUPTED",
+  "steps": 4,
+  "first_context_compressed": {
+    "step_index": 3,
+    "dropped": 1,
+    "band_evicted": 9,
+    "converged": true,
+    "context_tokens": 899,
+    "strategy": "truncate",
+    "budget": 160000,
+    "budget_source": "model",
+    "model": "deepseek-flash",
+    "model_profile": "real-200k",
+    "context_window": 200000,
+    "round": 1,
+    "step": 3,
+    "plan_version": 0
+  },
+  "read_tool_outputs": [
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 1,
+      "chars": 418,
+      "estimated_tokens": 105
+    },
+    {
+      "step": 2,
+      "chars": 741599,
+      "estimated_tokens": 185400
+    },
+    {
+      "step": 3,
+      "chars": 411,
+      "estimated_tokens": 103
+    }
+  ],
+  "max_estimated_tool_result_tokens": 185400,
+  "provider_usage": [
+    {
+      "step": 1,
+      "status": "ok",
+      "prompt_tokens": 5030,
+      "total_tokens": 5893,
+      "call_id": "76530bfd6aab46e49f0c0c66214eed2e"
+    },
+    {
+      "step": 2,
+      "status": "ok",
+      "prompt_tokens": 7705,
+      "total_tokens": 8094,
+      "call_id": "9b82813787d54b1595913f98057b4b96"
+    },
+    {
+      "step": 3,
+      "status": "ok",
+      "prompt_tokens": 7112,
+      "total_tokens": 7399,
+      "call_id": "9996aeda90a34ca0be45ea784314081e"
+    },
+    {
+      "step": 4,
+      "status": "ok",
+      "prompt_tokens": 7628,
+      "total_tokens": 8285,
+      "call_id": "c7cabbdc06734446bec8a711d1e9ec81"
+    }
+  ],
+  "max_prompt_tokens": 7705,
+  "prompt_tokens_below_window": true
+}

@@ -14,10 +14,10 @@ version check, so it rejects v2 instead of silently stripping the new field.
 
 Effective values resolve without writing: for ``max_steps`` file > env >
 default; for the context budget file override > env (``context_token_budget``
-explicitly set) > default. The store is read once at construction. The settings
-API updates the cache and the file atomically, so the next round sees the new
-value without a restart; agent runtimes already built keep the values they were
-built with.
+explicitly set) > model (``floor(context_window * 0.8)``, #362c) > default.
+The store is read once at construction. The settings API updates the cache and
+the file atomically, so the next round sees the new value without a restart;
+agent runtimes already built keep the values they were built with.
 """
 
 from __future__ import annotations
@@ -27,9 +27,9 @@ import os
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..config import Settings
 
@@ -41,6 +41,28 @@ RUNTIME_FILE_NAME = "runtime.json"
 MIN_MAX_STEPS = 1
 #: The context budget is also an estimate count; it must be strictly positive.
 MIN_CONTEXT_TOKEN_BUDGET = 1
+
+
+def derive_context_budget(
+    window: int | None,
+    override: int | None,
+    env_value: int | None,
+    default: int,
+) -> tuple[int, str]:
+    """Resolve the effective budget and its source (#362c).
+
+    Precedence is ``file`` override > explicit env value > model window >
+    default. A known window derives ``max(1, floor(window * 0.8))`` in the
+    calibrated estimator's units. Non-positive windows are treated as unknown
+    (the model store rejects them before they reach here).
+    """
+    if override is not None:
+        return override, "file"
+    if env_value is not None:
+        return env_value, "env"
+    if window is not None and window > 0:
+        return max(1, window * 4 // 5), "model"
+    return default, "default"
 
 
 class RuntimeSettingsError(ValueError):
@@ -60,15 +82,23 @@ class RuntimeSettingsSnapshot:
     exists: bool
     context_token_budget_override: int | None
     context_token_budget: int
-    context_token_budget_source: str  # file | env | default (model = 362c)
+    context_token_budget_source: str  # file | env | model | default
+    #: The model window used for this snapshot (None = unknown / not consulted).
+    context_window: int | None = None
 
 
 class RuntimeSettingsStore:
     """One process's runtime settings, with a cached effective snapshot."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        model_window_provider: Callable[[], int | None] | None = None,
+    ) -> None:
         self.settings = settings
         self.path: Path = settings.data_path / RUNTIME_FILE_NAME
+        self._model_window_provider = model_window_provider
         self._lock = threading.Lock()
         self._snapshot = self._load()
 
@@ -81,7 +111,26 @@ class RuntimeSettingsStore:
         return self._snapshot.source
 
     def snapshot(self) -> RuntimeSettingsSnapshot:
-        return self._snapshot
+        """The current effective snapshot for the default/current model.
+
+        Recomputed on read so a live default-model window edit is visible to
+        GET without a restart; rounds still freeze their own values through
+        :meth:`snapshot_for_window`.
+        """
+        return self.snapshot_for_window(self._current_window())
+
+    def snapshot_for_window(self, window: int | None) -> RuntimeSettingsSnapshot:
+        """The effective snapshot using ``window`` as the model input."""
+        current = self._snapshot
+        budget, source = self._effective_budget(
+            current.context_token_budget_override, window
+        )
+        return replace(
+            current,
+            context_token_budget=budget,
+            context_token_budget_source=source,
+            context_window=window,
+        )
 
     def save(
         self,
@@ -146,7 +195,10 @@ class RuntimeSettingsStore:
                         if attempt == 4:
                             raise
                         time.sleep(0.05 * (attempt + 1))
-                budget, budget_source = self._effective_budget(stored_override)
+                window = self._current_window()
+                budget, budget_source = self._effective_budget(
+                    stored_override, window
+                )
                 self._snapshot = RuntimeSettingsSnapshot(
                     max_steps=stored_max_steps,
                     source="file",
@@ -154,6 +206,7 @@ class RuntimeSettingsStore:
                     context_token_budget_override=stored_override,
                     context_token_budget=budget,
                     context_token_budget_source=budget_source,
+                    context_window=window,
                 )
             except OSError as exc:
                 if tmp is not None:
@@ -175,7 +228,8 @@ class RuntimeSettingsStore:
             )
             # Keep the existing env value untouched, including unusual values;
             # this store only constrains values written through its own API.
-            budget, budget_source = self._effective_budget(None)
+            window = self._current_window()
+            budget, budget_source = self._effective_budget(None, window)
             return RuntimeSettingsSnapshot(
                 max_steps=int(self.settings.max_steps),
                 source=source,
@@ -183,6 +237,7 @@ class RuntimeSettingsStore:
                 context_token_budget_override=None,
                 context_token_budget=budget,
                 context_token_budget_source=budget_source,
+                context_window=window,
             )
         try:
             text = path.read_text(encoding="utf-8")
@@ -215,7 +270,8 @@ class RuntimeSettingsStore:
                 )
             except RuntimeSettingsError as exc:
                 raise self._error(str(exc)) from None
-        budget, budget_source = self._effective_budget(override)
+        window = self._current_window()
+        budget, budget_source = self._effective_budget(override, window)
         return RuntimeSettingsSnapshot(
             max_steps=value,
             source="file",
@@ -223,16 +279,25 @@ class RuntimeSettingsStore:
             context_token_budget_override=override,
             context_token_budget=budget,
             context_token_budget_source=budget_source,
+            context_window=window,
         )
 
-    def _effective_budget(self, override: int | None) -> tuple[int, str]:
-        """Resolve file > env > default; the model layer arrives in 362c."""
-        if override is not None:
-            return override, "file"
-        value = int(self.settings.context_token_budget)
-        if "context_token_budget" in self.settings.model_fields_set:
-            return value, "env"
-        return value, "default"
+    def _current_window(self) -> int | None:
+        if self._model_window_provider is None:
+            return None
+        return self._model_window_provider()
+
+    def _effective_budget(
+        self, override: int | None, window: int | None
+    ) -> tuple[int, str]:
+        """Resolve file > env > model > default via the pure derivation."""
+        default = int(self.settings.context_token_budget)
+        env_value = (
+            default
+            if "context_token_budget" in self.settings.model_fields_set
+            else None
+        )
+        return derive_context_budget(window, override, env_value, default)
 
     def _error(self, detail: str) -> RuntimeSettingsError:
         path = self.path

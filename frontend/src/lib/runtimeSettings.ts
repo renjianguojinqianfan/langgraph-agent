@@ -75,6 +75,49 @@ export function effectiveBudgetLabel(
   return `生效 ${budget}（${budgetSourceLabel(source)}）`;
 }
 
+/** #362c: floor(window * 0.8), the auto budget's window-safe line. */
+export function windowSafeBudget(window: number): number {
+  return Math.floor((window * 4) / 5);
+}
+
+/**
+ * A file override above the window-safe line is deliberately NOT clamped
+ * (#362c D5); the UI must explain the risk instead.
+ */
+export function exceedsWindowSafeBudget(
+  budget: number,
+  source: ContextBudgetSource,
+  window: number | null | undefined
+): boolean {
+  return (
+    source === "file" &&
+    window != null &&
+    window > 0 &&
+    budget > windowSafeBudget(window)
+  );
+}
+
+export function budgetOverrideWarning(
+  data: RuntimeSettingsData
+): string | null {
+  const override = data.context_token_budget_override;
+  const window = data.context_window;
+  if (
+    override === null ||
+    window == null ||
+    !exceedsWindowSafeBudget(
+      override,
+      data.context_token_budget_source,
+      window
+    )
+  ) {
+    return null;
+  }
+  return `显式 override ${override} 高于按当前模型窗口推导的安全预算 ${windowSafeBudget(
+    window
+  )}，可能超过安全预算；不会自动截断。`;
+}
+
 export type RuntimePatchResult =
   | { ok: true; patch: RuntimeSettingsPatch }
   | { ok: false; error: string };

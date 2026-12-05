@@ -113,16 +113,23 @@ qianfan repl
   没有额外业务硬顶，也没有无限模式。保存后**下一轮生效**，运行中的轮（含该轮已派发的子代理、
   recursion limit、收尾文本与 `task_interrupted.limit`）保持原值；重启后文件仍在，所以设置保留。
   文件优先于 `.env` 的 `max_steps`，只有文件不存在时才用环境变量 / 默认。
-- **上下文预算**：设置页「运行」区另有 `context_token_budget_override` 输入框，留空 = 不设置文件
-  override，填正整数 = 写入 `data/runtime.json`，清空后保存 = 清除。生效优先级为**文件 override >
-  `.env` 的 `context_token_budget` > 默认 32000**；环境变量生效时输入框保持为空，旁边显示
-  「生效 N（环境变量）」，不会把 env 值预填成文件 override；默认生效显示「生效 32000（默认）」。
-  保存后下一轮生效，同一轮的主任务与子代理都保持轮首预算；`context_compressed` 事件同时带
-  `budget`（生效整数）与 `budget_source`（`file` / `env` / `default`），压缩标记显示
-  「预算 X · 压缩后估算 Y」，不再写「剩余」。本版不做模型窗口自动推导（留给 362c）。
+- **上下文预算**：设置页「运行」区另有 `context_token_budget_override` 输入框，留空 = 按当前模型
+  窗口自动，填正整数 = 写入 `data/runtime.json`，清空后保存 = 清除。生效优先级为**文件 override >
+  `.env` 的 `context_token_budget` > 模型窗口 `floor(window × 0.8)` > 默认 32000**；环境变量生效时
+  输入框保持为空，旁边显示「生效 N（环境变量）」，不会把 env 值预填成文件 override；模型窗口生效
+  显示「生效 160000（模型窗口）」，窗口未知显示「生效 32000（默认）」并提示可去模型参数里填写。
+  `.env.example` 默认注释掉 `context_token_budget`，所以新配置会走模型窗口；如果 `.env` 里显式写了
+  这个键，它优先于模型窗口，想用自动推导就注释掉。保存后下一轮生效，同一轮的主任务与子代理都保持轮首预算；`context_compressed` 事件同时带
+  `budget`（生效整数）、`budget_source`（`file` / `env` / `model` / `default`）和已知时的
+  `context_window`，压缩标记显示「预算 X（来源） · 压缩后估算 Y」，不再写「剩余」。显式 override
+  高于安全值时**不截断**，原值生效（source=`file`）并在设置页 / 压缩标记提示「可能超过安全预算」。
+- **估算口径**：压缩估算器无第三方依赖——ASCII / 代码按 4 字符/token，CJK 等非 ASCII 字符按
+  **不少于 1 token/字**计，tool_calls 与角色开销保留。`context_window >= 200000` 的模型自动预算
+  160000（估算单位），不再在 32k 处 truncate；这不承诺「可安全使用 200k 真实 token」，严格计量
+  仍延期。
 - **坏运行时文件**：`data/runtime.json` 解析失败 / 字段非法时，启动会拒绝并在开发终端 / 后台启动
   日志（`data/logs/server.log`）里给出带路径与修法的可读错误；不会自动重置或改写。
-  修法：删掉该文件回到 env / 默认，或写成
+  修法：删掉该文件回到 env / 模型窗口 / 默认，或写成
   `{"schema_version": 2, "max_steps": <正整数>, "context_token_budget_override": <正整数或 null>}`
   后重启；旧 v1 文件（只有 `max_steps`）仍可读，读取不会改写，首次在设置页保存才写 v2。步数耗尽
   收尾里的「调大单轮步数上限」现在指设置页「运行」区，不需要改 `.env` 或重启（#364b / #362b）。
@@ -149,9 +156,11 @@ qianfan repl
   `thinking` / `reasoning_effort`（限 `low` / `medium` / `high`）；参数可显式清空回落到
   Provider / 缺省。
 - **上下文窗口**：设置 → 模型目录 → 参数里的「上下文窗口（tokens）」可填模型真实窗口（正整数），
-  留空 = 未知；清空后保存 = `null`。它只是数据面，**本版本不据此改变压缩预算 / 压缩行为**；
-  手动预算 override 见 §4「上下文预算」，按窗口自动推导留给 362c。该字段保存在 `data/models.json`
-  的模型条目上，不是 Provider 默认，也不自动发现。
+  留空 = 未知；清空后保存 = `null`。填了以后，没有文件 override / env 显式值时，当前轮预算按
+  `floor(window × 0.8)` 自动推导（source=`model`）；窗口未知则回退 env / 32000。显式预算 override
+  见 §4「上下文预算」；文件 override 高于安全值时不会被静默截断。该字段保存在 `data/models.json`
+  的模型条目上，不是 Provider 默认，也不自动发现。设置页显示的是**默认模型**窗口推导的全局值；
+  任务的 `context_compressed` 事件使用该任务当轮模型窗口。
 - **坏文件与旧格式**：旧格式 `data/models.json`（无 `schema_version` 的扁平 profile）不再迁移：
   加载时明确拒绝且原文件字节不变，请在设置页重新添加 Provider 与模型。JSON 解析失败、结构不是对象或
   未来版本会 quarantine 后 seed；v2 里单条非法 provider / 条目只丢弃该条。**非 UTF-8 文件也按

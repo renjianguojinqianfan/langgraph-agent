@@ -214,7 +214,7 @@ export function ModelParamsForm({
             className="h-7 rounded-control border border-rule bg-surface-well px-2 text-meta text-primary placeholder:text-tertiary disabled:opacity-50"
           />
           <span className="text-machine text-tertiary">
-            留空 = 未知；本版本不据此改变压缩，后续按窗口推导预算。
+            留空 = 未知；已知窗口参与自动预算推导（0.8 × 窗口）。
           </span>
           {fieldError("context_window") && (
             <span

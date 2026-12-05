@@ -165,6 +165,18 @@ def test_estimate_tokens_counts_tool_calls():
     assert estimate_tokens(msgs) >= 1
 
 
+def test_estimate_tokens_calibrates_cjk_at_one_token_per_character():
+    """362c-AC3: CJK never falls below one token per character."""
+    assert estimate_tokens([_msg("user", "中" * 1000)]) >= 1000
+    assert estimate_tokens([_msg("user", "漢字かなカナ한글" * 100)]) >= 800
+
+
+def test_estimate_tokens_keeps_ascii_at_four_chars_per_token():
+    """362c-AC3: ASCII/code is no better than four characters per token."""
+    assert estimate_tokens([_msg("user", "a" * 4000)]) >= 1000
+    assert estimate_tokens([_msg("user", "print('x')\n" * 400)]) >= 1000
+
+
 # ── compress_messages: no trigger ─────────────────────────────
 def test_no_compression_under_budget_returns_identical():
     msgs = _many_messages(4)

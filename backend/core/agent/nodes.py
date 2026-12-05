@@ -159,6 +159,7 @@ class AgentRuntime:
         max_steps: int = 15,
         context_budget: Optional[int] = None,
         context_budget_source: str = "",
+        context_window: Optional[int] = None,
         parent_task_id: str = "",
         model_profile: str = "",
         reasoning_scope: str = "",
@@ -216,6 +217,9 @@ class AgentRuntime:
         else:
             self.context_budget = int(context_budget)
             self.context_budget_source = context_budget_source or "file"
+        # #362c: the window behind a model-derived budget, kept for the event
+        # marker's over-safe-budget warning. Direct constructions leave it None.
+        self.context_window = context_window
         # S2 (#136): the danger rule table is compiled once per task, same snapshot
         # discipline as the injection block below — mid-task edits take effect on
         # the NEXT task. An empty table compiles to zero rules and `check` always
@@ -354,22 +358,21 @@ class AgentRuntime:
             state["messages"] = compressed
             state["compressed"] = True
             try:
-                self._publish(
-                    "context_compressed",
-                    {
-                        "step_index": state.get("step_index", 0),
-                        "dropped": meta["dropped"],
-                        "band_evicted": meta["band_evicted"],
-                        "converged": meta["converged"],
-                        "context_tokens": meta["context_tokens"],
-                        "strategy": meta["strategy"],
-                        "budget": self.context_budget,
-                        "budget_source": self.context_budget_source,
-                        "model": getattr(self.llm, "model", ""),
-                        "model_profile": self.model_profile,
-                    },
-                    state,
-                )
+                payload = {
+                    "step_index": state.get("step_index", 0),
+                    "dropped": meta["dropped"],
+                    "band_evicted": meta["band_evicted"],
+                    "converged": meta["converged"],
+                    "context_tokens": meta["context_tokens"],
+                    "strategy": meta["strategy"],
+                    "budget": self.context_budget,
+                    "budget_source": self.context_budget_source,
+                    "model": getattr(self.llm, "model", ""),
+                    "model_profile": self.model_profile,
+                }
+                if self.context_window is not None:
+                    payload["context_window"] = self.context_window
+                self._publish("context_compressed", payload, state)
             except Exception:  # pragma: no cover - event is optional
                 logger.warning("failed to publish context_compressed event", exc_info=True)
         # G-34: the file is checked only when a round starts (the manager has

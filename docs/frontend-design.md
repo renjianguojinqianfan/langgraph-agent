@@ -92,7 +92,7 @@
 | `PlanPane` | 渲染 Markdown + 标题目录；版本 / 状态徽标；**编辑在「已停下」或「失败」（B1 已放宽，见 §9）可用**；运行中点编辑给出原因而不是藏按钮；保存提示「下一条消息生效」。计划正常停下时另有「按计划执行」（切执行 + 发固定消息）；编辑中禁用；FAILED / build 停下 / 无计划不显示。 |
 | `EventPane` | 时间 mono + 类型词 + 摘要；不做可点假象；注明事件只做旁证、状态以快照为准。心跳（`heartbeat`）不进用户可见账本：store 只追加 `isLedgerType` 事件（当前 = 除 heartbeat 外全部），EventPane 再按同一判定过滤；Trace 仍保留原始流。 |
 | `TraceFace` | 保留现役 `TraceTab` 能力（`GET /trace`，NDJSON 回放 / 导出）；入口在右栏事件页底部，打开时中栏临时全宽显示并带返回；本期不重构。 |
-| `SettingsDialog` | 原生 `<dialog>`（焦点圈定 / Esc / 归还焦点）；Provider 卡片列表（名称 / ID / 地址 / 协议 / Key 状态 / 设为默认 / 编辑 / 删除二次确认）+「添加模型提供商」（第三方预设 / 自定义两页签；预设来自后端 `preset` 卡片 + 内置 OpenCode Go 模板（只预填字段、不写存储），后端没有预设卡片时不虚构；自定义页签含草稿模型目录：可搜索 / 勾选 / 全选 / 手动添加，保存时随 Provider 原子创建）；每卡模型目录（获取可用模型 = 预览勾选后加入、手动添加、逐条测试 / 删除）；条目级参数编辑（#267 / D-36：temperature / max_tokens / thinking / reasoning_effort，显式清空 = 传 null 回到继承，未改字段省略；#376：可选「上下文窗口（tokens）」，留空 = 未知，本版不参与压缩）；Key 只写不读，编辑时可清除粘贴 Key；另有「运行」区（#364b / #362b，见下一行）。 |
+| `SettingsDialog` | 原生 `<dialog>`（焦点圈定 / Esc / 归还焦点）；Provider 卡片列表（名称 / ID / 地址 / 协议 / Key 状态 / 设为默认 / 编辑 / 删除二次确认）+「添加模型提供商」（第三方预设 / 自定义两页签；预设来自后端 `preset` 卡片 + 内置 OpenCode Go 模板（只预填字段、不写存储），后端没有预设卡片时不虚构；自定义页签含草稿模型目录：可搜索 / 勾选 / 全选 / 手动添加，保存时随 Provider 原子创建）；每卡模型目录（获取可用模型 = 预览勾选后加入、手动添加、逐条测试 / 删除）；条目级参数编辑（#267 / D-36：temperature / max_tokens / thinking / reasoning_effort，显式清空 = 传 null 回到继承，未改字段省略；#376 / #378：可选「上下文窗口（tokens）」，留空 = 未知，已知值参与自动预算推导）；Key 只写不读，编辑时可清除粘贴 Key；另有「运行」区（#364b / #362b，见下一行）。 |
 | `RuntimeSection` | #364b / #362b：设置 →「运行」区做全局 `max_steps` 与上下文预算 override。`max_steps` 输入 `>=1` 的整数（无额外业务硬顶、无无限模式），显示生效值与来源；预算输入框只代表 file override，留空 = 不设置、已有 override 清空后保存 = 清除，env 生效时**保持为空**并显示「生效 N（环境变量）」，默认显示「生效 32000（默认）」，不把 env 值预填。保存只发变化字段（省略 = 不改），成功后提示「下一轮生效」；保存中禁用、失败保留旧快照并给原因（可再次保存）；运行中的轮（含该轮子代理）不变，重启保留。 |
 
 ### 现役组件 → 目标组件（实施对照）
@@ -132,8 +132,8 @@
 
 - **计划**：对话一行入口 + 右栏计划页；展示 Markdown 与标题目录；**不做打勾清单**（无状态源）。编辑仅在停下 / 失败（B1 已放宽 `PUT /plan`，见 §9）；运行中点编辑给出原因而不是藏按钮。保存 = 整份 PUT；提示「下一条消息生效」；发现外部改动提示「载入新版 / 覆盖保存」。计划正常停下时提供「按计划执行」= 切到执行模式并发送固定用户消息「按计划开始执行」；失败 / 执行模式停下 / 无计划不显示；编辑中先保存。半成功（模式已切、消息未发）按钮变「重试发送」，只补发消息。
 - **模式 / 模型**：都在 composer（下一轮生效）；模型按 Provider → 模型分组，目录外模型 ID 经 `目录外模型…` 分支切换（现有任务走 `{provider, model}` 自动建 manual 条目，新建任务先加入目录再创建）；任务头只读显示模式词。不引入确认闸门（ADR 0008）。
-- **运行设置（#364b / #362b）**：设置 →「运行」区显示当前生效值与来源（文件 / 环境变量 / 默认）；只接受 `>=1` 的整数，不设额外业务硬顶、也没有无限模式；保存后下一轮生效，运行中的轮（含该轮派发的子代理）不变，重启保留。上下文预算输入框只写 file override：留空 = 不设置，env 生效时保持为空并显示「生效 N（环境变量）」，默认显示「生效 32000（默认）」，不得把 env 值预填；保存只发变化字段。坏 `data/runtime.json` 由后端启动 fail-fast 并给路径与修法，界面不提供静默重置；v1 文件可读，首次保存写 v2。
-- **压缩标记（#362b）**：`context_compressed` 标记显示「预算 X · 压缩后估算 Y」（有预算时），旧事件无 `budget` 只显示压缩后估算；不再写「剩余」。
+- **运行设置（#364b / #362b / #362c）**：设置 →「运行」区显示当前生效值与来源（文件 / 环境变量 / 模型窗口 / 默认）；只接受 `>=1` 的整数，不设额外业务硬顶、也没有无限模式；保存后下一轮生效，运行中的轮（含该轮派发的子代理）不变，重启保留。上下文预算输入框只写 file override：留空 = 按当前模型窗口自动，env 生效时保持为空并显示「生效 N（环境变量）」，模型窗口生效显示「生效 N（模型窗口）」，窗口未知时显示「生效 32000（默认）」与补填窗口提示，不得把 env 值预填；保存只发变化字段。file override 高于 `floor(window × 0.8)` 时**不 clamp**，输入框下方 `role=alert` 提示「可能超过安全预算」。坏 `data/runtime.json` 由后端启动 fail-fast 并给路径与修法，界面不提供静默重置；v1 文件可读，首次保存写 v2。
+- **压缩标记（#362b / #362c）**：`context_compressed` 标记显示「预算 X（来源） · 压缩后估算 Y」（有预算时），来源四值 `文件 / 环境变量 / 模型窗口 / 默认`；file override 超出窗口安全线时追加「可能超过安全预算」。旧事件无 `budget` 只显示压缩后估算；不再写「剩余」。
 - **停止 / 续说**：停止在任务头或 `/stop`；运行中可继续输入（`/stop` 与下一轮草稿），但发送禁用、Enter 不发消息。默认不设独立「继续」按钮——发下一条消息即续说；唯一窄例外是 #364a 的当前/最近 `step_budget` 轮：`IncompleteNotice` 提供「继续」，复用现有 resume，不自动重跑；用户停止 / 正常轮末不改变这条默认。placeholder 与状态词承接语义。
 - **文件**：不承诺目录懒加载、mtime、新旧标记（后端没有）；只承诺可折叠文件树（根展开、过滤按名称/路径）+ 页签式文本预览 + 下载 + 截断提示。预览 header 的树 toggle 打开 #346 navigator（420 浮动 / ≥560 贴边 / 窄屏铺满），复用同一棵树与同一轮询，不写第二棵树。预览失败按 HTTP 状态给原因与下一步（二进制 / 越界 / 不存在 / 工作区不存在），不合并成一句「无法预览」。
 - **变更（#343）**：每轮尾部卡是摘要，review 页签才是 diff；变更集只含 `write`/`edit` 成功触达的文件，不列纯 shell 写入，也不代表完整工作区。`reviewed` 是会话内标记，不持久化、不上传；单侧变更自动合并视图；当前文件工具不产生删除（`deleted` 只在 shell 删除已被捕获文件时出现）。
@@ -240,7 +240,7 @@
 
 机械面由 `lib/modelParams.test.ts`（draft / 只提交改动字段 / 空值转 null / 正整数校验）覆盖；下列为组件接线与真实后端走查项。
 
-- [ ] 设置 → 模型目录 →「参数」：可见「上下文窗口（tokens）」输入，未设置时留空并提示「留空 = 未知」；说明写明本版不改变压缩。
+- [ ] 设置 → 模型目录 →「参数」：可见「上下文窗口（tokens）」输入，未设置时留空并提示「留空 = 未知」；说明写明窗口用于自动预算推导（362c 起）。
 - [ ] 填 `200000` 保存 → 刷新设置 / 重新选中任务后仍在；DevTools 的 PUT body 含 `context_window: 200000`。
 - [ ] 清空保存 → PUT body 该字段为 `null`，刷新后显示未知。
 - [ ] 填 `0` / 负数 / `1.5` / 非数字 → 字段错误可读且不发请求；绕过前端直接请求时服务端 400（非整数类型 422），旧值不被改。
@@ -456,6 +456,18 @@
 - [x] 压缩标记：新事件显示「预算 X · 压缩后估算 Y」，不出现「剩余」；旧 trace 事件无 `budget` 时只显示压缩后估算（新事件浏览器 + 旧事件 pytest）。
 - [ ] 键盘 / 读屏：两个输入框都有 label；非法值 `aria-invalid` + `role=alert`；保存成功 `role=status`；错误不抢焦点；Tab 顺序可达。本次验证了 label / `aria-invalid` / `role=alert` / 保存禁用，未运行真实读屏器与完整 Tab 走查。
 
+### 自动预算推导与 ≥200k 手测清单（#378 / 362c，2026-12-05）
+
+机械面由 `test_context.py`（CJK / ASCII 估算）、`test_runtime_settings.py`（纯函数、GET/event、冻结、子代理、高 override）与 `lib/markers.test.ts` / `lib/runtimeSettings.test.ts` 覆盖；真机证据见 [`378-verification.md`](assets/verification/2026-12-05/378-verification.md)。
+
+- [x] 设置页：默认模型 `context_window=200000` 且无 override/env → 预算输入框留空，显示「生效 160000（模型窗口）」；模型参数表单显示 `200000`（真机：`378-settings-model-window.png`）。
+- [x] 真机长任务：`context_window >= 200000` 的模型首次压缩在 step 3，事件 `budget=160000`、`budget_source=model`、`context_tokens=899`；压缩前 `read` 结果约 185,400 估算 tokens，provider usage 最大 `prompt_tokens=7705`（任务 `43baea8cb6ef42869e5d6a78b9ba2297`，见 `378-verification.md`）。
+- [x] 压缩标记：显示「预算 160000（模型窗口） · 压缩后估算 899 tokens」（真机：`378-compress-marker.png`）；旧事件无 `budget` 时只显示压缩后估算（pytest）。
+- [x] 高 override：file override 500000 高于安全预算 160000 时出现「可能超过安全预算」，值不被截断（真机：`378-high-override-warning.png`；pytest）。
+- [ ] 窗口未知：留空时显示「生效 32000（默认）」与补填窗口提示；env 显式值时 env 继续优先。pytest 覆盖 env/default，浏览器未单独切到未知窗口。
+- [ ] 轮首冻结 / 子代理：运行中改窗口或预算不改变该轮；子代理压缩事件与父轮 `budget` / `budget_source` / `context_window` 一致（pytest 覆盖；本次真机未在运行中改设置）。
+- [ ] 键盘 / 读屏：设置页输入框 label、高 override `role=alert` 已真机可见；未运行真实读屏器与完整 Tab 走查。
+
 ## 7. 空 / 错 / 加载
 
 - 空（未选任务）：一句 21px 邀请 + 一行副说明；composer 可用。
@@ -542,3 +554,4 @@
 - 2026-12-04（#379 评审返工）：轮级思考折叠的重置键只看 `taskId` / `round`，活轮 reasoning 落盘不再折叠用户已展开的思考；`aria-controls` 收起时省略、展开时才指向已挂载正文（轮级过程与思考按钮两处）；源码守卫从宽泛 `thought` 收窄为 `step.thought` / `StepRow` / `stepSummary`，并加正反例；轮级 reasoning 去掉非空断言，改用局部 trim helper（共享 `stepHasReasoning` 契约不变）。隔离 Vite harness + 浏览器复验 8/8，CI 见 PR #379。
 - 2026-12-04（#376 / 362a 模型窗口数据面）：模型条目新增可选 `context_window`（真实窗口 tokens）——设置页参数表单增加「上下文窗口（tokens）」输入，留空 = 未知、正整数、清空保存为 `null`、未改字段不出现在 PUT body；`GET /providers/{id}/models` 与条目写面透传该字段，旧 v2 `models.json` 缺键加载为 `None`；`lib/modelParams` 的 draft / diff / 校验同步。本版只存不用（不接压缩预算、不改 `runtime.json` / 压缩行为），§4 组件表与 §6 增 #376 手测清单。
 - 2026-12-05（#377 / 362b 手动上下文预算 override）：`data/runtime.json` 升 v2（`max_steps` + 可选 `context_token_budget_override`），v1 可读且读取不改写、首次显式保存写 v2；`GET/PUT /api/runtime-settings` 增加生效预算 / file override / 来源，PUT 支持省略不改、override null 清除、`max_steps:null` 与两字段都省略 422、override<1 走 store 400；`AgentRuntime.context_budget` 轮首冻结并被子代理继承，`_build_messages` 改读 runtime 值；`context_compressed` 增加 `budget` / `budget_source`；设置页「运行」区增加预算 override 输入（env 生效时留空、显示「生效 N（环境变量）」），`CompressMarker` 改为「预算 X · 压缩后估算 Y」并删除「剩余」；旧事件无 `budget` 时只显示压缩后估算。本版不做模型自动推导 / CJK 校准 / 200k 承诺（362c）。§4 组件表、§5 运行设置与压缩标记规则、§6 #377 手测清单同步。
+- 2026-12-05（#378 / 362c 自动预算推导 + CJK 校准）：生效链加入 `model`（`floor(window × 0.8)`），优先级 file > env > model > default；估算器改为无依赖校准（ASCII 4 字符/token，非 ASCII ≥1 token/字），`context_compressed` / GET 增加 `context_window`（已知时）与 `model` 来源；`CompressMarker` 显示来源并在高 override 时提示「可能超过安全预算」；设置页留空提示改为「按当前模型窗口自动」并显示窗口未知回退说明。≥200k 模型自动 160000、不再固定 32k；不承诺 200k 真实 token。§4 组件表、§5 运行设置 / 压缩标记规则、§6 #378 手测清单同步。

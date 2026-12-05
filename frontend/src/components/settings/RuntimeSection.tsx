@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   CONTEXT_BUDGET_MIN,
   MAX_STEPS_MIN,
+  budgetOverrideWarning,
   buildRuntimeSettingsPatch,
   effectiveBudgetLabel,
   parseContextBudgetOverride,
@@ -77,6 +78,7 @@ export function RuntimeSection() {
 
   const parsedMaxSteps = parseMaxSteps(draft);
   const parsedBudget = parseContextBudgetOverride(budgetDraft);
+  const budgetWarning = data ? budgetOverrideWarning(data) : null;
   const build = data
     ? buildRuntimeSettingsPatch(data, draft, budgetDraft)
     : null;
@@ -157,7 +159,7 @@ export function RuntimeSection() {
           )}
 
           <label htmlFor={`${baseId}-budget`} className="text-meta text-secondary">
-            上下文预算 override（tokens，留空 = 不设置）
+            上下文预算 override（tokens，留空 = 按当前模型窗口自动）
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -166,7 +168,7 @@ export function RuntimeSection() {
               min={CONTEXT_BUDGET_MIN}
               step={1}
               value={budgetDraft}
-              placeholder="留空 = 不设置"
+              placeholder="留空 = 按当前模型窗口自动"
               disabled={saving}
               aria-invalid={!parsedBudget.ok || undefined}
               aria-describedby={`${baseId}-budget-hint`}
@@ -188,9 +190,20 @@ export function RuntimeSection() {
               {parsedBudget.error}
             </p>
           )}
+          {budgetWarning && (
+            <p role="alert" className="max-w-[56ch] text-meta text-state-danger">
+              {budgetWarning}
+            </p>
+          )}
+          {data.context_token_budget_source === "default" &&
+            data.context_window == null && (
+              <p className="max-w-[56ch] text-meta text-tertiary">
+                当前模型窗口未知，使用回退预算；可在模型参数里填写上下文窗口。
+              </p>
+            )}
           <p className="max-w-[56ch] text-meta text-tertiary">
-            这里只写文件 override；环境变量生效时输入框保持为空，不会预填。
-            清空输入并保存会清除文件 override。
+            这里只写文件 override；未设置时按模型窗口的 80% 自动推导；环境变量优先于自动推导。
+            环境变量生效时输入框保持为空，不会预填。清空输入并保存会清除文件 override。
           </p>
 
           <div className="flex flex-wrap items-center gap-2">
