@@ -157,6 +157,8 @@ class AgentRuntime:
         tools: List[BaseTool],
         tool_schemas: List[Dict[str, Any]],
         max_steps: int = 15,
+        context_budget: Optional[int] = None,
+        context_budget_source: str = "",
         parent_task_id: str = "",
         model_profile: str = "",
         reasoning_scope: str = "",
@@ -200,6 +202,20 @@ class AgentRuntime:
         # to AGENTS.md intentionally do not take effect. Subtask graphs share this
         # __init__, so they receive the same block with no extra code.
         settings = self.tm.settings
+        # #362b: the round budget is frozen by the manager (_build_runtime) and
+        # inherited by subagents. Direct constructions (unit tests / embedded
+        # hosts) fall back to the settings value at construction time; the
+        # source tells the event/UI where that value came from.
+        if context_budget is None:
+            self.context_budget = int(settings.context_token_budget)
+            self.context_budget_source = (
+                "env"
+                if "context_token_budget" in settings.model_fields_set
+                else "default"
+            )
+        else:
+            self.context_budget = int(context_budget)
+            self.context_budget_source = context_budget_source or "file"
         # S2 (#136): the danger rule table is compiled once per task, same snapshot
         # discipline as the injection block below — mid-task edits take effect on
         # the NEXT task. An empty table compiles to zero rules and `check` always
@@ -318,7 +334,7 @@ class AgentRuntime:
         with self._llm_scope("compaction", state):
             compressed, meta = compress_messages(
                 messages,
-                budget=settings.context_token_budget,
+                budget=self.context_budget,
                 keep_recent=settings.context_keep_recent,
                 max_messages=settings.context_max_messages,
                 strategy=settings.context_compress_strategy,
@@ -347,6 +363,8 @@ class AgentRuntime:
                         "converged": meta["converged"],
                         "context_tokens": meta["context_tokens"],
                         "strategy": meta["strategy"],
+                        "budget": self.context_budget,
+                        "budget_source": self.context_budget_source,
                         "model": getattr(self.llm, "model", ""),
                         "model_profile": self.model_profile,
                     },

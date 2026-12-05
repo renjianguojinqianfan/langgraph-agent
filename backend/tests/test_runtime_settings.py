@@ -46,6 +46,33 @@ class _LoopingWriteLLM(MockLLMClient):
         )
 
 
+class _LongContentWriteLLM(MockLLMClient):
+    """One long assistant turn + a write, then a final answer.
+
+    The long content gives the context compressor something it can shrink in
+    the subagent's second build, so the child publishes a compression event.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(plan=["p"], final_answer="done")
+        self.calls = 0
+
+    def complete(self, messages, tools=None, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            return LLMResponse(
+                content="z" * 5000,
+                tool_calls=[
+                    {
+                        "id": "long-write",
+                        "name": "write",
+                        "arguments": {"path": "long.txt", "content": "x"},
+                    }
+                ],
+            )
+        return LLMResponse(content="done")
+
+
 def _path(settings) -> Path:
     return settings.data_path / RUNTIME_FILE_NAME
 
@@ -70,12 +97,25 @@ def _task(settings) -> Task:
 
 # ── store ────────────────────────────────────────────────────────────────
 def test_missing_file_uses_env_without_creating_a_file(tmp_path):
-    settings = make_settings(tmp_path, max_steps=7)
+    settings = make_settings(tmp_path, max_steps=7, context_token_budget=64000)
     store = RuntimeSettingsStore(settings)
 
     assert store.max_steps == 7
     assert store.source == "env"
     assert store.snapshot().exists is False
+    assert store.snapshot().context_token_budget_override is None
+    assert store.snapshot().context_token_budget == 64000
+    assert store.snapshot().context_token_budget_source == "env"
+    assert not _path(settings).exists()
+
+
+def test_missing_file_without_env_uses_default_context_budget(tmp_path):
+    settings = make_settings(tmp_path)
+    store = RuntimeSettingsStore(settings)
+
+    assert store.snapshot().context_token_budget == 32000
+    assert store.snapshot().context_token_budget_override is None
+    assert store.snapshot().context_token_budget_source == "default"
     assert not _path(settings).exists()
 
 
@@ -88,6 +128,26 @@ def test_file_overrides_env_and_survives_reload(tmp_path):
 
     assert first.max_steps == second.max_steps == 23
     assert first.source == second.source == "file"
+    assert first.snapshot().context_token_budget_override is None
+    assert first.snapshot().context_token_budget_source == "default"
+
+
+def test_v1_file_loads_without_being_rewritten(tmp_path):
+    """362b-AC1/AC6: reading a v1 file must not migrate or touch it."""
+    settings = make_settings(tmp_path, context_token_budget=64000)
+    path = _write(settings, {"schema_version": 1, "max_steps": 7})
+    before = path.read_bytes()
+    before_mtime = path.stat().st_mtime_ns
+
+    store = RuntimeSettingsStore(settings)
+
+    assert store.max_steps == 7
+    assert store.source == "file"
+    assert store.snapshot().context_token_budget_override is None
+    assert store.snapshot().context_token_budget == 64000
+    assert store.snapshot().context_token_budget_source == "env"
+    assert path.read_bytes() == before
+    assert path.stat().st_mtime_ns == before_mtime
 
 
 @pytest.mark.parametrize(
@@ -101,6 +161,12 @@ def test_file_overrides_env_and_survives_reload(tmp_path):
         {"schema_version": 1, "max_steps": True},
         {"schema_version": 1, "max_steps": "23"},
         {"schema_version": 99, "max_steps": 23},
+        {"schema_version": 2},
+        {"schema_version": 2, "max_steps": 23, "context_token_budget_override": 0},
+        {"schema_version": 2, "max_steps": 23, "context_token_budget_override": -1},
+        {"schema_version": 2, "max_steps": 23, "context_token_budget_override": True},
+        {"schema_version": 2, "max_steps": 23, "context_token_budget_override": "64000"},
+        {"schema_version": 3, "max_steps": 23},
     ],
 )
 def test_invalid_file_is_a_readable_error_and_is_not_rewritten(tmp_path, payload):
@@ -136,8 +202,9 @@ def test_save_is_atomic_and_updates_source(tmp_path):
     assert saved.max_steps == 30
     assert saved.source == "file"
     assert json.loads(_path(settings).read_text(encoding="utf-8")) == {
-        "schema_version": 1,
+        "schema_version": 2,
         "max_steps": 30,
+        "context_token_budget_override": None,
     }
     assert RuntimeSettingsStore(settings).max_steps == 30
 
@@ -168,6 +235,126 @@ def test_write_failure_keeps_the_old_file(tmp_path, monkeypatch):
 
     assert old.read_bytes() == before
     assert store.max_steps == 2
+
+
+def test_first_explicit_save_writes_v2_and_preserves_both_fields(tmp_path):
+    """362b-AC6: first save is v2 and round-trips max_steps + override."""
+    settings = make_settings(tmp_path, max_steps=50, context_token_budget=64000)
+    store = RuntimeSettingsStore(settings)
+
+    saved = store.save(
+        context_token_budget_override=80000,
+        override_provided=True,
+    )
+
+    assert saved.max_steps == 50  # the effective value at save time
+    assert saved.source == "file"
+    assert saved.context_token_budget_override == 80000
+    assert saved.context_token_budget == 80000
+    assert saved.context_token_budget_source == "file"
+    payload = json.loads(_path(settings).read_text(encoding="utf-8"))
+    assert payload == {
+        "schema_version": 2,
+        "max_steps": 50,
+        "context_token_budget_override": 80000,
+    }
+
+    reloaded = RuntimeSettingsStore(settings).snapshot()
+    assert reloaded.max_steps == 50
+    assert reloaded.context_token_budget_override == 80000
+    assert reloaded.context_token_budget == 80000
+    assert reloaded.context_token_budget_source == "file"
+
+
+def test_file_override_wins_and_null_clears_it(tmp_path):
+    """362b-AC3: file > env, and an explicit null returns to env."""
+    settings = make_settings(tmp_path, context_token_budget=64000)
+    path = _write(
+        settings,
+        {
+            "schema_version": 2,
+            "max_steps": 15,
+            "context_token_budget_override": 80000,
+        },
+    )
+    store = RuntimeSettingsStore(settings)
+
+    assert store.snapshot().context_token_budget == 80000
+    assert store.snapshot().context_token_budget_override == 80000
+    assert store.snapshot().context_token_budget_source == "file"
+
+    cleared = store.save(context_token_budget_override=None, override_provided=True)
+
+    assert cleared.context_token_budget == 64000
+    assert cleared.context_token_budget_override is None
+    assert cleared.context_token_budget_source == "env"
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "schema_version": 2,
+        "max_steps": 15,
+        "context_token_budget_override": None,
+    }
+
+
+def test_partial_saves_preserve_the_other_stored_field(tmp_path):
+    """362b-AC5: max_steps and override survive each other's updates."""
+    settings = make_settings(tmp_path, max_steps=50, context_token_budget=64000)
+    store = RuntimeSettingsStore(settings)
+
+    store.save(context_token_budget_override=80000, override_provided=True)
+    without_override_change = store.save(23)
+    assert without_override_change.max_steps == 23
+    assert without_override_change.context_token_budget_override == 80000
+
+    only_override = store.save(
+        context_token_budget_override=90000,
+        override_provided=True,
+    )
+    assert only_override.max_steps == 23
+    assert only_override.context_token_budget_override == 90000
+
+    # Applies to a file that was persisted by a previous process too.
+    reloaded = RuntimeSettingsStore(settings).snapshot()
+    assert reloaded.max_steps == 23
+    assert reloaded.context_token_budget_override == 90000
+
+
+def test_put_max_steps_does_not_turn_env_budget_into_an_override(tmp_path):
+    """362b-AC4: saving only max_steps must not materialise env as file."""
+    settings = make_settings(tmp_path, max_steps=50, context_token_budget=64000)
+    store = RuntimeSettingsStore(settings)
+
+    saved = store.save(23)
+
+    assert saved.max_steps == 23
+    assert saved.context_token_budget_override is None
+    assert saved.context_token_budget == 64000
+    assert saved.context_token_budget_source == "env"
+    payload = json.loads(_path(settings).read_text(encoding="utf-8"))
+    assert payload == {
+        "schema_version": 2,
+        "max_steps": 23,
+        "context_token_budget_override": None,
+    }
+
+
+def test_old_build_still_rejects_v2_without_rewriting_it(tmp_path, monkeypatch):
+    """362b-AC7: a v1-only build fails fast on v2 and leaves the bytes alone."""
+    settings = make_settings(tmp_path)
+    path = _write(
+        settings,
+        {
+            "schema_version": 2,
+            "max_steps": 15,
+            "context_token_budget_override": 80000,
+        },
+    )
+    before = path.read_bytes()
+
+    monkeypatch.setattr("backend.services.runtime_settings.SCHEMA_VERSION", 1)
+    with pytest.raises(RuntimeSettingsError, match="schema_version"):
+        RuntimeSettingsStore(settings)
+
+    assert path.read_bytes() == before
 
 
 # ── effective runtime wiring ─────────────────────────────────────────────
@@ -293,6 +480,162 @@ def test_subagent_uses_the_parent_round_snapshot_not_the_live_value(tmp_path):
     assert second.tool_calls_executed == 2
 
 
+def test_context_budget_freezes_at_round_start(tmp_path):
+    """362b-AC9: a mid-round save cannot change the running round."""
+    settings = make_settings(tmp_path, context_token_budget=64000)
+    tm = make_manager(settings)
+    task = _task(settings)
+
+    tm.save_runtime_settings(
+        context_token_budget_override=80000, override_provided=True
+    )
+    before = tm._build_runtime(task)
+    assert before.context_budget == 80000
+    assert before.context_budget_source == "file"
+    assert tm.round_context_budget_for(task.id) == (80000, "file")
+
+    tm.save_runtime_settings(
+        context_token_budget_override=90000, override_provided=True
+    )
+    # The running round keeps its frozen value until the next _build_runtime.
+    assert before.context_budget == 80000
+    assert tm.round_context_budget_for(task.id) == (80000, "file")
+
+    after = tm._build_runtime(task)
+    assert after.context_budget == 90000
+    assert after.context_budget_source == "file"
+    assert tm.round_context_budget_for(task.id) == (90000, "file")
+
+
+def test_build_runtime_reads_default_and_env_context_budget(tmp_path):
+    default_settings = make_settings(tmp_path / "default")
+    default_tm = make_manager(default_settings)
+    default_runtime = default_tm._build_runtime(_task(default_settings))
+    assert default_runtime.context_budget == 32000
+    assert default_runtime.context_budget_source == "default"
+
+    env_settings = make_settings(tmp_path / "env", context_token_budget=64000)
+    env_tm = make_manager(env_settings)
+    env_runtime = env_tm._build_runtime(_task(env_settings))
+    assert env_runtime.context_budget == 64000
+    assert env_runtime.context_budget_source == "env"
+
+
+def test_subagent_inherits_the_parent_round_context_budget(tmp_path, monkeypatch):
+    """362b-AC9: the child sees the parent round's frozen budget, not live."""
+    settings = make_settings(tmp_path, context_token_budget=64000)
+    tm = make_manager(settings, MockLLMClient(final_answer="ok"))
+    settings.artifacts_path.mkdir(parents=True, exist_ok=True)
+    parent = _task(settings)
+    assert tm.persistence.save_task(parent)
+
+    tm.save_runtime_settings(
+        context_token_budget_override=80000, override_provided=True
+    )
+    tm._build_runtime(parent)
+    tm.save_runtime_settings(
+        context_token_budget_override=1000, override_provided=True
+    )
+
+    captured: dict = {}
+    import backend.core.agent.nodes as nodes_module
+
+    real_runtime = nodes_module.AgentRuntime
+
+    class RecordingRuntime(real_runtime):
+        def __init__(self, *args, **kwargs):
+            captured.update(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(nodes_module, "AgentRuntime", RecordingRuntime)
+    assert tm._subagent is not None
+    result = tm._subagent.run_subtask(
+        SubTaskSpec(
+            subtask_id="parent:sub:budget",
+            name="budget",
+            instruction="ok",
+            parent_task_id=parent.id,
+            round_no=1,
+        )
+    )
+
+    assert result.status == "completed"
+    assert captured["context_budget"] == 80000
+    assert captured["context_budget_source"] == "file"
+
+
+def test_subagent_compression_event_uses_the_parent_round_budget(tmp_path):
+    """362b-AC9: the child's event carries the parent round's frozen budget."""
+    settings = make_settings(
+        tmp_path, context_token_budget=64000, context_keep_recent=2
+    )
+    tm = make_manager(settings, _LongContentWriteLLM())
+    settings.artifacts_path.mkdir(parents=True, exist_ok=True)
+    parent = _task(settings)
+    assert tm.persistence.save_task(parent)
+
+    tm.save_runtime_settings(
+        context_token_budget_override=100, override_provided=True
+    )
+    parent_runtime = tm._build_runtime(parent)
+    assert parent_runtime.context_budget == 100
+    # Live setting changes after the parent round was built.
+    tm.save_runtime_settings(
+        context_token_budget_override=5, override_provided=True
+    )
+
+    subtask_id = "parent:sub:event"
+    assert tm._subagent is not None
+    tm._subagent.run_subtask(
+        SubTaskSpec(
+            subtask_id=subtask_id,
+            name="event",
+            instruction="go",
+            parent_task_id=parent.id,
+            round_no=1,
+        )
+    )
+
+    events = [
+        event
+        for event in tm.event_bus.replay(subtask_id)
+        if event["type"] == "context_compressed"
+    ]
+    assert events, "the long child turn must compress against the inherited budget"
+    assert events[-1]["data"]["budget"] == 100
+    assert events[-1]["data"]["budget_source"] == "file"
+
+
+def test_context_compressed_event_carries_effective_budget_and_source(tmp_path):
+    """362b-AC10: the event uses the same integer/enum as GET."""
+    settings = make_settings(
+        tmp_path, context_token_budget=64000, context_keep_recent=2
+    )
+    tm = make_manager(settings)
+    settings.artifacts_path.mkdir(parents=True, exist_ok=True)
+    task = _task(settings)
+    tm.save_runtime_settings(
+        context_token_budget_override=100, override_provided=True
+    )
+    runtime = tm._build_runtime(task)
+
+    state = initial_agent_state(task_id=task.id, user_input="x")
+    state["messages"] = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": "y" * 200}
+        for i in range(20)
+    ]
+    runtime._build_messages(state, "SYS")
+
+    events = [
+        event
+        for event in tm.event_bus.replay(task.id)
+        if event["type"] == "context_compressed"
+    ]
+    assert events, "a long history above the frozen budget must compress"
+    assert events[-1]["data"]["budget"] == 100
+    assert events[-1]["data"]["budget_source"] == "file"
+
+
 # ── API ──────────────────────────────────────────────────────────────────
 @pytest.fixture
 def client(tmp_path):
@@ -312,7 +655,40 @@ def test_api_get_shows_effective_value_and_source(client):
     response = test_client.get("/api/runtime-settings")
 
     assert response.status_code == 200
-    assert response.json()["data"] == {"max_steps": 50, "source": "env"}
+    assert response.json()["data"] == {
+        "max_steps": 50,
+        "source": "env",
+        "context_token_budget": 32000,
+        "context_token_budget_override": None,
+        "context_token_budget_source": "default",
+    }
+
+
+def test_api_get_reads_v1_without_rewriting_it(tmp_path):
+    """362b-AC1: a v1 file loads and keeps its bytes / mtime."""
+    settings = make_settings(tmp_path, context_token_budget=64000)
+    path = _write(settings, {"schema_version": 1, "max_steps": 7})
+    before = path.read_bytes()
+    before_mtime = path.stat().st_mtime_ns
+    tm = make_manager(settings)
+    with TestClient(app, base_url="http://localhost") as test_client:
+        test_client.app.state.settings = settings
+        test_client.app.state.event_bus = tm.event_bus
+        test_client.app.state.persistence = tm.persistence
+        test_client.app.state.task_manager = tm
+
+        response = test_client.get("/api/runtime-settings")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "max_steps": 7,
+        "source": "file",
+        "context_token_budget": 64000,
+        "context_token_budget_override": None,
+        "context_token_budget_source": "env",
+    }
+    assert path.read_bytes() == before
+    assert path.stat().st_mtime_ns == before_mtime
 
 
 def test_api_put_persists_and_get_returns_file_source(client):
@@ -321,12 +697,69 @@ def test_api_put_persists_and_get_returns_file_source(client):
     response = test_client.put("/api/runtime-settings", json={"max_steps": 23})
 
     assert response.status_code == 200
-    assert response.json()["data"] == {"max_steps": 23, "source": "file"}
+    assert response.json()["data"] == {
+        "max_steps": 23,
+        "source": "file",
+        "context_token_budget": 32000,
+        "context_token_budget_override": None,
+        "context_token_budget_source": "default",
+    }
     assert json.loads(_path(settings).read_text(encoding="utf-8"))["max_steps"] == 23
     assert test_client.get("/api/runtime-settings").json()["data"] == {
         "max_steps": 23,
         "source": "file",
+        "context_token_budget": 32000,
+        "context_token_budget_override": None,
+        "context_token_budget_source": "default",
     }
+
+
+def test_api_put_only_max_steps_keeps_env_budget_source(tmp_path):
+    """362b-AC4 through the API: omit override, do not materialise env."""
+    settings = make_settings(tmp_path, max_steps=50, context_token_budget=64000)
+    tm = make_manager(settings)
+    with TestClient(app, base_url="http://localhost") as test_client:
+        test_client.app.state.settings = settings
+        test_client.app.state.event_bus = tm.event_bus
+        test_client.app.state.persistence = tm.persistence
+        test_client.app.state.task_manager = tm
+
+        response = test_client.put("/api/runtime-settings", json={"max_steps": 23})
+
+    assert response.status_code == 200
+    assert response.json()["data"]["context_token_budget"] == 64000
+    assert response.json()["data"]["context_token_budget_override"] is None
+    assert response.json()["data"]["context_token_budget_source"] == "env"
+    payload = json.loads(_path(settings).read_text(encoding="utf-8"))
+    assert "context_token_budget_override" in payload
+    assert payload["context_token_budget_override"] is None
+
+
+def test_api_put_override_and_clear_roundtrip(client):
+    """362b-AC3/AC5: override saves, partial max_steps preserves it, null clears."""
+    test_client, _settings, _tm = client
+
+    first = test_client.put(
+        "/api/runtime-settings", json={"context_token_budget_override": 80000}
+    )
+    assert first.status_code == 200
+    assert first.json()["data"]["context_token_budget"] == 80000
+    assert first.json()["data"]["context_token_budget_override"] == 80000
+    assert first.json()["data"]["context_token_budget_source"] == "file"
+
+    second = test_client.put("/api/runtime-settings", json={"max_steps": 23})
+    assert second.status_code == 200
+    assert second.json()["data"]["max_steps"] == 23
+    assert second.json()["data"]["context_token_budget_override"] == 80000
+    assert second.json()["data"]["context_token_budget_source"] == "file"
+
+    cleared = test_client.put(
+        "/api/runtime-settings", json={"context_token_budget_override": None}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["data"]["context_token_budget_override"] is None
+    assert cleared.json()["data"]["context_token_budget"] == 32000
+    assert cleared.json()["data"]["context_token_budget_source"] == "default"
 
 
 def test_api_rejects_zero_without_touching_the_file(client):
@@ -340,15 +773,53 @@ def test_api_rejects_zero_without_touching_the_file(client):
     assert old.read_bytes() == before
 
 
-def test_api_write_failure_is_500(client, monkeypatch):
-    test_client, _settings, tm = client
+@pytest.mark.parametrize(
+    "body,status",
+    [
+        ({}, 422),
+        ({"max_steps": None}, 422),
+        ({"max_steps": 0}, 422),
+        ({"context_token_budget_override": 0}, 400),
+        ({"context_token_budget_override": "80000"}, 422),
+        ({"context_token_budget_override": True}, 422),
+        ({"max_steps": "abc"}, 422),
+    ],
+)
+def test_api_put_error_matrix(client, body, status):
+    """362b-AC8 / §5.2.1: schema errors 422, store validation 400."""
+    test_client, settings, _tm = client
+    old = _write(settings, {"schema_version": 1, "max_steps": 2})
+    before = old.read_bytes()
 
-    def boom(_value):
-        raise RuntimeSettingsWriteError("disk full")
+    response = test_client.put("/api/runtime-settings", json=body)
 
-    monkeypatch.setattr(tm, "save_runtime_max_steps", boom)
+    assert response.status_code == status, response.text
+    assert old.read_bytes() == before
+
+
+def test_api_override_zero_400_is_distinct_from_max_steps_zero_422(client):
+    test_client, _settings, _tm = client
+
+    assert test_client.put(
+        "/api/runtime-settings", json={"max_steps": 0}
+    ).status_code == 422
+    assert test_client.put(
+        "/api/runtime-settings", json={"context_token_budget_override": 0}
+    ).status_code == 400
+
+
+def test_api_write_failure_is_500_and_keeps_the_old_file(client, monkeypatch):
+    test_client, settings, _tm = client
+    old = _write(settings, {"schema_version": 1, "max_steps": 2})
+    before = old.read_bytes()
+
+    def boom(*_args, **_kwargs):
+        raise PermissionError("held")
+
+    monkeypatch.setattr("backend.services.runtime_settings.os.replace", boom)
 
     response = test_client.put("/api/runtime-settings", json={"max_steps": 3})
 
     assert response.status_code == 500
-    assert "disk full" in response.json()["detail"]
+    assert "旧文件未被修改" in response.json()["detail"]
+    assert old.read_bytes() == before

@@ -1,6 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
+  CONTEXT_BUDGET_MIN,
   MAX_STEPS_MIN,
+  buildRuntimeSettingsPatch,
+  effectiveBudgetLabel,
+  parseContextBudgetOverride,
   parseMaxSteps,
   runtimeSourceLabel,
   shouldAdoptRuntimeSnapshot,
@@ -10,8 +14,10 @@ import type { RuntimeSettingsData } from "../../types";
 import { Button } from "../ui/Button";
 
 /**
- * #364b: global runtime settings. Only max_steps exists in schema v1.
- * The backend owns effective value / source; this section never infers them.
+ * #364b/#362b: global runtime settings. max_steps and the file-layer context
+ * budget override share this section. The backend owns effective values and
+ * sources; this section never infers them and never pre-fills an env value into
+ * the override input.
  */
 export function RuntimeSection() {
   const data = useRuntimeSettingsStore((s) => s.data);
@@ -25,10 +31,15 @@ export function RuntimeSection() {
   const clearNotes = useRuntimeSettingsStore((s) => s.clearNotes);
 
   const [draft, setDraft] = useState("");
+  const [budgetDraft, setBudgetDraft] = useState("");
   const baseId = useId();
-  // The value the draft was last seeded from, and the latest raw draft.
+  // The values the drafts were last seeded from, and the latest raw drafts.
+  // `null` means "not seeded yet"; the budget base uses "" for a null override
+  // so a seeded empty draft is distinguishable from an unseeded one.
   const baseRef = useRef<number | null>(null);
+  const budgetBaseRef = useRef<string | null>(null);
   const draftRef = useRef("");
+  const budgetDraftRef = useRef("");
 
   useEffect(() => {
     void refresh();
@@ -38,27 +49,45 @@ export function RuntimeSection() {
     draftRef.current = draft;
   }, [draft]);
 
+  useEffect(() => {
+    budgetDraftRef.current = budgetDraft;
+  }, [budgetDraft]);
+
   const adopt = (snapshot: RuntimeSettingsData) => {
+    const budgetText =
+      snapshot.context_token_budget_override === null
+        ? ""
+        : String(snapshot.context_token_budget_override);
     baseRef.current = snapshot.max_steps;
+    budgetBaseRef.current = budgetText;
     setDraft(String(snapshot.max_steps));
+    setBudgetDraft(budgetText);
   };
 
-  // A late refresh may only replace a clean draft; unsaved text must survive.
+  // A late refresh may only replace clean drafts; unsaved text must survive.
   useEffect(() => {
     if (!data) return;
     if (!shouldAdoptRuntimeSnapshot(baseRef.current, draftRef.current)) return;
+    if (!shouldAdoptRuntimeSnapshot(budgetBaseRef.current, budgetDraftRef.current)) {
+      return;
+    }
     adopt(data);
     // adopt is render-scoped; data is the trigger that matters here.
   }, [data]);
 
-  const parsed = parseMaxSteps(draft);
-  const dirty = !!data && parsed.ok && parsed.value !== data.max_steps;
+  const parsedMaxSteps = parseMaxSteps(draft);
+  const parsedBudget = parseContextBudgetOverride(budgetDraft);
+  const build = data
+    ? buildRuntimeSettingsPatch(data, draft, budgetDraft)
+    : null;
+  const dirty =
+    !!build && build.ok && Object.keys(build.patch).length > 0;
 
   const submit = async () => {
-    if (!parsed.ok || saving) return;
-    const ok = await save(parsed.value);
+    if (!build || !build.ok || !dirty || saving) return;
+    const ok = await save(build.patch);
     if (!ok) return;
-    // The PUT response is authoritative: re-seed the draft from it.
+    // The PUT response is authoritative: re-seed the drafts from it.
     const fresh = useRuntimeSettingsStore.getState().data;
     if (fresh) adopt(fresh);
   };
@@ -72,7 +101,7 @@ export function RuntimeSection() {
         运行
       </legend>
       <p className="max-w-[56ch] text-meta text-tertiary">
-        每轮最多允许多少次模型调用。保存后下一轮生效，运行中的轮不变；重启后保留。
+        每轮最多允许多少次模型调用，以及压缩历史前使用的上下文预算。保存后下一轮生效，运行中的轮不变；重启后保留。
       </p>
 
       {loading && !data && (
@@ -109,31 +138,71 @@ export function RuntimeSection() {
               step={1}
               value={draft}
               disabled={saving}
-              aria-invalid={!parsed.ok || undefined}
-              aria-describedby={`${baseId}-hint`}
+              aria-invalid={!parsedMaxSteps.ok || undefined}
+              aria-describedby={`${baseId}-max-hint`}
               onChange={(event) => {
                 clearNotes();
                 setDraft(event.target.value);
               }}
               className="h-8 w-28 rounded-control border border-rule bg-surface-well px-2 font-mono text-meta tabular-nums text-primary disabled:opacity-50"
             />
-            <span id={`${baseId}-hint`} className="text-machine text-tertiary">
+            <span id={`${baseId}-max-hint`} className="text-machine text-tertiary">
               当前生效：{data.max_steps} · 来源：{runtimeSourceLabel(data.source)}
             </span>
+          </div>
+          {!parsedMaxSteps.ok && (
+            <p role="alert" className="text-meta text-state-danger">
+              {parsedMaxSteps.error}
+            </p>
+          )}
+
+          <label htmlFor={`${baseId}-budget`} className="text-meta text-secondary">
+            上下文预算 override（tokens，留空 = 不设置）
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id={`${baseId}-budget`}
+              type="number"
+              min={CONTEXT_BUDGET_MIN}
+              step={1}
+              value={budgetDraft}
+              placeholder="留空 = 不设置"
+              disabled={saving}
+              aria-invalid={!parsedBudget.ok || undefined}
+              aria-describedby={`${baseId}-budget-hint`}
+              onChange={(event) => {
+                clearNotes();
+                setBudgetDraft(event.target.value);
+              }}
+              className="h-8 w-32 rounded-control border border-rule bg-surface-well px-2 font-mono text-meta tabular-nums text-primary disabled:opacity-50"
+            />
+            <span id={`${baseId}-budget-hint`} className="text-machine text-tertiary">
+              {effectiveBudgetLabel(
+                data.context_token_budget_source,
+                data.context_token_budget
+              )}
+            </span>
+          </div>
+          {!parsedBudget.ok && (
+            <p role="alert" className="text-meta text-state-danger">
+              {parsedBudget.error}
+            </p>
+          )}
+          <p className="max-w-[56ch] text-meta text-tertiary">
+            这里只写文件 override；环境变量生效时输入框保持为空，不会预填。
+            清空输入并保存会清除文件 override。
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="primary"
               onClick={() => void submit()}
-              disabled={!parsed.ok || !dirty || saving}
+              disabled={!dirty || saving}
             >
               {saving ? "保存中…" : "保存"}
             </Button>
           </div>
-          {!parsed.ok && (
-            <p role="alert" className="text-meta text-state-danger">
-              {parsed.error}
-            </p>
-          )}
           {saveError && (
             <p role="alert" className="text-meta text-state-danger">
               {saveError}
