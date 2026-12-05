@@ -133,8 +133,36 @@ describe("pluginsStore (#67 P4-2)", () => {
     const state = usePluginsStore.getState();
     expect(saved).toBe(false);
     expect(state.data?.saved.preset).toBe("full");
-    expect(state.saveError).toContain("未知 preset");
+    expect(state.saveError).toBe("保存失败：未知 preset：bogus");
     expect(state.saving).toBe(false);
+  });
+
+  it("#375: does not double the 保存失败 prefix when the detail already carries it", async () => {
+    getPluginsMock.mockResolvedValue(ok(pluginsData()));
+    await usePluginsStore.getState().refresh();
+    const detail = "保存失败：data/ 不可写；旧文件未被修改（data/plugins.json）。";
+    putPluginsMock.mockResolvedValueOnce({
+      code: 1,
+      detail,
+    } as unknown as ApiResponse<PluginsData>);
+
+    const saved = await usePluginsStore.getState().save({ preset: "minimal", overrides: {} });
+
+    let state = usePluginsStore.getState();
+    expect(saved).toBe(false);
+    expect(state.saveError).toBe(detail);
+    expect(state.saveError.match(/保存失败：/g) ?? []).toHaveLength(1);
+    expect(state.data?.saved.preset).toBe("full");
+
+    // A retry applies the new snapshot and clears the previous failure.
+    putPluginsMock.mockResolvedValueOnce(ok(minimalSnapshot(true)));
+    expect(await usePluginsStore.getState().save({ preset: "minimal", overrides: {} })).toBe(true);
+
+    state = usePluginsStore.getState();
+    expect(state.saveError).toBe("");
+    expect(state.data?.saved.preset).toBe("minimal");
+    expect(state.data?.restart_required).toBe(true);
+    expect(state.saveNote).toContain("已保存");
   });
 
   it("#308 M2: a slow GET cannot overwrite a successful PUT", async () => {
