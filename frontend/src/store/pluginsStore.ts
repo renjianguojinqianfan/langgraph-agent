@@ -39,7 +39,9 @@ function loadFailure(detail: string): string {
 }
 
 function saveFailure(detail: string): string {
-  return detail && detail !== "操作失败" ? `保存失败：${detail}` : "保存失败";
+  if (!detail || detail === "操作失败") return "保存失败";
+  // #375: PluginsWriteError already carries the user-facing prefix.
+  return detail.startsWith("保存失败：") ? detail : `保存失败：${detail}`;
 }
 
 export const usePluginsStore = create<PluginsState>((set, get) => {
