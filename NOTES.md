@@ -10,7 +10,7 @@
 
 **主线 A · LangGraph 框架原理**
 1. ✅ LangGraph 心智模型：State/Node/Edge/Conditional Edge（用 graph.py 真代码）
-2. 状态更新机制：节点返回「部分 state」、reducer、superstep——为 P3 副本语义埋伏笔
+2. 状态更新机制：节点返回「部分 state」、reducer、superstep，为 P3 副本语义埋伏笔
 3. human-in-the-loop：官方 interrupt() 机制（为何依赖 checkpointer）；本项目危险动作由 `policy_rules` + 钩子当场拒
 4. Checkpointer 断点续跑：thread_id / SqliteSaver / P3「每 superstep 传 state 副本」大坑（最佳面试故事）
 
@@ -36,7 +36,7 @@
 
 ## 知识层对接（2026-09-21 起）
 
-讲义的知识源之一是本机笔记库的 agent 模式库。约定：**讲义引用卡片，不复制卡片内容**——
+讲义的知识源之一是本机笔记库的 agent 模式库。约定：**讲义引用卡片，不复制卡片内容**。
 正文只取教学所需的最小对比，完整方案空间、取舍与「何时不用」通过链接与本地路径指向卡片。
 
 | 讲义 | 引用的卡片 |

@@ -31,7 +31,7 @@
 - [MCP Specification](https://modelcontextprotocol.io/specification/2026-07-28)
   协议正典：initialize / list_tools / call_tool / transports。
 
-### 一手教材（本项目自身——最重要的资源）
+### 一手教材（本项目自身，最重要的资源）
 - `backend/core/agent/graph.py` — 全项目唯一一张图（agent / tool / finish），条件边活教材
 - `backend/core/agent/state.py` — AgentState TypedDict，状态建模教材
 - `backend/core/agent/nodes.py` — 三个节点的真实实现（单 loop、两种模式）
