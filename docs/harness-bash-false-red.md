@@ -66,7 +66,7 @@
   "C:\Users\<user>\AppData\Roaming\uv\python\cpython-3.11.15-windows-x86_64-none\python.exe" -m pytest backend/tests/ -q
   ```
 
-  本机在真解释器的 site-packages 放了 cwd 判定的 `sitecustomize.py`，把仓库 venv 的 site-packages 桥接过去——**不能用 `PYTHONPATH`**：MCP 测试会 spawn 子进程，子进程吃的是 `build_child_env` 白名单，环境变量到不了它。删该文件即回退；cwd 判定保证仓库外无副作用。
+  本机在真解释器的 site-packages 放了 cwd 判定的 `sitecustomize.py`，把仓库 venv 的 site-packages 桥接过去。**不能用 `PYTHONPATH`**：MCP 测试会 spawn 子进程，子进程吃的是 `build_child_env` 白名单，环境变量到不了它。删该文件即回退；cwd 判定保证仓库外无副作用。
 
 - **探针二仍假红**（dsh）：限制不认路径，harness 内没有解释器能解。回自己的终端跑，或在 dsh 里用 `danger-full-access`。
 
