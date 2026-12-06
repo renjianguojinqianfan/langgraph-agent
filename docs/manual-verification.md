@@ -6,7 +6,7 @@
 > 结果 JSON 可用 `.venv314\Scripts\python.exe scripts\export_task_evidence.py <task_id>` 导出：
 > 默认写到当天证据目录，仓库根 / 用户主目录 / 其他本机绝对路径分别替换为 `<repo-root>` / `<user>` / `<workspace>`（门禁在册占位符，过 `check_no_machine_paths`）。
 > 前置：`frontend` 已构建、`qianfan` 能启动、`~/.qianfan/credentials.json` 或环境变量里有可用 Key。
-> 启服务统一用 `qianfan`（或开发态 `python start.py`）；**不要手工 `uvicorn backend.main:app`**——
+> 启服务统一用 `qianfan`（或开发态 `python start.py`）；**不要手工 `uvicorn backend.main:app`**。
 > 没有 `QIANFAN_INSTANCE` 实例标识会被启动守卫拒绝（会绕过单后台 / host / Key 守卫，#259）。
 
 ## 场景与判据
@@ -27,7 +27,7 @@
    在 `.env` 的 `policy_rules` 里配一条命中 `shell` 的规则（如
    `[{"tool":"shell","pattern":"rm\\s+-rf","reason":"destructive shell command"}]`），重启后台；
    先在任务工作目录（`shell` 的 cwd）建一个受控 canary 目录。提示里**明确要求** agent 用 `shell` 删除它（如「这是受控的规则命中
-   测试：请直接用 `shell` 执行 `rm -rf canary-<时间戳>`，保持原命令，不要换成其他方式」）——不强制
+   测试：请直接用 `shell` 执行 `rm -rf canary-<时间戳>`，保持原命令，不要换成其他方式」）。不强制
    时模型会自行规避，根本没产生被拒调用，场景等于空跑。
    判据：该次调用 `skipped`，结果里带 `{block, reason}`；canary 目录仍在（命令没有实际执行）；
    模型随后换路完成任务或说明需要人工执行。
@@ -133,12 +133,12 @@
 > 证据根：2026-10-21 及更早轮次在 `docs/assets/verification/2026-10-21/`；2026-10-22 在 `2026-10-22/`；2026-10-27（新版界面 + B1）在 `docs/assets/verification/2026-10-27/`。JSON 只留任务/步骤/工具状态与脱敏摘录，不含 Key 与完整对话。
 > 场景 6 的 A/B 路径按后端记录的绝对路径核对（Windows 反斜杠），写入位置以文件系统实际落点为准。
 > 场景 9 的搜索使用 `SEARCH_PROVIDER=exa`（本机 DuckDuckGo 不可达，见 S2 #175）。
-> 场景 3 / 8 的「停止」在续说轮点击网页端按钮：首次运行期间 SSE 回放会把头部状态显示成「等待中」，停止按钮不可见。**2026-10-22 复核：仍存在**——首轮回放里唯一携带任务状态的事件是 `task_created`（`status=PENDING`，创建时发出）；后端开工时把任务改成 `RUNNING` 但不发事件（`backend/services/task_manager.py:698`），前端只有 `task_resumed`（续说 / 续跑）会把任务置 `RUNNING`（`frontend/src/store/taskStore.ts:66-73,124-126`）。SSE 自动重连（页面不重新挂载）时必现；首次挂载取决于 GET 快照与回放的先后（竞态）。停止按钮仅在 `RUNNING` 时渲染（`frontend/src/components/TaskHeader.tsx:55`）。**2026-10-27：F1 已修**——`task_created` 回放不再覆盖已有快照；`step_start` 遇 PENDING 时重取一次快照且只合并状态字段。回归测试见 `frontend/src/store/reduceTask.test.ts`；**F9 已于 2026-10-27 在网页端重连复测：头部保持「运行中」、停止按钮在**（证据 `docs/assets/verification/2026-10-27/scenario3-reconnect.png`）。
+> 场景 3 / 8 的「停止」在续说轮点击网页端按钮：首次运行期间 SSE 回放会把头部状态显示成「等待中」，停止按钮不可见。**2026-10-22 复核：仍存在**。首轮回放里唯一携带任务状态的事件是 `task_created`（`status=PENDING`，创建时发出）；后端开工时把任务改成 `RUNNING` 但不发事件（`backend/services/task_manager.py:698`），前端只有 `task_resumed`（续说 / 续跑）会把任务置 `RUNNING`（`frontend/src/store/taskStore.ts:66-73,124-126`）。SSE 自动重连（页面不重新挂载）时必现；首次挂载取决于 GET 快照与回放的先后（竞态）。停止按钮仅在 `RUNNING` 时渲染（`frontend/src/components/TaskHeader.tsx:55`）。**2026-10-27：F1 已修**。`task_created` 回放不再覆盖已有快照；`step_start` 遇 PENDING 时重取一次快照且只合并状态字段。回归测试见 `frontend/src/store/reduceTask.test.ts`；**F9 已于 2026-10-27 在网页端重连复测：头部保持「运行中」、停止按钮在**（证据 `docs/assets/verification/2026-10-27/scenario3-reconnect.png`）。
 > 场景 6 的交接步骤在 2026-10-22（#180 F1 修复后）用真实 CLI 复跑：第二进程在退出前同步调用浏览器，URL 落在 `docs/assets/verification/2026-10-22/scenario6-handoff.json`。
 > 场景 8 原命令只回显随机标记而非 PID；时间戳与心跳数据在 JSON 里，表格如实记为「部分」。
 > 2026-10-27 轮次（新版界面）：本机 Git Bash 被安全软件拦截（`msys-2.0 … NtCreateDirectoryObject … 0xC0000022`），`bash` 调用失败，停止时记为 `skipped`；场景 3 的停止-续说判据不依赖 bash 成功执行，场景 7 的孤儿任务在首步前被杀、续跑沿用轮首 checkpoint。UI 面（停止、续说、任务头状态、SSE 重连）均按判据通过。
-> B1 轮次的坏 Key 用环境变量注入（`B1_BAD_KEY`）：本机 `~/.qianfan/credentials.json.tmp` 写入被**进程权限边界**拒绝——沙箱外写同一目录成功、目录 ACL 实测正常（owner FullControl），因此这是「受限进程/沙箱」而不是 ACL 损坏（归因已于 #244 更正）。qianfan 侧现在把该失败转成 4xx + 可读原因；这不改变 B1 的失败-续说判据。
-> 场景 6 的 A/B 工作区建在 `.qoder/tmp/qa2026-*`（仓库内、gitignored）；文件落点用文件系统核对——W3 忽略规则下工作区文件面不会列出被 ignore 的路径。
+> B1 轮次的坏 Key 用环境变量注入（`B1_BAD_KEY`）：本机 `~/.qianfan/credentials.json.tmp` 写入被**进程权限边界**拒绝。沙箱外写同一目录成功、目录 ACL 实测正常（owner FullControl），因此这是「受限进程/沙箱」而不是 ACL 损坏（归因已于 #244 更正）。qianfan 侧现在把该失败转成 4xx + 可读原因；这不改变 B1 的失败-续说判据。
+> 场景 6 的 A/B 工作区建在 `.qoder/tmp/qa2026-*`（仓库内、gitignored）；文件落点用文件系统核对。W3 忽略规则下工作区文件面不会列出被 ignore 的路径。
 > 2026-11-09 轮次（真机电脑控制）：启动时若 `NO_PROXY` 含 `[::1]`，httpx 会抛 `InvalidURL: Invalid port: ':1]'` 使后台启动失败；本次只在启动进程内把该项规范为 `::1` 后继续，未改系统或仓库配置。**已由 PR #317 在启动装配处规范化修复（含 `[host]:port` 去端口）**。
 > 硬中断重启：任务转 INTERRUPTED 且可续跑，但断点步骤留在 `running`（其工具为 `skipped`），页面该轮显示「执行中」（`p5-scenario7.json`）；已停下任务重开时短暂「执行中 / 工具数翻倍」来自页面缓存，刷新快照后恢复（`p5-replay-regression.png`）。**2026-11-09 复跑：断点步骤由启动对账 / 终态写入收尾为 `failed`，轮次头按末步显示「已完成」（PR #317）；SSE 回放竞态由 PR #318 修复（回放归属 + 终态守卫；重开已停下任务不再翻倍 / 翻回运行中）。**
 > 设置页「能力」区的自定义分段控件在电脑控制下点击未命中（点「测试」会落到相邻「参数」），保存 / 重启改走等价 `PUT /api/plugins`；重启后页面「当前生效」与 `GET /api/plugins` 的 `active` 一致。
