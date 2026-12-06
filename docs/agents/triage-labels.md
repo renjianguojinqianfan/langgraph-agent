@@ -1,4 +1,4 @@
-# Triage Labels
+# Triage labels
 
 The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
 
@@ -32,7 +32,7 @@ Pre-existing non-triage labels that stay in use alongside these: `bug`,
 `python`, `javascript`, `good first issue`, `help wanted`, `question`,
 `duplicate`, `invalid`, `accessibility`.
 
-`ready-for-agent` is the load-bearing one in this repo's workflow: an issue
+`ready-for-agent` is the most critical one in this repo's workflow: an issue
 carrying it means the spec is settled and an agent session may start
 implementing without further clarification.
 

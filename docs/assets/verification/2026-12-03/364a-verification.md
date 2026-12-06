@@ -18,7 +18,7 @@
 | 4 | 用户主动停止无专用通知 | `143e06be23e744dea7841947017a531e`（mock） | **通过**：`stop_reason=user_stop`；无未完成块 / 继续按钮；稳定后轮头「已完成」，`final_answer` 为空 | [user-stop](364a-user-stop.jpeg) |
 | 5 | 正常轮末仍是「已完成」，回答原样显示 | `3381e9acf34d47ab8b762cfa2774524a`（mock） | **通过**：`stop_reason=round_end`；回答显示 1 次；无系统收尾 | [round-end](364a-round-end.jpeg) |
 | 6 | 旧任务无 `stop_reason` / 无 `final_answer` 回退 | `364a0000000000000000000000000001` / `...0002`（合成旧记录，真实后端加载） | **通过**：末步 `done` → 「已停下」；末步 `failed` → 「处理失败」；均无未完成块 / 继续 | [legacy-done](364a-legacy-done.jpeg) / [legacy-failed](364a-legacy-failed.jpeg) |
-| 7 | resume 409 可读、不自动重试、任务与停因不变 | `7939576101874e5bac9dca7a8f35f309`（mock，删掉隔离 checkpoint 后重启） | **通过**：可见 `role=alert` 的 “no checkpoint found…”；只有 1 次 resume 请求；仍 `INTERRUPTED`、`stop_reason=step_budget` | [resume-409](364a-resume-409.jpeg) |
+| 7 | resume 409 可读、不自动重试、任务与停因不变 | `7939576101874e5bac9dca7a8f35f309`（mock，删掉隔离 checkpoint 后重启） | **通过**：可见 `role=alert` 的 "no checkpoint found…"；只有 1 次 resume 请求；仍 `INTERRUPTED`、`stop_reason=step_budget` | [resume-409](364a-resume-409.jpeg) |
 | 8 | 键盘 / 读屏：继续可达、有名称、焦点可见、不抢焦点 | `bae296ef8ed448728b17877f4301fb47` | **通过**：Tab 6 步到达「继续」；原生 button、可访问名「继续」；`:focus-visible` 2px 实线环；42×28；加载时焦点在 BODY，未被通知抢走 | [keyboard-focus](364a-keyboard-focus.jpeg) |
 
 ## 真实模型
