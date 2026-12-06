@@ -12,7 +12,7 @@ status: accepted
 
 ADR 0009 定了「`qianfan` 一条命令启动」，但没有回答「在哪儿干活」「用哪个模型」：
 
-- 工作区固定在仓库里的 `data/artifacts`（`backend/config.py:59-60` 的 `data_dir` / `artifacts_dir` 与 `:128-133` 的派生路径，按 `PROJECT_ROOT` 解析），没有办法指到别处——要在自己的项目里用，得先把项目拷进去。
+- 工作区固定在仓库里的 `data/artifacts`（`backend/config.py:59-60` 的 `data_dir` / `artifacts_dir` 与 `:128-133` 的派生路径，按 `PROJECT_ROOT` 解析），没有办法指到别处：要在自己的项目里用，得先把项目拷进去。
 - 所有任务混在一个 `data/tasks.json` 里；每个进程启动时读一次、每次保存整份覆盖（`backend/services/persistence.py:44,81-95`），两个进程共用就会互相吃掉任务。
 - 模型只认 `.env` 里的一套，启动时读一次（`config.py:200-203` 的 `lru_cache`），全进程一个客户端（`backend/services/task_manager.py:199`），网页上没有任何设置面。
 
@@ -23,7 +23,7 @@ ADR 0009 定了「`qianfan` 一条命令启动」，但没有回答「在哪儿�
 1. **工作区 = 启动目录，并且属于任务**：在哪个目录敲 `qianfan`，新任务就在哪个目录读写、跑 bash、读那里的 `AGENTS.md` 与技能目录。目录记在任务上：续说时回到任务自己的目录（界面标明是哪个目录），目录不在了就只能看。不加 `--workspace` 参数（先 `cd`）。MCP 服务仍是整个后台共用一份，工作目录是后台的启动目录、不随任务切换（`backend/core/mcp/client.py:48,202`），README 写明。先例：pi 取启动目录（`packages/coding-agent/src/main.ts:594`）、codex 无 `--cd` 时取当前目录（`codex-rs/cli/src/cloud_config.rs:42`）。
 2. **历史列表默认只列当前目录的任务，可切「全部」**。先例：pi 选择器默认「Current Folder」可切「All」（`session-selector.ts:131,713`）、codex `resume` 默认按目录过滤、`--all` 看全部（`cli/src/main.rs:360-362`）、opencode 默认按当前子路径（`packages/tui/src/context/sync.tsx:160-172`）。旧任务没有目录字段，统一记为仓库的 `data/artifacts`。
    **修订（2026-11-18，[ADR 0013](0013-kernel-simplification.md) 决策 1）**：旧任务没有目录字段时的
-   `data/artifacts` 回填随兼容断代退役——旧记录被明确拒绝且原文不变；新建任务省略目录仍由发起入口的
+   `data/artifacts` 回填随兼容断代退役：旧记录被明确拒绝且原文不变；新建任务省略目录仍由发起入口的
    工作目录确定（新建默认值不是旧记录回填）。
 3. **一台机器共用一个后台**：第二次敲 `qianfan` 发现已有后台在跑，就把浏览器开到它、定位到新目录，不另起进程；`tasks.json` 因此始终只有一个写入者。关掉启动它的终端 = 所有任务停下（之后可续跑）。先例：codex 共享后台发现已运行即报 `AlreadyRunning`（`app-server-daemon/src/lib.rs:408-418`）、opencode 从 v1 的「每次一个服务」改成 v2 的共享服务（`cli/src/server-process.ts:152-169`）。端口默认 8000、`--port` 可改，被别的程序占用就报错提示；`--no-browser` 关自动开浏览器。
    **修订（2026-11-18，[ADR 0013](0013-kernel-simplification.md) 决策 2）**：后台改为独立进程持有
@@ -43,7 +43,7 @@ ADR 0009 定了「`qianfan` 一条命令启动」，但没有回答「在哪儿�
    - **7.5 子代理与 trace**：子代理跟随父任务的模型；trace 每次调用记下所用模型。
    - **7.6 先例**：dsh（`packages/client/ui-model-selection/README.md:14`）、opencode（`packages/opencode/src/session/prompt.ts:663-687`）、pi（`src/core/agent-session.ts:637`）都是「全局默认 + 会话中途可换」。
    〔2026-11-07 由 [ADR 0011](0011-model-config-two-protocols.md) 修订：协议扩为 OpenAI 兼容 + Anthropic；Provider + 模型目录与其余语义不变。〕
-8. **Key 两种来源都留**：每套配置可以引用一个环境变量名（界面显示「已设 / 未设」），也可以在界面里粘贴，存进**仓库外**的 `~/.qianfan/credentials.json`；先用粘贴的那份，没有再读环境变量。环境变量只读启动时继承的那份。模型配置清单本身（不含 Key）存在仓库 `data/` 里。先例：dsh 凭据文件 > 启动时环境变量（`packages/credentials/credentials-local/README.md:71-78`）、pi `auth.json` > 环境变量（`docs/models.md:23`）、opencode `auth.json`（`packages/opencode/src/auth/index.ts:10,79`）——三家都允许落盘明文，都没用系统钥匙串。
+8. **Key 两种来源都留**：每套配置可以引用一个环境变量名（界面显示「已设 / 未设」），也可以在界面里粘贴，存进**仓库外**的 `~/.qianfan/credentials.json`；先用粘贴的那份，没有再读环境变量。环境变量只读启动时继承的那份。模型配置清单本身（不含 Key）存在仓库 `data/` 里。先例：dsh 凭据文件 > 启动时环境变量（`packages/credentials/credentials-local/README.md:71-78`）、pi `auth.json` > 环境变量（`docs/models.md:23`）、opencode `auth.json`（`packages/opencode/src/auth/index.ts:10,79`）；三家都允许落盘明文，都没用系统钥匙串。
 9. **Coding Plan 不做预设**：百炼、智谱、火山方舟的 Coding Plan 条款禁止在自建客户端 / 应用后端里调用（违规可能停订阅、封 Key），Kimi Code 仅限交互式使用且禁止伪造客户端标识；只有 MiniMax M Plan 写明任意 OpenAI / Anthropic 协议工具可用。用户可以用「自定义」自行填写，后果自担；README 写明原因。
 10. **前端先保后端**：本章沿用现有样式，只做最小接线（工作区文件列表、计划区原文显示 + 整份编辑、「当前目录 / 全部」切换、任务目录标注、模型设置页、输入框旁的模型下拉）。Markdown 排版、[beautiful-ui](https://github.com/slev12397/beautiful-ui)、#54 重设计放下一章一起定。〔2026-11-03 #262 注：计划区改渲染 Markdown 已由 #54 / F 系列落地，见 [`frontend-design.md`](../frontend-design.md) §4 `PlanPane`；本条的「原文显示」只描述本章当时的最小接线。〕
 11. **文档治理**：README 只用中文，形如「是什么 + 一条命令 + 一张截图」。过时文档移到 `docs/archive/`、同 PR 改掉仓库内引用（issue 里的外链会断，已接受）；ADR 不移动，退役的原地加标记。全量文档审计单开一张票，排在 C7 之后。
@@ -85,14 +85,14 @@ ADR 0009 定了「`qianfan` 一条命令启动」，但没有回答「在哪儿�
 
 ## 三笔账（明说的代价）
 
-1. **安全**：工作区从仓库里的沙箱目录变成你真实的项目，bash 与写工具直接作用在项目上，撤销靠 git；粘贴进界面的 Key 以明文落在 `~/.qianfan/`，模型用 bash 能读到——这是 pi / opencode / dsh 的共同立场，README 写清。
+1. **安全**：工作区从仓库里的沙箱目录变成你真实的项目，bash 与写工具直接作用在项目上，撤销靠 git；粘贴进界面的 Key 以明文落在 `~/.qianfan/`，模型用 bash 能读到，这是 pi / opencode / dsh 的共同立场，README 写清。
 2. **复杂度**：任务多两个字段（目录、模型）；后台要同时服务多个目录；单实例要有锁文件与交接，进程崩溃后要能识别残留的锁。
 3. **订阅**：手上的 Coding Plan 多半不能合规地用在 qianfan 上，只能用按量 Key 或 MiniMax M Plan。
 
 ## 重开条件
 
-- 给别人用、跨平台或打包 exe——属分发那一章，另起 ADR。
+- 给别人用、跨平台或打包 exe：属分发那一章，另起 ADR。
 - 要支持 Anthropic 原生协议（**已由 [ADR 0011](0011-model-config-two-protocols.md) 达成**，2026-11-07）或账号订阅登录（OAuth，仍未做）。
 - 某家 Coding Plan 条款放开第三方客户端，再议预设。
-- 需要多个后台并行（例如不同端口各跑一套）——先换掉 `tasks.json` 的单写者存储。
+- 需要多个后台并行（例如不同端口各跑一套）：先换掉 `tasks.json` 的单写者存储。
 - 工作区要回到「固定沙箱目录」，或计划文件要搬出工作区。

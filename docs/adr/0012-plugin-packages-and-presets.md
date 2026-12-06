@@ -14,7 +14,7 @@ status: accepted
 
 #67 是「最简 agent 一章」之后的下一章占位票，材料指向
 `docs/capability-registry-rescope.md` G-6 与 §0.2：参照 DSH 的插件可启停能力，
-内置几套固定预设；「关」必须是真关——不留工具、不往上下文里加东西；只装本仓
+内置几套固定预设；「关」必须是真关：不留工具、不往上下文里加东西；只装本仓
 自己的代码，插件不当沙箱。旧 spec `capability-package-architecture.md` 里的
 件清单 / 语义核内容已随 ADR 0008、0009 退役，本片按新 spec 重定形态。
 
@@ -52,7 +52,7 @@ P4-1 只交付静态声明 + 装配 + 三个预设的真关；`data/plugins.json
 
    预设：`minimal` = files + bash；`research` = files + bash + skills +
    web-search + subagent + mcp；`full` = 全部（**默认，与 #67 前行为等价**）。
-4. **真关的定义（D-55）**：包关闭后——不实例化对应工具、不进工具 schema、不进
+4. **真关的定义（D-55）**：包关闭后，不实例化对应工具、不进工具 schema、不进
    dispatch 面、不往上下文 / 注入里加片段、不连接 MCP。**不承诺「模块不被
    import」**：import 是 Python 的加载形态，不是能力面；真关约束的是实例化与接线。
    `explore` / `execute` 两个子代理 tier 常量**零改动**；子代理实际面 =
@@ -87,7 +87,7 @@ P4-1 只交付静态声明 + 装配 + 三个预设的真关；`data/plugins.json
    固定临时名。`GET /api/plugins` 的 `active.tools` 是实际装配面（含 legacy 开关与已连接
    的 MCP 动态工具），与 `TaskManager` 共用同一个 pure 派生 helper。P4-3 已补三预设 ×
    overrides 的**面快照**、**文件配置的关闭面端到端**（schema / dispatch / 注入 / MCP /
-   子代理面）与文档对账——无新增决策；#67 到此交付完成（真机手测归 P5-1）。
+   子代理面）与文档对账，无新增决策；#67 到此交付完成（真机手测归 P5-1）。
 
 ## 与既有 ADR 的关系
 
