@@ -78,6 +78,13 @@ repos:
         files: ^(.*\.md$|docs/.*\.(json|txt)$|lessons/|scripts/check_no_machine_paths\.py$|backend/tests/test_no_machine_paths\.py$|\.pre-commit-config\.yaml$)
         pass_filenames: false
 
+      - id: straight-quotes
+        name: 弯引号清零（tracked Markdown 无 curly quotes；archive/verification/.agents/skills 豁免）
+        entry: .venv314/Scripts/python.exe scripts/check_straight_quotes.py
+        language: system
+        files: ^.*\.md$
+        pass_filenames: false
+
       - id: sse-event-gate
         name: SSE 事件词汇表四址对齐（#92 的机械门；npm 包装在 git-bash 不可靠，直调同一脚本）
         entry: node frontend/scripts/check-sse-event-registry.mjs
