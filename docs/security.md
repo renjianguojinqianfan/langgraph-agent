@@ -22,7 +22,7 @@
   环境变量名（如 `LLM_API_KEY` / `DASHSCOPE_API_KEY`，只读启动时继承的那份）。
   `.env` 的 `llm_api_key` 保持**留空**；不进仓库、日志、trace、SSE；接口只回 `key_set` /
   `key_source`（已设 / 未设 + 来源），不回 Key 本身。
-- **明文落盘的决策**：ADR 0010 决策 8——与 dsh / pi / opencode 同类取舍，不做系统钥匙串。
+- **明文落盘的决策**：ADR 0010 决策 8 与 dsh / pi / opencode 是同类取舍，不做系统钥匙串。
   已知风险：同账号进程可读；本仓 `shell` 工具也能读（ADR 0009 修订如实写）。
   缓解手段是运行隔离（§4）与轮换（下条），不是假装文件读不到。
 - **轮换 / 泄露处置**：① 去供应商控制台**吊销并换新 Key**；② 界面重粘（或换环境变量）；
@@ -33,15 +33,15 @@
   与 `data/` 其他运行态一样**只留在本地、不入库、不打包**；任务删除与启动对账负责清理；
   排查泄露时把它和 `data/logs/`、`data/traces/` 一起检查。
 - **子进程环境**：`shell` 工具与 MCP stdio 子进程都不继承完整父环境，只拿白名单里的变量
-  （`backend/utils/sandbox.py`）——因此**环境变量里导出的** LLM / 云 Key 与执行器标记不会
+  （`backend/utils/sandbox.py`），因此**环境变量里导出的** LLM / 云 Key 与执行器标记不会
   进入子进程。MCP 侧另由 mcp SDK 合并它自己文档化的默认安全清单
   （`DEFAULT_INHERITED_ENV_VARS`，不含凭证），测试把两者并集钉成「只拿到这些」。
   这挡的是「继承」，不是读文件：同账号子进程仍可读明文落盘的 Key（见上两条）与 Linux 的
   `/proc/$PPID/environ`。Windows 上传给 npm / npx 的 `APPDATA` / `LOCALAPPDATA` 也可能让
   MCP server 定位到含私有 registry 凭证的 `npmrc`；这不改变「非安全边界」的定位。
   第三方 MCP server 需要额外变量（含代理 / 私有 registry / CA）时，只能在
-  `mcp_servers[].env` 里显式声明——这是唯一通道（#254）。
-- **出站请求（模型发现，#243 P2-2 D-34 / #352）**：两条发现路径——已保存 Provider 的
+  `mcp_servers[].env` 里显式声明，这是唯一通道（#254）。
+- **出站请求（模型发现，#243 P2-2 D-34 / #352）**：两条发现路径。已保存 Provider 的
   `POST /api/providers/{id}/models/discover` 只对该 Provider **自己配置的** `base_url` 发一次
   `GET <base_url>/models`，带该 Provider 的 Key；未保存草稿的 `POST /api/providers/discover`
   用请求体里的地址与表单 Key（留空回退环境变量，两者都没有时不发 `Authorization`），不接收
@@ -57,7 +57,7 @@
 公开仓库里的 Markdown、截图、验证证据都按**公开信息**处理。硬规则：
 
 - 不得出现**真实用户名 / 家目录 / 个人笔记路径 / 本机绝对路径**、主机名、内网地址、一次性工作稿内容；
-  占位符形态按下一条的清单写（`C:\Users\<user>` 是**合规示例**，不是违例——别把它读成禁止形态）。
+  占位符形态按下一条的清单写（`C:\Users\<user>` 是**合规示例**，不是违例，别把它读成禁止形态）。
 - 文档一律用占位符：`<repo-root>` / `<workspace>` / `<tmp>` / `<knowledge-base>` / `<user>` /
   `<git-root>` / `<python-install>` / `<personal-notes>`（后三个为 #262 补：Git 安装根 /
   独立 Python 安装根 / 个人笔记库根；门禁的放行清单与本行逐字一致）。
@@ -66,15 +66,15 @@
   `no-machine-paths` 提交钩子与离线套件调用；扫描全部 tracked Markdown、`docs/` 下验证证据
   （.json / .txt）、tracked `lessons/`（含 HTML）与 `.pre-commit-config.yaml` 自身，命中
   「绝对路径且机器特有」即红。放行面是
-  **确切清单**而非形态猜测：① 首个占位符之前的机器特有段全是通用根——`C:\Users\<user>` 放行，
+  **确切清单**而非形态猜测：① 首个占位符之前的机器特有段全是通用根，`C:\Users\<user>` 放行，
   用户名写真实值、占位符只跟在后面的形态照样红（PR #283 返工实证的绕过形态，由
   `backend/tests/test_no_machine_paths.py` 的表驱动红绿矩阵锁定）；`..` 段与「占位符/省略号 +
   真实尾巴」两类洗白形态同样红；② 四个系统根（Windows / Program Files /
   Program Files (x86) / ProgramData，按带空格完整前缀切分，git-bash `/c/Windows` 同形态）；
-  ③ 孤行省略号（`C:\...`，后面不能再跟东西）——所以新写的真实路径（另一个盘符检出目录、另一个用户名的主目录）照样红。
-  该测试还断言扫描面的**成员结构**（根 Markdown / docs / retros / lessons / 证据各有一名成员在面内，代码不在面内），并对全仓 docs 面跑一次零发现（CI 随离线套件强制执行）；AGENTS.md 触发行与扫描面的一致性由**人工保持**——门禁脚本自身是权威，测试不解析自然语言触发行（那会是脆弱的第二真相源）。
+  ③ 孤行省略号（`C:\...`，后面不能再跟东西），所以新写的真实路径（另一个盘符检出目录、另一个用户名的主目录）照样红。
+  该测试还断言扫描面的**成员结构**（根 Markdown / docs / retros / lessons / 证据各有一名成员在面内，代码不在面内），并对全仓 docs 面跑一次零发现（CI 随离线套件强制执行）；AGENTS.md 触发行与扫描面的一致性由**人工保持**：门禁脚本自身是权威，测试不解析自然语言触发行（那会是脆弱的第二真相源）。
   代码不在扫描面：路径边界测试本来就要内嵌绝对路径输入（如临时目录下的文件）。
-- **与「历史快照不改」的边界**：暴露面清理优先于快照冻结——`docs/archive/` 只做占位符替换、
+- **与「历史快照不改」的边界**：暴露面清理优先于快照冻结。`docs/archive/` 只做占位符替换、
   不改语义（2026-10-24 已做一轮；规则出处见 `docs/agents/workflow.md` 步 5）。
 - 验证证据（`docs/assets/verification/`）落库前必须脱敏：用户名、用户配置目录、本机绝对路径
   改成占位符（2026-10-24 已对 10 个 JSON 与 `qianfan-ui.png` 做了一轮）。
@@ -96,13 +96,13 @@
   里跑；不要用带敏感凭据的账户跑不可信内容。
 - **收口**：服务只留回环（默认 `127.0.0.1`），端口不做转发 / 内网暴露。`host` 非回环（如 `0.0.0.0`）
   在启动期直接拒绝（#259），所以「临时对外暴露」只能走受控端口转发；真要做时按序：
-  ① 开 `auth_enabled=true` 并换掉占位 token——空 / 占位会**拒绝启动**，启动日志明示认证状态
+  ① 开 `auth_enabled=true` 并换掉占位 token，空 / 占位会**拒绝启动**，启动日志明示认证状态
   （#254 / #271，`TokenIssuer` 构造亦 fail-closed）；② 浏览器原生例外端点只有
   `GET /api/tasks/{id}/events`（EventSource 不能设 header）与
   `GET /api/tasks/{id}/files/download`（`<a href>` 导航不能设 header）接受 `?token=`，
-  其余端点一律只认 `Authorization: Bearer`（带 `?token=` 也是 401，#271 D-46；`GET /health` 公开——就绪探针不认证）；
-  ③ uvicorn access log 已装脱敏 filter，query 里的 `token=...` 输出为 `token=***`——
-  按参数名解码后判定，URL 编码形态（`%74oken=...`）与大小写变体同样打码，其它 query
+  其余端点一律只认 `Authorization: Bearer`（带 `?token=` 也是 401，#271 D-46；`GET /health` 公开，就绪探针不认证）；
+  ③ uvicorn access log 已装脱敏 filter，query 里的 `token=...` 输出为 `token=***`，
+  按参数名解码后判定：URL 编码形态（`%74oken=...`）与大小写变体同样打码，其它 query
   参数与编码逐字节保留（#271 D-47 / 返工 H1）；④ 仍按 `README`「这不是安全边界」理解：
   同机进程可直接打 API。
 - **兜底**：危险动作规则表是最后一道机械闸，不是完整防护；删条目 = 放行该类动作，加规则按
