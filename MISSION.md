@@ -1,7 +1,7 @@
 # Mission: 借 langgraph-agent 项目拿下校招/实习 Offer，并真正掌握 LangGraph 与 Agent 工程
 
 ## Why
-用户是校招/实习求职者，简历核心项目是 langgraph-agent（LangGraph 自主任务 Agent 平台）。目标有二：(1) 面试中能自信、有深度地讲述本项目并扛住追问，拿到 Offer；(2) 借这个项目真正掌握 LangGraph 框架与 Agent 工程的通用知识——知识能迁移到任何框架、任何岗位，而不只是背下这一个仓库。
+用户是校招/实习求职者，简历核心项目是 langgraph-agent（LangGraph 自主任务 Agent 平台）。目标有二：(1) 面试中能自信、有深度地讲述本项目并扛住追问，拿到 Offer；(2) 借这个项目真正掌握 LangGraph 框架与 Agent 工程的通用知识，这些知识能迁移到任何框架、任何岗位，而不只是背下这一个仓库。
 
 ## Success looks like
 - 能 3 分钟 STAR 讲清项目，并扛住高频追问：「为什么用 LangGraph 而不是自己写循环」「最大的技术挑战」「并发模型是什么」「LLM 应用怎么测试」

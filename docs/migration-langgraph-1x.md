@@ -36,9 +36,9 @@
   `aiosqlite` 与 `sqlite-vec` 现在是 checkpoint-sqlite 3.1.1 自己声明的硬依赖
   （`Requires-Dist: aiosqlite>=0.20, sqlite-vec>=0.1.6`），会随正常安装到位，
   因此 requirements.txt 里那行手写的 `aiosqlite`（注释还写着 "--no-deps install"）
-  已过期，一并删除——只有 mcp 走 `--no-deps`。
+  已过期，一并删除。只有 mcp 走 `--no-deps`。
 
-`pip check` 唯一告警是 `mcp 1.29.0 要求 uvicorn>=0.31.1，实装 0.30.6` —— **迁移前就存在**，
+`pip check` 唯一告警是 `mcp 1.29.0 要求 uvicorn>=0.31.1，实装 0.30.6`，**迁移前就存在**，
 是 AGENTS.md「mcp 用 `--no-deps` 装、不升级 uvicorn/starlette」的既定代价，不是本次引入。
 
 > **2026-11-14 复核补注（不改写上文快照）**：uvicorn 已抬到 `>=0.54.0,<0.55`，与 mcp 元数据不再冲突；
@@ -49,7 +49,7 @@
 
 `langchain` / `langchain-openai` / `langchain-core` 在全仓库 **0 处 import**（`langchain`
 字样只出现在注释与 requirements 自身）。但 `langchain-core<0.3`
-与 langgraph 1.2.11 的 `langchain-core>=1.0` **直接冲突**——留着它们不是"无用"，而是
+与 langgraph 1.2.11 的 `langchain-core>=1.0` **直接冲突**：留着它们不是"无用"，而是
 让升级在解析阶段就失败。删除是升级的前置条件。
 
 ## 2. 旧 checkpoint 快照兼容性：A/B 实测（本次迁移最关键的假设验证）
@@ -97,7 +97,7 @@ for tid in thread_ids:                      # 每个 thread 的最新快照
 
 **结论：3.1.1 + checkpoint 4.2.0 能无损读回 2.0.11 写的快照；"serde 不兼容"这条钉版理由
 在读回层不成立。** 两个版本的 `setup()` 建表 SQL 逐字符相同（都没有 schema 版本表），
-序列化器同为 `JsonPlusSerializer`（msgpack），所以这个结果并不意外——但它是被测出来的，
+序列化器同为 `JsonPlusSerializer`（msgpack），所以这个结果并不意外，但它是被测出来的，
 不是被假设的。
 
 ### 2.3 那为什么仍然作废旧快照？
@@ -110,7 +110,7 @@ delta channel、`durability` 分级、`Send`/`Command` 路径），"用 1.x 的�
 
 1. 证明它需要构造跨版本的真实中断-续跑场景，成本高于收益；
 2. `data/` 是纯运行时数据（不入库、可随时重建），作废的代价接近零；
-3. 一旦赌错，失败模式是**静默腐蚀 resume 状态**——最难查的一类。
+3. 一旦赌错，失败模式是**静默腐蚀 resume 状态**，最难查的一类。
 
 所以按 spec 决策：**声明作废 + 启动检测 + 拒绝挂载 + 不做自动迁移**，理由从"serde 坏了"
 （已被实测推翻）改成"跨大版本的执行位置等价性未证明，而数据可弃"（诚实且可辩护）。
@@ -118,7 +118,7 @@ delta channel、`durability` 分级、`Send`/`Command` 路径），"用 1.x 的�
 ### 2.4 检测标记为什么是 `PRAGMA user_version`
 
 上游没有留任何版本痕迹（无 migrations 表、schema 相同、`type` 列同为 `msgpack`），
-所以"旧格式"无法从上游数据结构里识别——**标记必须由我们自己写**。候选里
+所以"旧格式"无法从上游数据结构里识别，**标记必须由我们自己写**。候选里
 `PRAGMA user_version` 最合适：sqlite 头里的一个整数，`SqliteSaver` 从不读写它，
 `executescript` 建表不会重置它，且不需要我们新增表（新增表会与上游 `CREATE TABLE
 IF NOT EXISTS` 的假设共存，多一处耦合面）。
@@ -147,12 +147,12 @@ IF NOT EXISTS` 的假设共存，多一处耦合面）。
   之后的旧代码无条件信任未来版本的库，方向与其他三行相反。
 
 检测连接用 `mode=ro` 打开，这是硬要求而不是洁癖：对 WAL 库而言，**最后一个关闭的
-读写连接**会触发 sqlite 把 `-wal` 折回主库并删除 `-wal`/`-shm`——也就是说「决定拒绝它」
+读写连接**会触发 sqlite 把 `-wal` 折回主库并删除 `-wal`/`-shm`。也就是说「决定拒绝它」
 这个动作本身会改写被拒文件，把运维事后拿旧栈取证的现场毁掉（而崩溃遗留 `-wal`
 恰好就是 P3 关心的场景）。§2.1 的 A/B 探测用的就是 `mode=ro`，生产代码必须同一标准。
 
 拒绝挂载 = `self._checkpointer = None` + ERROR 级日志，**不是**拒绝启动：服务照常起，
-新任务照跑**第一轮**——但没有 checkpointer，resume 与「续说」都走占位符「no checkpoint → 409」
+新任务照跑**第一轮**，但没有 checkpointer，resume 与「续说」都走占位符「no checkpoint → 409」
 路径（`_has_checkpoint()` 对全部 thread 返回 False）。也就是说「新任务不受影响」**不成立**：
 移走被拒的库之前，连升级后新建的任务都不能接着跑。日志文案按 kind 分支，因为两类原因需要
 **相反**的补救动作：
@@ -163,7 +163,7 @@ IF NOT EXISTS` 的假设共存，多一处耦合面）。
 
 打标写入本身也包在 try/except 里：迁移前的构造函数不写盘，坏库只会让单个任务在
 `run()` 里失败；打标一旦被只读目录 / 属主不一致的容器挂载 / 磁盘满挡下又不接住，
-就会变成整个 FastAPI 起不来——那是比迁移前更差的降级。
+就会变成整个 FastAPI 起不来，那是比迁移前更差的降级。
 
 ## 3. API 面盘点与破坏面实测
 
@@ -190,7 +190,7 @@ IF NOT EXISTS` 的假设共存，多一处耦合面）。
 `invoke/get_state/get_tuple` 语义不变，`recursion_limit` 仍走 config。
 
 **这决定了"重写"的性质**：不是修兼容性（没有东西坏），而是把 2024 年的写法换成 1.x
-的惯用写法——否则代码库教的是过期范式，而"跑在新版上"只是数字变化。
+的惯用写法。否则代码库教的是过期范式，而"跑在新版上"只是数字变化。
 
 ## 4. 编排层重写清单（1.x idioms）
 
@@ -239,7 +239,7 @@ spec 的选择规则：优先 durability；仅当 spike 证明 typed streaming v
 - 本项目的执行形态是「后台线程 + `graph.invoke()` + 自建 `EventBus` → SSE」。事件由
   **节点内部**主动 `publish()`，与 langgraph 的流式输出完全解耦。要用 typed streaming v2
   （`stream(..., version="v2")`）就得把 invoke 换成 stream 循环、把节点内 publish 改成
-  流事件映射，SSE 事件时序与类型都会变——**违反"零前端契约变更"**，直接出局。
+  流事件映射，SSE 事件时序与类型都会变，**违反"零前端契约变更"**，直接出局。
 - durability 只影响 checkpoint 写入时机（`Literal["sync","async","exit"]`，默认 `"async"`），
   不改任何对外契约，且与 P3 断点续跑叙事天然咬合。
 
@@ -258,7 +258,7 @@ spec 的选择规则：优先 durability；仅当 spike 证明 typed streaming v
 
 不挂 checkpointer 时传 `durability="sync"` 不是「无效」而是「崩」：
 `pregel/main.py` 先 `warnings.warn("durability has no effect when no checkpointer is
-present")`，接着 `if durability_ == "sync": loop._put_checkpoint_fut.result()`——而
+present")`，接着 `if durability_ == "sync": loop._put_checkpoint_fut.result()`。而
 `SyncPregelLoop` 在没有 checkpointer 时根本没有 `_put_checkpoint_fut` 属性，
 AttributeError 在第一个 superstep 就炸。
 
@@ -301,7 +301,7 @@ v1 库按 §2.4 的 `older` 行拒绝，处置同样是移走）。
 回滚：`requirements.txt` 恢复旧矩阵 + `pip install -r requirements.txt`。**回滚到 2.0.11**
 时数据侧无需处理：`data/` 不入库，打标只写 `PRAGMA user_version`，而 2.0.11 根本不读这个戳，
 打标后的文件仍可正常使用。
-**2026-10-17 补记（S5 / #139）**：**回滚到本仓库的 S4/master** 是另一回事——那侧的守卫会把
+**2026-10-17 补记（S5 / #139）**：**回滚到本仓库的 S4/master** 是另一回事。那侧的守卫会把
 v2 判成 `newer` 并拒绝挂载。回滚同样要先把 `data/checkpoints/checkpoints.sqlite{,-wal,-shm}`
 移走，新任务才能重获续说能力。升级（v1→v2）与回滚（v2→v1）各一步移库，方向相反、处置相同。
 
@@ -331,11 +331,11 @@ v2 判成 `newer` 并拒绝挂载。回滚同样要先把 `data/checkpoints/chec
   不改旧章节，只追加新一章。
   → **已交付**：旧章节逐字未动，末尾追加 Issue #7 一章。
 
-> **2026-09-12 后续注记**：上文「`registry.py` 2 处走唯一一条 override」已在解冻窗口修正——
+> **2026-09-12 后续注记**：上文「`registry.py` 2 处走唯一一条 override」已在解冻窗口修正：
 > `get_tool` / `make_openapi_tool` 两处签名改正、`pyproject.toml` 那条唯一 mypy override 已撤除，
 > mypy 现零 override。详见 `docs/archive/OVERVIEW.md` Issue #7 后续候选 #1。
 >
-> **2026-09-22 后续注记**：上文「planner 异常分支的 `plan` 形态不一致（只加注解未改行为）」已修——
+> **2026-09-22 后续注记**：上文「planner 异常分支的 `plan` 形态不一致（只加注解未改行为）」已修：
 > planner 异常改为写 `state["error"]` + 空 plan，`_after_planner` / `_after_planner_subtask` 在 `error`
 > 时短路到 `finish`（判定 `FAILED` 并保留真实原因）。详见 `docs/archive/OVERVIEW.md` Issue #7 后续候选 #2 /
 > [Issue #12](https://github.com/renjianguojinqianfan/langgraph-agent/issues/12)。

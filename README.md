@@ -51,7 +51,7 @@ agent ──有 tool call──> tool ──> agent
 
 ## 这不是安全边界
 
-`qianfan` 只监听回环，Host 只认 `127.0.0.1` / `localhost` / `::1`（挡 DNS 重绑定），CORS 只放行自身来源——这些都是**减少暴露面**，不是沙箱：
+`qianfan` 只监听回环，Host 只认 `127.0.0.1` / `localhost` / `::1`（挡 DNS 重绑定），CORS 只放行自身来源，这些都是**减少暴露面**，不是沙箱：
 
 - **默认没有登录**：同机其他进程 / 用户可以直接驱动 API；`auth_enabled` 只挡无凭据的访问，不是权限边界。
 - `shell` 拿到的是**运行账号的权限**：工作目录只是起点，`data/`（含 trace / checkpoint）、`.git`、`.env`、家目录与网络都可读写；撤销靠 git。

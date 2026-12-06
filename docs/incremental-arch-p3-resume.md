@@ -31,7 +31,7 @@ config.checkpoint_enabled/dir ──► TaskManager.__init__
                               thread_id == task_id          (D3 约定)
 ```
 
-`_thread_config` 同时注入 `recursion_limit = max_steps*8 + 20`。**为什么 ×8**：P1 主拓扑每 agent 循环消耗 7 个 superstep（planner→risk_scan→subagent_split→executor→[human_confirm]→tool→reflect），旧版 langgraph 默认 25 的上限意味着 `max_steps>6` 从未真正生效——这是挂接测试时由 GraphRecursionError 揭示的存量缺陷。子代理图独立注入 `×4+10`（subtask 拓扑 4 superstep/轮）。**#56 之后**：`subagent_split` 节点删除，主循环降到 6 个 superstep；`×8` 是上限不是预算，故不动。
+`_thread_config` 同时注入 `recursion_limit = max_steps*8 + 20`。**为什么 ×8**：P1 主拓扑每 agent 循环消耗 7 个 superstep（planner→risk_scan→subagent_split→executor→[human_confirm]→tool→reflect），旧版 langgraph 默认 25 的上限意味着 `max_steps>6` 从未真正生效：这是挂接测试时由 GraphRecursionError 揭示的存量缺陷。子代理图独立注入 `×4+10`（subtask 拓扑 4 superstep/轮）。**#56 之后**：`subagent_split` 节点删除，主循环降到 6 个 superstep；`×8` 是上限不是预算，故不动。
 
 ### 2.2 resume 编排（与 spec D4 的实现级偏离）
 
@@ -55,13 +55,13 @@ resume(task_id):
 
 TaskManager 构造器尾部单次执行：持久化里 status ∈ {RUNNING, PENDING} 的记录全部转 INTERRUPTED。构造时无 worker 线程，PENDING 覆盖「create_task 落盘 ↔ 线程置 RUNNING」之间的崩溃窗。逐条 try，单条失败不阻断清扫。P0 死循环修复代码零触碰。
 
-同一趟清扫还收尾死进程留下的在途状态：仍停在 `running` 的步骤收为 `failed`，仍挂 `pending` 的工具调用收为 `skipped`（死亡进程的 `finish` 不会再跑，不收尾的话已停下的一轮会一直显示「执行中」）。这项收尾对已是 INTERRUPTED / FAILED 的旧记录同样生效——旧启动逻辑只翻状态、不动步骤；**任务状态本身不重写**。`_finalize_terminal` 写记录前也走同一收尾：resume 会原样恢复 checkpoint 里的 steps，而 `finish` 只收本轮最后一步，否则下一次续说/续跑会把死轮留下的 `running` 又写回记录。
+同一趟清扫还收尾死进程留下的在途状态：仍停在 `running` 的步骤收为 `failed`，仍挂 `pending` 的工具调用收为 `skipped`（死亡进程的 `finish` 不会再跑，不收尾的话已停下的一轮会一直显示「执行中」）。这项收尾对已是 INTERRUPTED / FAILED 的旧记录同样生效：旧启动逻辑只翻状态、不动步骤；**任务状态本身不重写**。`_finalize_terminal` 写记录前也走同一收尾：resume 会原样恢复 checkpoint 里的 steps，而 `finish` 只收本轮最后一步，否则下一次续说/续跑会把死轮留下的 `running` 又写回记录。
 
 ## 3. FATAL 发现与修复：stop 在 checkpointer 下失效
 
 实施中段的黑盒测试暴露了一个致命交互（若非本特性带出，生产一旦启用即全线故障）：
 
-**根因**：langgraph 每个 superstep 向节点传递 state 的**副本**（serde 还原值）。旧 stop 机制通过 `stop()` 改 `_active_states[task_id]["stop_requested"]=True`——那是一个**不再被任何节点引用的孤儿字典**。结果：stop 后 human_confirm 的 wait 循环永远等不到停止信号（实测挂死 15s+ 直至脚本耗尽）；checkpoint 帧序列探针显示 13 帧全程 `stop_req=False`。
+**根因**：langgraph 每个 superstep 向节点传递 state 的**副本**（serde 还原值）。旧 stop 机制通过 `stop()` 改 `_active_states[task_id]["stop_requested"]=True`，那是一个**不再被任何节点引用的孤儿字典**。结果：stop 后 human_confirm 的 wait 循环永远等不到停止信号（实测挂死 15s+ 直至脚本耗尽）；checkpoint 帧序列探针显示 13 帧全程 `stop_req=False`。
 
 **修复**（nodes.py + task_manager.py）：
 
@@ -69,8 +69,8 @@ TaskManager 构造器尾部单次执行：持久化里 status ∈ {RUNNING, PEND
 2. AgentRuntime 新增 `_stopped(state)` helper：state 字段 OR manager flag；命中则把 True **写回本次 run 的副本**，下游条件边立即可见。
 3. planner / risk_scan / executor / tool_node 四处守卫统一换用 helper（`subagent_split` 曾在此列，随 #56 删除）。
 4. 两处确认等待循环（human_confirm 节点、risk pause 计划级确认）改为轮询 flag。
-5. run/_resume_run teardown pop flag；shutdown 前 join 全部 worker 再关 sqlite 连接（防 WAL 写中关闭引发 native crash——开发中真实发生过 access violation）。
-6. **子任务 id 的第二条生命周期（[#71](https://github.com/renjianguojinqianfan/langgraph-agent/issues/71) 追加）**：`run_subtask` 超时时会置 `spec.subtask_id` **自己**的旗标（`_stop_watch_ids` 首位就是它），让正在跑的池线程在下一个节点入口协作式退出，而不是跑到 `max_steps`。子任务从不注册进 `_active_states`，故 run/_resume_run 的 teardown 永远不会 pop 它——清旗改挂在子任务 future 的 done callback 上（回调在 `_exec_one` 返回后、同一池线程取下一件工作之前触发，故「旗标消失」可用于判定池位归还）。**别把它搬回 `_exec_one` 的 finally**：那个 finally 在内层 try 上，盖不住内层 try 之前的出口（`_subtask_tools` 抛 `TierError`、`manifest.attach_subtask`，再往外还有外层 try 之前的 `set_current_task_id`），会重新引入进程级字典的键泄漏。
+5. run/_resume_run teardown pop flag；shutdown 前 join 全部 worker 再关 sqlite 连接（防 WAL 写中关闭引发 native crash，开发中真实发生过 access violation）。
+6. **子任务 id 的第二条生命周期（[#71](https://github.com/renjianguojinqianfan/langgraph-agent/issues/71) 追加）**：`run_subtask` 超时时会置 `spec.subtask_id` **自己**的旗标（`_stop_watch_ids` 首位就是它），让正在跑的池线程在下一个节点入口协作式退出，而不是跑到 `max_steps`。子任务从不注册进 `_active_states`，故 run/_resume_run 的 teardown 永远不会 pop 它。清旗改挂在子任务 future 的 done callback 上（回调在 `_exec_one` 返回后、同一池线程取下一件工作之前触发，故「旗标消失」可用于判定池位归还）。**别把它搬回 `_exec_one` 的 finally**：那个 finally 在内层 try 上，盖不住内层 try 之前的出口（`_subtask_tools` 抛 `TierError`、`manifest.attach_subtask`，再往外还有外层 try 之前的 `set_current_task_id`），会重新引入进程级字典的键泄漏。
 
 红线遵守：`_needs_confirm` 重算块一字未动，仅添加警示注释。
 
@@ -81,13 +81,13 @@ TaskManager 构造器尾部单次执行：持久化里 status ∈ {RUNNING, PEND
 > INTERRUPTED、无 checkpoint），见 ADR 0008 决策 5 与 `backend/services/task_manager.py`。
 > 本节保留为 P3 当时的形态，不再作为现行契约。
 
-**三类硬拒绝（不可放松的契约）**：**非 INTERRUPTED**（含 COMPLETED / FAILED 终态）、**无 checkpoint**（双探测不到）、**停在确认闸口**（`pending_confirm` 标记 / 未决 require_confirm 调用）——一律 409 同步拒绝，闸门永不被静默绕过。
+**三类硬拒绝（不可放松的契约）**：**非 INTERRUPTED**（含 COMPLETED / FAILED 终态）、**无 checkpoint**（双探测不到）、**停在确认闸口**（`pending_confirm` 标记 / 未决 require_confirm 调用），一律 409 同步拒绝，闸门永不被静默绕过。
 
 | 场景 | 行为 |
 |---|---|
 | 任务停在人工确认闸口被 stop | human_confirm_node 用 manager 权威 flag 判定 stop-forced，将 `pending_confirm` 标记写入 state 并随快照落盘 |
-| 闸口等到 `confirm_timeout_sec` 仍无人判决（#57 AC5 追加） | 记 `timed_out`（不再是 `denied` 的影子），但**不写** `pending_confirm`：那一格已进 `_rejected_ids`、运行继续往下走，闸口不再等人。而该标记的语义正是「仍停在闸口」——写上就等于让一次没人答把任务永久锁成不可续跑，且拒绝文案会假称「被 stop 打断」。三档里只有 `aborted` 真停在闸口，只有它写标记；`denied` 是人给的真判决，同样不写 |
-| resume 读取到该标记 / 未决 require_confirm 调用 | **同步拒绝**（409）："awaiting human confirmation"——闸门永不被静默绕过 |
+| 闸口等到 `confirm_timeout_sec` 仍无人判决（#57 AC5 追加） | 记 `timed_out`（不再是 `denied` 的影子），但**不写** `pending_confirm`：那一格已进 `_rejected_ids`、运行继续往下走，闸口不再等人。而该标记的语义正是「仍停在闸口」：写上就等于让一次没人答把任务永久锁成不可续跑，且拒绝文案会假称「被 stop 打断」。三档里只有 `aborted` 真停在闸口，只有它写标记；`denied` 是人给的真判决，同样不写 |
+| resume 读取到该标记 / 未决 require_confirm 调用 | **同步拒绝**（409）："awaiting human confirmation"，闸门永不被静默绕过 |
 | 已决确认历史（_confirmed_ids/_rejected_ids） | 随快照保留；续跑后的新高危调用因 id 新鲜必然重新触发闸门（story #13 契约验证） |
 | COMPLETED / FAILED 终态 resume | 409 幂等拒绝 |
 
@@ -110,7 +110,7 @@ resilience 层零改动的前提下，Persistence 补齐续跑承诺的地基：
 
 工程边界备忘：
 - conftest 顶部追加 `CHECKPOINT_ENABLED=false` setdefault；#252 起隔离段又追加 `CHECKPOINT_DIR` 赋值、pytest 临时根钉根与会话级 `data/` 守卫（权威以 AGENTS.md「测试隔离」行为准）；checkpoint 用例经 `make_settings(checkpoint_enabled=True)` 显式 opt-in，且 make_manager 自动注册 shutdown finalizer
-- 子代理（subtask 图）不接入 checkpointer——子图 invoke 不带 config 的 recursion_limit 缺口已单独修复
+- 子代理（subtask 图）不接入 checkpointer：子图 invoke 不带 config 的 recursion_limit 缺口已单独修复
 
 ## 7. 配置面
 

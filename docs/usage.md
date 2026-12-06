@@ -23,7 +23,7 @@
   输出尾部 30KB，没有 CPU / 内存 / 磁盘 / 进程数上限。
 - **`web_search`**：搜索源 `duckduckgo` / `serpapi` / `exa`；国内网络下 duckduckgo 可能不可达，
   设 `search_provider=exa` 并导出 `EXA_API_KEY`。
-- **MCP**：stdio 子进程只继承白名单环境变量——**环境变量里的** LLM / 云 Key 不会被继承，文件仍可读；
+- **MCP**：stdio 子进程只继承白名单环境变量。**环境变量里的** LLM / 云 Key 不会被继承，文件仍可读；
   额外变量用 `mcp_servers[].env` 显式声明。MCP 工具只在 `mcp` 能力包启用时连接。
 - **子代理**：`spawn_subagent` 单入口，`explore`（只读）/ `execute` 两档；实际工具面 =
   固定档 ∩ 已启用能力包 ∩ 父任务已挂载工具，只能收窄，不能扩权（[architecture §4.6](architecture.md#46-子任务)）。
@@ -33,7 +33,7 @@
 ## 2. 共享后台
 
 - **一台机器一个后台**：后台是独立进程并持有 `data/server.json` 单实例锁。日常 `qianfan` 发现健康
-  实例就复用、否则 detach 拉起，等 `/health` 就绪后打开浏览器并退出启动器——**关掉启动它的终端不会
+  实例就复用、否则 detach 拉起，等 `/health` 就绪后打开浏览器并退出启动器。**关掉启动它的终端不会
   停后台**。第二次在别的目录敲 `qianfan`，它把浏览器开到已在跑的后台、定位到当前目录，然后退出，
   不另起进程（`--port` 只对第一次生效）。
 - **停止与状态**：`qianfan stop` 请求锁文件里的 instance，服务端校验后优雅收尾（拒绝新运行 → 停任务 →
@@ -123,7 +123,7 @@ qianfan repl
   `budget`（生效整数）、`budget_source`（`file` / `env` / `model` / `default`）和已知时的
   `context_window`，压缩标记显示「预算 X（来源） · 压缩后估算 Y」，不再写「剩余」。显式 override
   高于安全值时**不截断**，原值生效（source=`file`）并在设置页 / 压缩标记提示「可能超过安全预算」。
-- **估算口径**：压缩估算器无第三方依赖——ASCII / 代码按 4 字符/token，CJK 等非 ASCII 字符按
+- **估算口径**：压缩估算器无第三方依赖。ASCII / 代码按 4 字符/token，CJK 等非 ASCII 字符按
   **不少于 1 token/字**计，tool_calls 与角色开销保留。`context_window >= 200000` 的模型自动预算
   160000（估算单位），不再在 32k 处 truncate；这不承诺「可安全使用 200k 真实 token」，严格计量
   仍延期。
@@ -144,7 +144,7 @@ qianfan repl
   配置与排障见 [opencode-go.md](opencode-go.md)。
 - **协议**：支持 **OpenAI 兼容** 与 **Anthropic 原生**（非流式）；Anthropic 的「获取可用模型」
   暂不支持。`thinking` / `reasoning_effort` 可配置，OpenAI 兼容路径经 `extra_body` 透传；
-  Anthropic 路径只接受 thinking 关闭 / reasoning_effort 为空——**写面**（设置页 / API）会 400；
+  Anthropic 路径只接受 thinking 关闭 / reasoning_effort 为空。**写面**（设置页 / API）会 400；
   手改 `data/models.json` 不经过写面校验，运行时才抛 `ValueError`（见
   [ADR 0011](adr/0011-model-config-two-protocols.md)）。
 - **Key 来源**：界面粘贴（存 `~/.qianfan/credentials.json`，仓库外，明文）优先；其次配置里写的
@@ -152,7 +152,7 @@ qianfan repl
   环境变量 / 无），不回 Key 本身。保存 Key 失败时界面显示后端返回的原因与下一步（#244）。
 - **选择与切换**：新建任务默认用全局默认，创建前也可先选一套；任务里可中途换模型，下一条消息生效；
   子代理与压缩摘要跟随父任务的模型。
-- **采样参数**：挂在模型条目上、Provider 可给默认值——`temperature`（缺省 0.2）、`max_tokens`、
+- **采样参数**：挂在模型条目上、Provider 可给默认值。`temperature`（缺省 0.2）、`max_tokens`、
   `thinking` / `reasoning_effort`（限 `low` / `medium` / `high`）；参数可显式清空回落到
   Provider / 缺省。
 - **上下文窗口**：设置 → 模型目录 → 参数里的「上下文窗口（tokens）」可填模型真实窗口（正整数），
@@ -182,7 +182,7 @@ qianfan repl
 - **真关**：关掉的包不实例化、不进 schema / dispatch / 注入、不连 MCP（不承诺模块不被 import）；
   子代理实际面 = 固定档 ∩ 已启用包 ∩ 父任务已挂载工具。
 - **错误口径**：未知 preset / 包 id 启动即错；`data/plugins.json` 的 JSON 语法 / 校验错误会指出路径
-  与修法。**CLI 一次性覆盖不豁免坏文件**——文件非法时即使带 `--preset` 也启动即错（文件仍是权威配置，
+  与修法。**CLI 一次性覆盖不豁免坏文件**。文件非法时即使带 `--preset` 也启动即错（文件仍是权威配置，
   不允许静默绕过；先删除或修好文件）。**非 UTF-8 的 `plugins.json` 按同样的可读错误处理**
   （指出路径与修法）。
 - **`GET /api/plugins`**：`saved` 是文件内容（含 `exists`），`active` 是实际装配面；文件存在且
@@ -205,7 +205,7 @@ qianfan repl
 - **常见排障**：
   - **缺 `frontend/dist` / 产物过期**：`qianfan` 会提示；在 `frontend/` 下 `npm ci && npm run build`。
   - **Key 写失败**：Key 文件在仓库外的 `~/.qianfan/`；进程被沙箱 / 权限边界挡住写该目录时，界面
-    显示后端返回的原因与下一步（#244）——用普通终端启动 `qianfan`，或改用该配置的环境变量。
+    显示后端返回的原因与下一步（#244）：用普通终端启动 `qianfan`，或改用该配置的环境变量。
   - **401**：`auth_enabled=true` 时 token 为空 / 占位会拒绝启动；REST 只认 `Authorization: Bearer`，
     `?token=` 只给 SSE 与文件下载两个浏览器原生入口。
   - **409**：续跑要求 `INTERRUPTED` + checkpoint；删除运行中任务、续说目录已被删的任务、
@@ -215,5 +215,5 @@ qianfan repl
   - **运行时设置文件坏**：`data/runtime.json` 坏 / 版本不对会让启动拒绝；优先级与修法见 §4
     「坏运行时文件」。旧 v1 文件可直接读，不改写；设置页首次保存才写 v2。外部手改文件需重启后台
     才生效，优先用设置页「运行」区保存。
-  - **文件预览失败**：按状态给原因——0 连不上后台、400 路径越界、401 登录失效、404 任务或文件不存在、
+  - **文件预览失败**：按状态给原因：0 连不上后台、400 路径越界、401 登录失效、404 任务或文件不存在、
     409 任务工作区不存在、415 二进制不可预览、200 响应无法解析，其余状态显示 HTTP 码与后端原因。
