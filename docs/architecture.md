@@ -5,7 +5,7 @@
 > 本文讲「是什么、怎么连」；**决策理由**在 [`docs/adr/`](adr/)（现役：0001、0002（部分退役）、0008、0009、0010、0011、0012、0013），**能力清单**在 [`README.md`](../README.md)「能力」，**日常操作**在 [`docs/usage.md`](usage.md)，**跨任务硬规则**在 [`AGENTS.md`](../AGENTS.md)「跨任务安全边界」，**发布前验收**在 [`docs/manual-verification.md`](manual-verification.md)，**安全边界与暴露面**在 [`docs/security.md`](security.md)。
 >
 > **契约面有三处机械守卫，改之前先读**：
-> - **§3.4 事件表**被 `npm run check:sse`（`frontend/scripts/check-sse-event-registry.mjs`）与 `backend/tests/test_sse_publish_ast.py` 双向解析；`docs/architecture.md` 是 CI `paths` 白名单的**唯一 docs 例外**——改它触发全套 CI（见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)）。
+> - **§3.4 事件表**被 `npm run check:sse`（`frontend/scripts/check-sse-event-registry.mjs`）与 `backend/tests/test_sse_publish_ast.py` 双向解析；`docs/architecture.md` 是 CI `paths` 白名单的**唯一 docs 例外**：改它触发全套 CI（见 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)）。
 > - **§3.3 REST** 以 [`backend/api/routes.py`](../backend/api/routes.py) + 运行时 Swagger 为准；本节是人的可读契约。
 > - **拓扑**以 [`backend/core/agent/graph.py`](../backend/core/agent/graph.py) 为准；**数据模型**以 [`backend/api/schemas.py`](../backend/api/schemas.py) 为准；**配置键**以 [`backend/config.py`](../backend/config.py) + [`.env.example`](../.env.example) 为准。
 >
@@ -141,7 +141,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 
 **D-39（reasoning 跨模型兼容）**：`state.messages` 里的 assistant 消息可带内部标记 `_reasoning_from = "<provider_id>:<protocol>"`（原始 `reasoning_content` 仍原样保留供下一轮协议回传）。请求构建时 `_build_messages` 在**副本**上删掉该标记，并在「来源 scope ≠ 当前模型 scope」时一并删 `reasoning_content`；同 provider 且同 protocol 保留。该标记永不出现在出站请求 / SSE / trace / `tasks.json`。升级前无标记的旧 checkpoint 消息按原样保留（已知边界，不做一次性迁移）。
 
-**conversation 账本**：`Task.conversation` 是逐轮只增的用户 / 助手文本账本。收尾（`_finalize_terminal` → `_merge_round_turns`）只追加本轮新增的两样东西——该轮的计划提示与末次回答——不拿 `final["messages"]` 重建：压缩可能已丢掉早期回合，而消息面只保留最新一条计划提示。旧计划提示留在原位（它就是那一轮的回答）；轮次编号按账本里的用户回合数计，压缩因此不会让编号回退。
+**conversation 账本**：`Task.conversation` 是逐轮只增的用户 / 助手文本账本。收尾（`_finalize_terminal` → `_merge_round_turns`）只追加本轮新增的两样东西，即该轮的计划提示与末次回答，不拿 `final["messages"]` 重建：压缩可能已丢掉早期回合，而消息面只保留最新一条计划提示。旧计划提示留在原位（它就是那一轮的回答）；轮次编号按账本里的用户回合数计，压缩因此不会让编号回退。
 
 **checkpoint 语义**：挂载后每个 superstep 都是一份 state 副本并持久化；`thread_id == task_id`，因此停止/崩溃可续跑，停下后也能沿同一 thread 续说。`stop_requested` 在带 checkpointer 时不可靠（每步是副本），所以 `agent` 节点额外轮询 manager 级的 `_stop_flags`（`task_manager.py`）。
 
@@ -149,7 +149,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 
 **基础路径**：`/api`（`backend/main.py` 用 `include_router(..., prefix="/api")` 挂载）；`/health` 不在前缀下。**内容类型**：`application/json`（例外：`/events` 为 `text/event-stream`，`/trace` 默认 `application/x-ndjson`，`/files/download` 为文件流）。
 
-所有端点除 `POST /api/auth/token` 与 `GET /health`（就绪探针公开）外都挂 `Depends(verify_token)`；`auth_enabled=false` 时它是 no-op。开启时 **REST 只认 `Authorization: Bearer`**；`?token=` 只允许两个浏览器原生 GET——`GET /api/tasks/{id}/events`（EventSource 不能设 header）与 `GET /api/tasks/{id}/files/download`（`<a href>` 导航不能设 header），其余端点带 `?token=` 也 401（#271 D-46）。`TokenIssuer` 构造 fail-closed（空 / 占位即抛），`main` 仅在 `auth_enabled=true` 时构造、关闭置 None，`cli` 入口复用同一启动守卫（D-45）；`backend.main` import 时给 `uvicorn.access` 装幂等 filter，query 的 `token=...` 输出为 `token=***`（D-47）。
+所有端点除 `POST /api/auth/token` 与 `GET /health`（就绪探针公开）外都挂 `Depends(verify_token)`；`auth_enabled=false` 时它是 no-op。开启时 **REST 只认 `Authorization: Bearer`**；`?token=` 只允许两个浏览器原生 GET：`GET /api/tasks/{id}/events`（EventSource 不能设 header）与 `GET /api/tasks/{id}/files/download`（`<a href>` 导航不能设 header），其余端点带 `?token=` 也 401（#271 D-46）。`TokenIssuer` 构造 fail-closed（空 / 占位即抛），`main` 仅在 `auth_enabled=true` 时构造、关闭置 None，`cli` 入口复用同一启动守卫（D-45）；`backend.main` import 时给 `uvicorn.access` 装幂等 filter，query 的 `token=...` 输出为 `token=***`（D-47）。
 
 | 方法 | 路径 | 说明 | 请求体 / 参数 | 响应 `data` |
 |---|---|---|---|---|
@@ -167,10 +167,10 @@ START → agent ──有 tool call──→ tool ──→ agent
 | PUT | `/api/tasks/{id}/model` | 换任务模型（下一条消息生效） | `{model}`（模型条目 id）或 `{provider, model}`（目录外模型自动建 `source: manual` 条目） | `{ok, model, task}`；未知条目 → 409 / 未知 Provider → 404 / 缺·空 `model` → 422（请求体校验）/ 落盘失败 → 500（`{detail}`） |
 | PUT | `/api/tasks/{id}/mode` | 切计划/执行模式（黏性，下一轮生效） | `{mode}` | `TaskManager.set_mode` 结果；不能切 → 409 / 落盘失败 → 500（`{detail}`） |
 | POST | `/api/tasks/{id}/messages` | 停下 / 失败后续说（同一 thread，多轮对话入口；需 checkpoint） | `{input}` | `TaskManager.send_message` 结果；不能续 → 409 / 落盘失败 → 500（`{detail}`） |
-| GET | `/api/tasks/{id}/plan` | 计划文件原文与版本 | — | `{text, version}`；任务不存在 → 404；计划文件读失败 → 409（detail 通用文案，全因只进服务端日志）——IO / 锁（`PlanIOError`，瞬时）在 worker 种子与轮内刷新处**容忍**：保住本轮计划 + warn，请求路径预检仍 409 可重试；内容损坏（`PlanError`，非 UTF-8）**严格**：轮判 FAILED |
+| GET | `/api/tasks/{id}/plan` | 计划文件原文与版本 | — | `{text, version}`；任务不存在 → 404；计划文件读失败 → 409（detail 通用文案，全因只进服务端日志）。IO / 锁（`PlanIOError`，瞬时）在 worker 种子与轮内刷新处**容忍**：保住本轮计划 + warn，请求路径预检仍 409 可重试；内容损坏（`PlanError`，非 UTF-8）**严格**：轮判 FAILED |
 | PUT | `/api/tasks/{id}/plan` | 写回计划文件（仅停下 / 失败时） | `{text}` | `{ok, version}`；其他状态 → 409 / 落盘失败 → 500（`{detail}`） |
 | GET | `/api/tasks/{id}/events` | **SSE 流式事件**（§3.4）；auth 开启时可用 `?token=`（浏览器例外端点） | — | `text/event-stream` |
-| GET | `/api/tasks/{id}/trace` | 持久化 trace | `?format=ndjson\|json`；可选 `type=<逗号分隔>` / `call_id` / `offset` / `limit`（#333 S7 读取参数，#334 S8 Web 模型调用列表/详情使用；任一过滤参数切换到有界解析并按匹配记录分页，默认行为不变，完整导出仍走无参默认） | **无过滤参数**的默认 raw NDJSON：**stat 时前缀快照**流式返回（`StreamingResponse`，64KiB 分块、chunked 不声明长度）——任务跑着时 trace 仍在增长，流只发响应开始 `stat` 看到的那个 size 的字节，**无大小上限**、服务端零缓冲；文件被替换 / 截断则提前收尾，增长与缩短两个方向都不违约（语义 = 「raw = 请求时刻的前缀快照」，不是「当前整个文件」）；畸形行原样带出（回放面按设计跳过、导出身份依赖字节）；`?format=json` 走信封 `{data:[Event...]}` 并**逐行校验**（每行须为 JSON 对象且含 string `type` / object `data` / numeric `ts`；按 `\n` 切分）；**任一过滤参数**也走同一有界解析分支（cap+1 字节，按匹配记录分页），只是表示形式仍为 NDJSON。**413 / 422 属于有界解析分支**（`format=json` 或带过滤参数）：超 `TRACE_MAX_BYTES`（8 MiB）→ 413（`detail` 明示去掉查询参数的无过滤 raw NDJSON 无上限）；畸形行 → 422（`detail` 带行号）；非 UTF-8 → 422（文件级解码失败，无行号可给）。**探测时**读取失败（锁 / 权限）→ 500 通用 detail，全因只进服务端日志——raw 在探测**之后**失败（文件于探测与出流之间被删 / 被锁）= 响应中断、客户端拿到坏 body（服务端有日志），**不是**干净的 500：探测只缩窄窗口、不消除竞态；非法 `task_id` → 400（触碰文件系统之前），trace 关闭（`trace_enabled=false`）/ 任务不存在 / 无 trace → 404。过滤参数：`offset` / `limit` 按**匹配记录**计；非法类型 token、空 token、负 offset / limit → 422 |
+| GET | `/api/tasks/{id}/trace` | 持久化 trace | `?format=ndjson\|json`；可选 `type=<逗号分隔>` / `call_id` / `offset` / `limit`（#333 S7 读取参数，#334 S8 Web 模型调用列表/详情使用；任一过滤参数切换到有界解析并按匹配记录分页，默认行为不变，完整导出仍走无参默认） | **无过滤参数**的默认 raw NDJSON：**stat 时前缀快照**流式返回（`StreamingResponse`，64KiB 分块、chunked 不声明长度）：任务跑着时 trace 仍在增长，流只发响应开始 `stat` 看到的那个 size 的字节，**无大小上限**、服务端零缓冲；文件被替换 / 截断则提前收尾，增长与缩短两个方向都不违约（语义 = 「raw = 请求时刻的前缀快照」，不是「当前整个文件」）；畸形行原样带出（回放面按设计跳过、导出身份依赖字节）；`?format=json` 走信封 `{data:[Event...]}` 并**逐行校验**（每行须为 JSON 对象且含 string `type` / object `data` / numeric `ts`；按 `\n` 切分）；**任一过滤参数**也走同一有界解析分支（cap+1 字节，按匹配记录分页），只是表示形式仍为 NDJSON。**413 / 422 属于有界解析分支**（`format=json` 或带过滤参数）：超 `TRACE_MAX_BYTES`（8 MiB）→ 413（`detail` 明示去掉查询参数的无过滤 raw NDJSON 无上限）；畸形行 → 422（`detail` 带行号）；非 UTF-8 → 422（文件级解码失败，无行号可给）。**探测时**读取失败（锁 / 权限）→ 500 通用 detail，全因只进服务端日志。raw 在探测**之后**失败（文件于探测与出流之间被删 / 被锁）= 响应中断、客户端拿到坏 body（服务端有日志），**不是**干净的 500：探测只缩窄窗口、不消除竞态；非法 `task_id` → 400（触碰文件系统之前），trace 关闭（`trace_enabled=false`）/ 任务不存在 / 无 trace → 404。过滤参数：`offset` / `limit` 按**匹配记录**计；非法类型 token、空 token、负 offset / limit → 422 |
 | GET | `/api/tasks/{id}/files` | 工作区文件列表（可见性过滤，最多 2000 条；有界枚举，限额不改变排序） | — | `{files:[{path,size}], truncated}`；工作区不存在 → 409 |
 | GET | `/api/tasks/{id}/files/preview` | 预览工作区文本文件（最多返回前 200 KB，`truncated` 标记） | `?path=<相对路径>` | `{path,content,size,truncated}`；二进制 → 415；越界 → 400；文件不存在 → 404；工作区不存在 → 409。404 的 `detail` 是 `task not found` 或 `file not found`，前端据此区分任务与文件消失（`frontend/src/lib/preview.ts`） |
 | GET | `/api/tasks/{id}/files/download` | 流式下载工作区文件；auth 开启时可用 `?token=`（`<a href>` 例外端点） | `?path=<相对路径>` | 文件流（media_type 按扩展名推断，回退 `application/octet-stream`） |
@@ -195,7 +195,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | GET | `/api/runtime-settings` | 全局运行时设置：`max_steps` + 生效上下文预算 / file override / 来源（#364b / #362b / #362c）；文件缺失 = env / 模型窗口 / 默认，不创建空文件 | — | `{max_steps, source, context_token_budget, context_token_budget_override, context_token_budget_source, context_window?}`；`source` ∈ `file` / `env` / `default`，`context_token_budget_source` 为统一枚举 `file` / `env` / `model` / `default`；`context_window` 仅在默认模型窗口已知时返回（#362c 起生效来源可为 `model`） |
 | PUT | `/api/runtime-settings` | 部分更新 `max_steps` / `context_token_budget_override` 到 `data/runtime.json`（v2，atomic）；下一轮生效，运行中的轮不变（#364b / #362b） | `{max_steps?, context_token_budget_override?}`：省略 = 不改；`max_steps` 不可为 null；override 显式 null = 清除 | 同 GET；字段类型错 / 两字段都省略 / `max_steps:null` / `max_steps<1` → 422；override<1 由 store 校验 → 400；写盘失败 → 500（旧文件不变，`detail` 含修法） |
 
-> 契约细节（状态码、字段形状）以 [`backend/api/routes.py`](../backend/api/routes.py) 与运行时 Swagger `/docs` 为准；本表与路由的「方法+路径」由人工维护，无自动守卫——新增/删除端点时**必须**同步本表。
+> 契约细节（状态码、字段形状）以 [`backend/api/routes.py`](../backend/api/routes.py) 与运行时 Swagger `/docs` 为准；本表与路由的「方法+路径」由人工维护，无自动守卫：新增/删除端点时**必须**同步本表。
 
 **运行时设置 v2（#364b / #362b）**
 
@@ -209,10 +209,10 @@ START → agent ──有 tool call──→ tool ──→ agent
 
 - 文件：`data/models.json` = `{schema_version: 2, default: <模型条目 id>, providers: [{id, name, protocol, base_url, api_key_env, preset, temperature?, max_tokens?, thinking?, reasoning_effort?}], models: [{id, provider_id, model, name, source, temperature?, max_tokens?, thinking?, reasoning_effort?, context_window?}]}`（`?` = 可选参数，缺省不写；旧文件缺这些键 = None）。Key 不在这里：粘贴的 Key 在 `~/.qianfan/credentials.json`（按 **Provider id** 取），接口只回 `key_set` / `key_source`（pasted / env / none）。
 - 旧格式：v1（无 `schema_version` 的扁平 `models` 列表）不再迁移；加载时明确拒绝且原文件字节不变，不生成 `models.json.bak-v1`。坏文件 / 未来 schema 版本仍 quarantine + seed。
-- 协议（D-35）：Provider 可存 `openai-compatible` / `anthropic`，两种都可创建 / 编辑 / 被任务使用；未知协议 → 400「不支持的协议」。Anthropic 适配器为 **httpx 非流式 `complete()`**（`backend/core/llm/anthropic_native.py`，经统一工厂 `core/llm/factory.py` 分派）；无 `stream()` 预留接口（#330 已删除，SSE 不受影响）。**Anthropic 路径暂不支持 `thinking` / `reasoning_effort`**（需要保留 thinking 签名，见 ADR 0011）——**写面在 protocol=anthropic 且有效值为开启 / 非空时直接 400**（不可运行组合不落卡），运行期构造客户端再守一层；显式传 `null` 清空后可切换。发现接口对 anthropic 仍返回 400「协议暂不支持发现」（Anthropic 无标准目录端点）。
-- 上下文窗口（#376 / 362a → #378 / 362c）：模型条目上的可选 `context_window`（真实窗口 tokens）——留空 / null = 未知，显式值须为正整数（store 校验失败 → 400），更新时省略 = 不改、显式 null = 清除；不支持 Provider 默认 / 自动发现 / 任务级 override。窗口已知且没有文件 override / env 显式值时，362c 按 `floor(window × 0.8)` 推导压缩预算（source=`model`）；窗口很小可能得到低于 32000 的预算（下限 1），不会反向抬高；窗口未知回退 env / 32000。
+- 协议（D-35）：Provider 可存 `openai-compatible` / `anthropic`，两种都可创建 / 编辑 / 被任务使用；未知协议 → 400「不支持的协议」。Anthropic 适配器为 **httpx 非流式 `complete()`**（`backend/core/llm/anthropic_native.py`，经统一工厂 `core/llm/factory.py` 分派）；无 `stream()` 预留接口（#330 已删除，SSE 不受影响）。**Anthropic 路径暂不支持 `thinking` / `reasoning_effort`**（需要保留 thinking 签名，见 ADR 0011）。**写面在 protocol=anthropic 且有效值为开启 / 非空时直接 400**（不可运行组合不落卡），运行期构造客户端再守一层；显式传 `null` 清空后可切换。发现接口对 anthropic 仍返回 400「协议暂不支持发现」（Anthropic 无标准目录端点）。
+- 上下文窗口（#376 / 362a → #378 / 362c）：模型条目上的可选 `context_window`（真实窗口 tokens）：留空 / null = 未知，显式值须为正整数（store 校验失败 → 400），更新时省略 = 不改、显式 null = 清除；不支持 Provider 默认 / 自动发现 / 任务级 override。窗口已知且没有文件 override / env 显式值时，362c 按 `floor(window × 0.8)` 推导压缩预算（source=`model`）；窗口很小可能得到低于 32000 的预算（下限 1），不会反向抬高；窗口未知回退 env / 32000。
 - 采样参数（D-36）：`temperature` / `max_tokens` / `thinking` / `reasoning_effort` 可挂在 Provider（默认值）与模型条目（覆盖）；`temperature` 缺省 0.2（不再硬编码在调用点），合法范围按协议（openai-compatible 0–2 / anthropic 0–1）；Anthropic 的 `max_tokens` 必填、缺省 4096，OpenAI 兼容路径不设缺省 `max_tokens`；`thinking` / `reasoning_effort` 在 OpenAI 兼容路径经 `extra_body` 透传**已校验值**（`reasoning_effort` 限 low / medium / high）。参数更新支持显式 `null` 清空（省略 = 不改），清空后回落 Provider 默认 / 客户端缺省。
-- 发现接口（D-34 / #352）的出站面：两条路径共用同一探测实现——已保存 Provider 的 `POST /api/providers/{id}/models/discover` 用该 Provider 的 `base_url` 与 Key；未保存草稿的 `POST /api/providers/discover` 用请求体里的地址与表单 Key（留空回退环境变量，两者都没有时不发 `Authorization`）。两者都只发一次 `GET <base_url>/models`、拒绝重定向、超时 + 1 MB 响应上限、错误文本脱敏、响应不落库；本机单用户 / 回环部署下不视为新增 SSRF 面（威胁模型见 [`docs/security.md`](security.md) §2）。
+- 发现接口（D-34 / #352）的出站面：两条路径共用同一探测实现：已保存 Provider 的 `POST /api/providers/{id}/models/discover` 用该 Provider 的 `base_url` 与 Key；未保存草稿的 `POST /api/providers/discover` 用请求体里的地址与表单 Key（留空回退环境变量，两者都没有时不发 `Authorization`）。两者都只发一次 `GET <base_url>/models`、拒绝重定向、超时 + 1 MB 响应上限、错误文本脱敏、响应不落库；本机单用户 / 回环部署下不视为新增 SSRF 面（威胁模型见 [`docs/security.md`](security.md) §2）。
 - 客户端身份与会话头（#351）：所有模型请求（两种协议 + 模型发现）都发 `User-Agent: qianfan/0.1.0`；base URL host 为 `opencode.ai` / `www.opencode.ai` 且本次调用有 `session_id` 时，再发 `x-opencode-session`（主任务 = task id；子代理 / 压缩摘要 = 父 task id；测试模型 = 临时 id；无 session 或非 OpenCode host 不发）。发现只带 UA、不带会话头。代理 / 自定义网关不会被本应用补这个头，转发时必须保留 UA 与会话头；HTTP 400 `MissingSessionID` 的排查见 [`docs/opencode-go.md`](opencode-go.md)。
 - 旧扁平 `/api/models` 投影与 CRUD 已移除（ADR 0013）：设置页 / Composer 只读 `GET /api/providers` + `GET /api/providers/{id}/models`；写路径走 `/api/providers` 系列。仅保留 `POST /api/models/{id}/default` 与 `POST /api/models/{id}/test` 两个条目动作。
 
@@ -222,9 +222,9 @@ START → agent ──有 tool call──→ tool ──→ agent
 > v0.1 时只有 12 种；此后新增/退役都在下表行内标了来源。
 > **改本表的 PR 会触发全套 CI**（`ci.yml` 的 `paths` 白名单用末尾正模式把本文件单独收回）。
 > **守卫链**：`npm run check:sse`（前端 job）逐条比对「后端发布点 == 本表 == `EVENT_TYPES`」，并校验 `SSEventType` 联合 = `EVENT_TYPES ∪ trace 文件独有类型`、事件页中文标签表（`frontend/src/lib/eventLabels.ts`）的键集 = `EVENT_TYPES`；`backend/tests/test_sse_publish_ast.py`（backend job）用 AST 枚举发布调用，与上表第一列比对。两条路径都只认**字符串字面量**类型：经变量名传入的发布调用是共同盲区，必须手工同步四处。
-> **唯一不对称**：`trace_end` 只写 trace JSONL、不经 EventBus——进 `SSEventType` 联合、不进 `EVENT_TYPES` 订阅表。
+> **唯一不对称**：`trace_end` 只写 trace JSONL、不经 EventBus：进 `SSEventType` 联合、不进 `EVENT_TYPES` 订阅表。
 > 子智能体快照仍以 REST 的 `Task.subtasks` 为准；F7 起前端 reducer 同时消费父频道的 `subtask_*` 三条事件做实时态（`SubagentStrip`），两者只影响子智能体条，不进对话/步骤语义。`subtask_*` 三条只发在**父频道**，子任务自己的频道不带。
-> **投递语义**（#260 起为「有界窗口 + 丢最旧 + 丢件必留日志」）：单个发布者内的事件按发布顺序推送；跨发布者（worker 线程与 `stop()` 的 HTTP 线程）不保证顺序。每任务回放缓冲（`deque(maxlen=DEFAULT_BUFFER_SIZE)`）与每连接出站队列（`asyncio.Queue(maxsize=SSE_QUEUE_MAX)`，派生自同一常量故两闸不可能漂移）都有界——积压超窗时丢**最旧**的已入队事件、流保持近实时；丢件不静默：首丢 WARNING（`sse outbox for task X overflowed (cap N); dropping oldest queued events`），流关闭时若有丢弃再 WARNING 汇总（`sse stream for task X closed after dropping N event(s)`）。**恢复边界**：重连最多补回 bus 缓冲里最近的 ≤1000 条；已从出站队列与缓冲同时逐出的事件按设计不可恢复——替代方案（无界增长）正是该边界要消除的东西。订阅即快照的原子性未变：`EventBus.subscribe` 在同一把锁里登记订阅并取回放快照，晚订阅者先收到缓冲区回放、再继续实时流（`backend/api/sse.py` 把 worker 线程的发布经 `call_soon_threadsafe` 投回事件循环）——这个**回放→实时交接**仍不丢不重；改变的是积压超过窗口之后的语义。15s 心跳不变。
+> **投递语义**（#260 起为「有界窗口 + 丢最旧 + 丢件必留日志」）：单个发布者内的事件按发布顺序推送；跨发布者（worker 线程与 `stop()` 的 HTTP 线程）不保证顺序。每任务回放缓冲（`deque(maxlen=DEFAULT_BUFFER_SIZE)`）与每连接出站队列（`asyncio.Queue(maxsize=SSE_QUEUE_MAX)`，派生自同一常量故两闸不可能漂移）都有界：积压超窗时丢**最旧**的已入队事件、流保持近实时；丢件不静默：首丢 WARNING（`sse outbox for task X overflowed (cap N); dropping oldest queued events`），流关闭时若有丢弃再 WARNING 汇总（`sse stream for task X closed after dropping N event(s)`）。**恢复边界**：重连最多补回 bus 缓冲里最近的 ≤1000 条；已从出站队列与缓冲同时逐出的事件按设计不可恢复；替代方案（无界增长）正是该边界要消除的东西。订阅即快照的原子性未变：`EventBus.subscribe` 在同一把锁里登记订阅并取回放快照，晚订阅者先收到缓冲区回放、再继续实时流（`backend/api/sse.py` 把 worker 线程的发布经 `call_soon_threadsafe` 投回事件循环），这个**回放→实时交接**仍不丢不重；改变的是积压超过窗口之后的语义。15s 心跳不变。
 
 **模型调用记录（#333 S7）**：完整记录只进同任务 trace，不广播。`LLMClient.complete` 在调用点声明的不可变作用域（owner / `main`｜`subagent`｜`compaction` / round / step）下建立一个 `call_id`；两个适配器在真实 httpx request/response hook 上按 SDK 实际尝试记 `attempt=1..N`（不发请求的 Mock 明确标 `protocol=mock`）。每个 attempt 先追加一条 `pending=true` 的 `aborted` 占位（请求已离开进程、尚无响应），结束再追加同 `(call_id, attempt)` 的最终记录；读取方以最后一条为准，因此进程被杀时占位即「未完成/中断」证据，不补造响应。字段：`call_id`、`attempt`、`owner_task_id`、`source`、`round`、`step`、`model`、`protocol`、`started_at`、`ended_at`、`status`、`request`、`response`、`error`、`truncated`、`usage`、`pending`。请求副本脱敏且超过 128KiB 时截断并标 `truncated`；响应/错误完整保留；`usage` 只取实际返回，未知即 `null`。SSE 的 `llm_call` 仅含摘要与 `(task_id, call_id)` 指针。写入复用 `TraceRecorder` 的同一打开文件句柄（`log_event`），任务关闭/删除后的晚到写入返回失败且不重建文件。
 
@@ -252,10 +252,10 @@ START → agent ──有 tool call──→ tool ──→ agent
 
 ### 3.5 错误口径与响应信封
 
-- **统一信封**：除 `/events`（SSE）、`/trace` 默认 NDJSON、`/files/download`（文件流）三条路径外，成功响应都是 `{code:int, data:any, message:str}`；HTTP 层错误用 FastAPI 的 `detail`（400/401/404/409/413/415/422/500；413 / 422 由 `/trace` 的 `?format=json` 分支引入——大小上限与逐行校验；409 含 `/plan` 读失败、500 含 `/trace` 读取失败，两者都是通用 detail、全因只进服务端日志，#260）。
-- **工具失败两个面各说一次**（#95）：事件面 `tool_result.error`（人可见），对话面 `role:"tool"` 消息 `{"ok": false, "error": ...}`（模型可见）——两者取同一个 `rec["error"]`。
+- **统一信封**：除 `/events`（SSE）、`/trace` 默认 NDJSON、`/files/download`（文件流）三条路径外，成功响应都是 `{code:int, data:any, message:str}`；HTTP 层错误用 FastAPI 的 `detail`（400/401/404/409/413/415/422/500；413 / 422 由 `/trace` 的 `?format=json` 分支引入（大小上限与逐行校验）；409 含 `/plan` 读失败、500 含 `/trace` 读取失败，两者都是通用 detail、全因只进服务端日志，#260）。
+- **工具失败两个面各说一次**（#95）：事件面 `tool_result.error`（人可见），对话面 `role:"tool"` 消息 `{"ok": false, "error": ...}`（模型可见），两者取同一个 `rec["error"]`。
 - **被规则当场拒的调用**走第三形状（ADR 0008 决策 6）：对话面 `{"block": true, "reason": ...}`，记录面 `status:"skipped"` + 理由在 `error`（「不许做」与「做失败了」分得开）。
-- **死进程收尾的调用**也记 `status:"skipped"`（启动对账 / 终态写入把遗留 `pending` 收口），`error` 写中断说明；收尾本身不写对话面——续跑时 `agent` 入口的悬空清扫会给它补一条 `role:"tool"` 回答（#317）。
+- **死进程收尾的调用**也记 `status:"skipped"`（启动对账 / 终态写入把遗留 `pending` 收口），`error` 写中断说明；收尾本身不写对话面。续跑时 `agent` 入口的悬空清扫会给它补一条 `role:"tool"` 回答（#317）。
 - **只执行一次**：工具调用无自动重试、无熔断（ADR 0003 已退役）；失败原因原样回给模型。
 - **任务级异常**：节点级异常被 `TaskManager` 捕获并发布 `task_failed`（`status=FAILED`）。
 
@@ -342,7 +342,7 @@ checkpoint 采用 `SqliteSaver` + `durability="sync"`（`task_manager.py` 的 `_
 ### 4.8 工作区与文件接口
 
 - 任务拥有一个目录：`Task.workspace`（绝对路径；创建时规范化 `~` / 相对路径 / `..` / 符号链接，比较用 `workspace_key`）。日常入口 `qianfan` 的启动目录就是新任务的工作区（ADR 0010 决策 1/2）。
-- 文件工具与工作区文件接口的路径**限定在任务目录**；`shell` 不受围栏——工作目录只是起点（见 §7）。
+- 文件工具与工作区文件接口的路径**限定在任务目录**；`shell` 不受围栏，工作目录只是起点（见 §7）。
 - 文件列表按 `.gitignore` 类规则做**可见性过滤**，不是安全边界：点名 `preview` / `download` 仍可达工作区内的任意文件。
 - 列表限额只约束**返回条数**，不是扫描限额：有界枚举返回全量排序的前缀（第 2000 名之后不会再被任意截停）；`glob` / `grep` 仍是全量搜索。普通文件复用已解析目录、只在条目本身是链接时解析目标；含链接的树回退全量解析以保住排序（#336 S10）。
 - `artifacts_path`（`data/artifacts`）只作**无任务时的 fallback**（注入块发现、子任务无父工作区等场景），不是现役产物账本。
@@ -416,7 +416,7 @@ python start.py               # 开发：改前端时用（后端 --reload + Vit
 
 ### 6.4 CI 与验证入口
 
-- CI 三个 job（[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)）：`backend-test`（ruff + mypy + pytest 离线全量）、`backend-windows-smoke`（Windows 敏感面）、`frontend-build`（`npm ci` → typecheck → `npm test` → `check:sse` → build；job 显示名沿用「Frontend typecheck & build」——分支保护锁定了这个 required check 的字符串）。
+- CI 三个 job（[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)）：`backend-test`（ruff + mypy + pytest 离线全量）、`backend-windows-smoke`（Windows 敏感面）、`frontend-build`（`npm ci` → typecheck → `npm test` → `check:sse` → build；job 显示名沿用「Frontend typecheck & build」：分支保护锁定了这个 required check 的字符串）。
 - 本地权威命令：`.\.venv314\Scripts\python.exe -m pytest backend/tests/ -q`、`-m ruff check backend scripts start.py`、`-m mypy`；前端 `npm run typecheck` / `npm run check:sse` / `npm run build`。
 - 文档链接门：`python scripts/check_doc_links.py`（只校验 tracked Markdown 的相对链接）。
 - 发布前 / 换供应商：按 [`docs/manual-verification.md`](manual-verification.md) 的 10 个场景启服务、在网页端手动跑一遍（CI 不跑真模型）。
@@ -425,7 +425,7 @@ python start.py               # 开发：改前端时用（后端 --reload + Vit
 
 ## 7. 安全边界（这不是安全边界）
 
-`qianfan` 只监听回环、Host 只认 `127.0.0.1` / `localhost` / `::1`（挡 DNS 重绑定）、CORS 只放行自身来源——这些是**减少暴露面**，不是沙箱。完整口径与操作者 checklist 见 [`docs/security.md`](security.md) §1 / §4，审计证据见 [`security-audit-2026-10-19-bash.md`](archive/security-audit-2026-10-19-bash.md)。
+`qianfan` 只监听回环、Host 只认 `127.0.0.1` / `localhost` / `::1`（挡 DNS 重绑定）、CORS 只放行自身来源，这些是**减少暴露面**，不是沙箱。完整口径与操作者 checklist 见 [`docs/security.md`](security.md) §1 / §4，审计证据见 [`security-audit-2026-10-19-bash.md`](archive/security-audit-2026-10-19-bash.md)。
 
 - **默认没有登录**：同机其他进程/用户可直接驱动 API；`auth_enabled` 只挡无凭据访问，不是权限边界。远程访问不在本章范围。
 - **`shell` 拿运行账号权限**：工作目录只是起点，`data/`、`.git`、`.env`、家目录与网络都可读写；trace 不是防篡改审计日志。撤销靠 git。
