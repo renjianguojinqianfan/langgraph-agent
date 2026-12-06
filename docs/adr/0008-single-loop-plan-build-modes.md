@@ -6,7 +6,7 @@ status: accepted
 
 > 2026-10-14 用户拍板（一轮 grilling 逐条走完，决策见下）。
 > 参照物调研：[pi v1.2.0 的 agent 构建](../archive/research-pi-agent-construction.md)。
-> 落地方案（七片切法 + 每片判据）另文：[pivot-plan-build](../archive/pivot-plan-build.md)——本文只记决策，
+> 落地方案（七片切法 + 每片判据）另文：[pivot-plan-build](../archive/pivot-plan-build.md)。本文只记决策，
 > 不复制执行细节（沿用 [ADR 0002](0002-moat-discipline-no-attention-reallocation.md) 的「文档分工（防漂移）」）。
 
 ## 背景
@@ -25,15 +25,15 @@ status: accepted
 2. **一条 loop**：只有一个 `agent` 节点。现存的 `planner` / `executor` 两节点合并；模式决定它拿到
    什么 prompt、什么工具面，**不是两个节点**。
 3. **模式 = 任务上的一个开关**：**默认执行模式**（含任务的第一条消息）；用户**显式切过去**才走计划模式。
-   开关是**黏的**（切到计划就一直计划，切回执行才回执行）。**不自动重新出计划**——计划做完了你再说一句，
+   开关是**黏的**（切到计划就一直计划，切回执行才回执行）。**不自动重新出计划**。计划做完了你再说一句，
    仍在执行模式。
-   〔2026-11-30 补记：计划正常停下后，计划页提供「按计划执行」——等价于切到执行模式并发送一条用户消息
+   〔2026-11-30 补记：计划正常停下后，计划页提供「按计划执行」，等价于切到执行模式并发送一条用户消息
    「按计划开始执行」；仍由人发起，仍不自动重新规划。失败 / 执行模式停下 / 无计划不显示；编辑中的草稿先保存。〕
 4. **一轮的结束 = 这一轮没有工具调用**，球回到人手里。与 pi 的 loop 出口同形（实证见调研 §2）。
 5. **状态机三值**：**跑着 / 停下（等你说话）/ 出错**。**没有「完成」这个终态**：一轮的最后一次 `agent`
    调用没有工具调用，任务就停下。
    人按停的、进程崩的、模型答完的，在界面上都是同一个「停下」，都能接着跑。
-   〔2026-10-27 B1（#219）修订：`FAILED` 也计入「停下」——有 checkpoint 时可续说、计划可编辑；`resume()` 仍只接受 `INTERRUPTED`。〕
+   〔2026-10-27 B1（#219）修订：`FAILED` 也计入「停下」，有 checkpoint 时可续说、计划可编辑；`resume()` 仍只接受 `INTERRUPTED`。〕
    〔2026-12-03 #364a 补记：**状态仍是同一个 `INTERRUPTED`，不新增状态、不引入完成终态**；新增的是停因元数据
    `Task.stop_reason` / `task_interrupted.stop_reason`（`round_end` / `user_stop` / `step_budget`），
    `step_budget` 生成确定性系统收尾并可从当前轮继续。原「状态三值」不变；界面不再要求对所有停下完全不加区分。〕
@@ -41,7 +41,7 @@ status: accepted
    结果回给模型；**不弹框、不进图重入**（模型看到拒绝自己换路）。
 7. **工具面**：计划模式 = `explore` 档（6 个只读工具：read / ls / glob / grep / load_skill / web_search，
    复用 `subagent.py` 现有常量）；执行模式 = 全部已挂载工具，危险的那些交给第 6 条。
-   `TOOL_TIERS` 不新增档位、两档结构不变——**子 agent 保留**，仍在用它，计划模式天然拿不到 `spawn_subagent`。
+   `TOOL_TIERS` 不新增档位、两档结构不变，**子 agent 保留**，仍在用它，计划模式天然拿不到 `spawn_subagent`。
    〔2026-10-19 C1（#156）修订：原 12 个只读工具，随知识库与 Git 工具删除去掉 git ×4、知识库 ×2。〕
 8. **交付不是新状态**：就是停下时人去看**工作区里的文件**（当前任务目录，ADR 0010 决策 1）。
    产物账本（[ADR 0004](0004-artifact-is-what-the-task-wrote.md)）已随 C5 退役，不再有登记 / 去重 / 回滚。
@@ -50,11 +50,11 @@ status: accepted
 
 1. **项目身份重写**：`README.md` 第一段的「存在理由」不再成立（它主张的是"模型自称做完时被拦回来"），须重写。
 2. **无人值守 / 评测分场景归零**：headless 与退出码语义消失，PawBench 计分面不再存在。这是**主动取舍**，
-   不是遗漏——真模型验证改为「启服务、在网页端跑一遍」。参照物里 pi / opencode / codex 的公开 CI
+   不是遗漏，真模型验证改为「启服务、在网页端跑一遍」。参照物里 pi / opencode / codex 的公开 CI
    **都不跑真模型**（只有 dsh 的 `e2e.yml` 跑，且它自己掏这笔钱），所以删掉不等于离群。
 3. **冻结区解除**：`resilience.py` / `registry.py` 的 CI 守卫与「`nodes.py` 的 `_needs_confirm`
    重算块不可动」的**文档级**约束，随闸门一并解除。**原约束无机械守卫（guard 不覆盖它），
-   故那次删除动作由本文留痕**——这是 [ADR 0002](0002-moat-discipline-no-attention-reallocation.md)
+   故那次删除动作由本文留痕**，这是 [ADR 0002](0002-moat-discipline-no-attention-reallocation.md)
    要求「触及决策本体的修正须先留痕」的那一类。
 
 ## 「停下」为什么落成任务状态（与 pi 的分歧，有意为之）
@@ -78,12 +78,12 @@ pi 的 loop 里**没有暂停态**：一轮结束就是「没有工具调用」�
 本文取代以下 ADR；**其正文一字不动，只加退役标记**（决策留痕不抹）：
 
 - **ADR 0005**（UNVERIFIED 终态）、**ADR 0006**（expectation 由调用方声明）、
-  **ADR 0007**（grader 出错不致命）——整个完成验证栈随本文退役。
-- **ADR 0002**（护城河纪律）——其中「受保护文件零改动」与「确认闸门不可动」两条随本文退役；
+  **ADR 0007**（grader 出错不致命），整个完成验证栈随本文退役。
+- **ADR 0002**（护城河纪律），其中「受保护文件零改动」与「确认闸门不可动」两条随本文退役；
   **「持久化恢复」与「循环控制韧性」两项能力仍在**，由本文第 1 / 3 / 4 条承接，不随附退出。
 
 继续有效：[ADR 0001](0001-in-place-migration-and-resume-positioning.md)（迁移定位与续跑）。
-已退役：[ADR 0004](0004-artifact-is-what-the-task-wrote.md)（产物定义）随 C5 #160 退役——
+已退役：[ADR 0004](0004-artifact-is-what-the-task-wrote.md)（产物定义）随 C5 #160 退役，
 本文第 8 条已把「交付」改成工作区文件；[ADR 0003](0003-subagent-circuit-breaker-per-runtime.md)
 （熔断按运行各记一本账）已随 [ADR 0009](0009-minimal-agent-chapter.md) 的 C2 切片退役。
 
