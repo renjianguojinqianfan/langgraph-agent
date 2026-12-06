@@ -16,7 +16,7 @@ harness（dsh / opencode / qoder）在受限模式下会挡住 MSYS 运行时与
 | 临时根被拒 | `PermissionError: [WinError 5]`，路径形如 `%TEMP%\<harness>-*\qianfan-tests-*\data` | 几乎所有用 `tmp_path` / 模块级 `TestClient` lifespan 的用例（2026-11-02 dsh 默认沙箱实测 **562 个 error**） |
 
 - bash 层的完整判据、机理与已排除项见 [`docs/harness-bash-false-red.md`](../harness-bash-false-red.md)（那篇管 bash；临时根层是本篇补的——`conftest.py` 把测试根钉到检出外，沙箱恰好不让建）。
-- **定性协议（探针先行 + 对照实验）**：先在 harness 里跑 bash spawn 探针（`subprocess.run([bash, '-c', 'echo ok'])`，看退出码与 stderr 签名）分清机器问题还是 harness 血统；再跑全量。同一提交在 harness 外（自己终端 / CI）绿、harness 内红 → **红归环境，不归代码**；未做体外对照的红不得写进结论。
+- **定性协议（探针先行 + 对照实验）**：先在 harness 里跑 bash spawn 探针（`subprocess.run([bash, '-c', 'echo ok'])`，看退出码与 stderr 签名）分清是机器问题还是 harness 本身的问题；再跑全量。同一提交在 harness 外（自己终端 / CI）绿、harness 内红 → **红归环境，不归代码**；未做体外对照的红不得写进结论。
 - **处置**：dsh 用 `danger-full-access`（限制不认路径，换解释器位置无用）；opencode / qoder 可换仓库外解释器（限制按路径）。代码侧无需改动。
 - **备用解释器等价性**：先验证 `.pth` 初始化（如 pywin32）及覆盖/清空 `PYTHONPATH` 的真实子进程仍能导入依赖；只把 `site-packages` 加到 `PYTHONPATH` 不等于虚拟环境。需要隔离时可用同版本的仓库外临时 venv，通过 `site.addsitedir` 初始化现有依赖目录；不改产品代码或 MCP 环境白名单来迁就验证器。
 
@@ -26,7 +26,7 @@ harness（dsh / opencode / qoder）在受限模式下会挡住 MSYS 运行时与
 
 ## 3. 临时树 / 预演合并跑门禁配方
 
-在临时 worktree 里复现 CI 确切命令时的已知墙与绕法（2026-10-31 opencode 会话连撞四墙 + #254 实施侧经验）：
+在临时 worktree 里复现 CI 确切命令时的已知阻塞与绕法（2026-10-31 opencode 会话连撞四墙 + #254 实施侧经验）：
 
 - **路径**：worktree 放普通盘符路径；别放 harness 临时区。git-bash 的 `/tmp` ≠ Windows `%TEMP%`，取值用 `cygpath -w /tmp` 或直接在 pwsh 里读 `$env:TEMP`（retro C21/C30 同源坑）。
 - **pre-commit**：entry 用仓库相对 `.venv314`，临时树里找不到 → 临时树自备 `.venv314` 与依赖（junction 主检出），或回主检出跑等价门禁。`--no-verify` 只用于**已确认的环境失败**（缺解释器 / 受限沙箱），且必须在 PR 记原因并手跑等价门禁（`ruff` / `mypy` / 受影响测试）。本机实测 hook 已指向现存 `.venv314` 且 `pre_commit run --all-files` 通过，但 `git hook run pre-commit` 在 pre-commit 的 `git write-tree` 处报 `.git/index.lock Permission denied`——venv Python 是 Low IL、`.git` 是 Medium（见 §6.1），属环境权限而非 hook / 代码回退；回正常终端或由环境所有者处理权限，**不擅自降低 `.git` 完整性级别**，也不把 `--no-verify` 当默认。

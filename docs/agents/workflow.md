@@ -71,7 +71,7 @@
 - 评审侧提出返工 → 实施侧在**同一分支**修 → push → CI 复绿。
 - 复核口径分两档：**纯注释 / docs 返工** → 评审读返工 diff + 新 head CI 全绿 + `mergeable` 即可收口合并；**含代码的返工** → 回到步 7 完整口径（受影响面的门禁 + 相关测试至少重跑一轮）。
 - **契约变更改既有断言的口径**：契约性变更（如 `TokenIssuer` fail-closed 这类收紧）**允许**改既有断言，但 PR 必须逐条列出「旧断言 → 新断言 → 为什么是契约变化而非放宽」，评审侧对照「既有测试只增不减」红线核账；没有这份清单的断言修改一律按放宽打回。
-- **复盘**：合并后（或返工超一轮时）建议用户显式 `/retro`（该 skill 带 `disable-model-invocation: true`，agent 不能自动加载）；agent 可先提出复盘候选——机械错误变确定性检查、判断变编码规范，落点回写 `AGENTS.md` / `pyproject.toml` / 门禁（对应全局 AGENTS.md §5 反熵回路；上游主流程把 retro 放在 code-review 之后）。`diagnosing-bugs` 修完硬 bug 同样跑一次，问「什么检查本可以防住它」。
+- **复盘**：合并后（或返工超一轮时）建议用户显式 `/retro`（该 skill 带 `disable-model-invocation: true`，agent 不能自动加载）；agent 可先提出复盘候选——机械错误变确定性检查、判断变编码规范，落点回写 `AGENTS.md` / `pyproject.toml` / 门禁（对应全局 AGENTS.md §5「反熵」一节，即让工作区比来时整洁、文档与事实同步；上游主流程把 retro 放在 code-review 之后）。`diagnosing-bugs` 修完硬 bug 同样跑一次，问「什么检查本可以防住它」。
 
 ## 证据与重复返工
 
@@ -90,14 +90,14 @@
 - **开票前先现查一次 open 清单**：claim 只防「两张会话实施同一张既有票」，**不防「同时新造一张同内容票」**——实施侧与评审侧共用同一个 GitHub 账号，连作者不同这个信号都没有。实证：2026-09-30 同一轮里实施侧开 #101、评审侧早 5 分钟为同一 bug 开了 #100。撞了就把自己那张独有的东西搬进对方票的评论，再 `close` + 打 `duplicate`，并在关闭评论里写清**对方为什么赢**（本次：对方根因钉到 `rec["status"]` 原地变更，所以 AC 全机械可裁，我判的 `needs-info` 是没核到那一步）
 - **并行段只到步 4**：代码简化（步 4）只碰本 worktree 源文件、不写文档，可与实施同段并行；步 5 文档收尾、开 PR、评审、合并一律**串行**（由主会话逐张做）。撞车面从来不在源文件，在权威文档面
 - **ADR 发号由合并门统一**：两个 agent 各建 `docs/adr/0005-<不同slug>.md` 时路径不同 → git 不报冲突、rebase 也不报，合出来就是两个 0005，而 AGENTS.md/README 里所有 `docs/adr/0005` 指向同时失效。这条对机械门禁**隐形**，只能靠发号顺序
-- **master 在并行批中间前进会造「幽灵 hunk」**：各票分支都起于当时的 master，此后任何先落地的小改（docs-only 直推、先合的 PR）都会让**两点** diff（`git diff master <head>`）比出一条「本分支回退了那行」的假改动——分支是**没带**那个 commit，不是改了它。实证：#96 被要求「拿掉 p1.md 的 hunk」，而 `/pulls/96/files` 只有 2 个文件、`mergeable_state=clean`。**diff 一律走三点口径**（`git diff master...<head>` / `gh pr diff <n> --name-only`），报返工前先核 `gh api repos/<owner>/<repo>/pulls/<n>/files`
+- **master 在并行批中间前进，两点 diff 会多出一条假改动（hunk）**：各票分支都起于当时的 master，此后任何先落地的小改（docs-only 直推、先合的 PR）都会让**两点** diff（`git diff master <head>`）比出一条「本分支回退了那行」的假改动——分支是**没带**那个 commit，不是改了它。实证：#96 被要求「拿掉 p1.md 的 hunk」，而 `/pulls/96/files` 只有 2 个文件、`mergeable_state=clean`。**diff 一律走三点口径**（`git diff master...<head>` / `gh pr diff <n> --name-only`），报返工前先核 `gh api repos/<owner>/<repo>/pulls/<n>/files`
 - **工具链共享**：worktree 是干净检出、没有 `.venv314`——门禁用仓库相对 `.venv314/Scripts/python.exe`；worktree 里需自备 `.venv314`（可 junction 主检出）或回主检出跑门禁。前端可 junction 主检出 `node_modules` 免 `npm ci`（CI 仍以 `npm ci` 口径终裁）。**摘除这类临时树是危险动作**：`git worktree remove` 会跟随 junction 删空主检出目标，必须先断链接并断言 reparse 计数为 0，安全序列见 [`verification-notes.md`](verification-notes.md) §3
 - **brief 纪律**：委托 prompt 要短，且显式授权「依据缺失就停下问，不许猜」——试水中两次源头截断都靠这条救回
 - **禁改文档的子代理要另答一题「你的改动让哪句现有声明失效了」**：并行段把步 5 收归主会话，等于让子代理**只改代码**；而 push 前三断言拦得住「越界改文档」，拦不住「改了代码让文档过期」。实证（#119 / PR #128）：给 executor 的 system 尾部加计划块后，README 那句「`context_inject_enabled=false` 一键回到旧行为（零回归锚：system 与改造前逐字节相同）」当场失准，而子代理全绿交回、一字未提——因为既有零回归锚断的是 `_build_messages` 的**默认形态**而非真实调用点，**测试与文档可以同时「没坏」，漂移却在门禁照不到的地方发生**。做法：任务卡边界段之后加这条必答项（没有就答「无」），汇报里点名；主会话收到后判归属——改文档措辞 / 补一条钉真实调用点的测试 / 加开关，**别默认加开关**（本次按事实改写 README 并在 PR 里列为请裁项，因为「关掉 AGENTS.md 注入」与「关掉计划供给」不是一个概念）
 - **派活前按 AC 跨层数估工作量**：一条 AC 动一层，五条 AC 动五层（判定→协议→配置→事件→测试）≈ 顶到一轮子代理预算上限——#57 就这么中断的（AC1-4 完成、AC5-7 半路）。超三层先拆再派，或按语义边界直接拆两张 PR
 - **子代理中断的 WIP 靠 scratch 分支续，不靠 patch**：撞轮次上限时树里往往是几个文件的**未提交**改动。正确起手是 `git switch -c wip/<slug>`（脏改动跟着过去）→ `git add -A` → 单 commit，再切回特性分支做干净态评审；续做时**从新 master 切分支只 `git cherry-pick` 那个单 commit**。别只导 `.patch`——未跟踪文件容易漏、patch 不带身份也不能直接跑门禁；patch 至多当备份。⚠️ 若特性分支后来 rebase 过，scratch 分支的父提交是**旧链**，直接 checkout 续做会把已被替换的提交带回来，必须先 cherry-pick 重接
 - **边界靠机械断言，不靠任务卡**：试水实证卡守不住文件面（禁了文档，agent 第二轮还是写了）；有效闸门是 push 前三断言——`git status` 空 / worktree 只有主树+本票 / 远端无此分支；冻结区那条已随 ADR 0008 作废
-- **分离评审不是仪式**：agent 自评全绿之后，步 7 独立评审仍抓到了人漏读的真 bug（无可再挤时仍自称压缩）——不因自评绿而免
+- **分离评审能抓到自评漏掉的 bug**：agent 自评全绿之后，步 7 独立评审仍抓到了人漏读的真 bug（无可再挤时仍自称压缩）——不因自评绿而免
 - **多票大工程可整 spec 路由 `implement-spec`（仅用户显式 `/implement-spec`）**：该 skill 带 `disable-model-invocation: true`，且默认「整份 spec 单集成分支 + 单 PR」；只有用户明确接受这个发布模型时才用。默认仍是一票一分支、一 PR；本节手搓约定（claim 走 GitHub、ADR 发号统一、机械断言、brief 纪律）继续有效。
 
 ## 同票多切片（2026-10-31 #254 实证补入）

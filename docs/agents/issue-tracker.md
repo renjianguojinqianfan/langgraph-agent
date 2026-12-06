@@ -1,4 +1,4 @@
-# Issue tracker: GitHub
+# Issue tracker（GitHub）
 
 Issues and specs for this repo live as GitHub issues in
 [`renjianguojinqianfan/langgraph-agent`](https://github.com/renjianguojinqianfan/langgraph-agent).
@@ -10,7 +10,7 @@ Use the `gh` CLI (v2.96.0+ verified installed) for all operations.
 ## Release conventions (repo-side, as practiced)
 
 These describe how changes actually ship in this solo repo. They are **conventions describing
-past practice — not a standing authorization to commit or push**; whether to commit/push is
+past practice, not a standing authorization to commit or push**. Whether to commit/push is
 still decided by the user in the moment.
 
 - **分级**：功能 / 依赖 / 代码改动走 feature 分支 + PR + CI 全绿才合（护「master 全绿」主张）；

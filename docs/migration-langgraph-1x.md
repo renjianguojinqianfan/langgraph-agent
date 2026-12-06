@@ -223,8 +223,8 @@ spec Testing Decisions 要求「只断言外部行为，不断言 langgraph 内�
 
 1. `test_graph.py` 断言 `graph.get_graph().edges`（拓扑声明）。因为**拓扑静态声明本身就是
    这次重写的交付物**：`Literal` 注解丢了不会让任何运行测试变红（langgraph 只是退化成
-   “这条边可能去任何节点”），只能从声明面上看。行为等价性另由既有跑图用例保证。
-2. `test_checkpointer.py` 少量断言 `tm._checkpointer is None`。“拒绝挂载”的定义就是它，
+   "这条边可能去任何节点"），只能从声明面上看。行为等价性另由既有跑图用例保证。
+2. `test_checkpointer.py` 少量断言 `tm._checkpointer is None`。"拒绝挂载"的定义就是它，
    且每一处都有行为侧兄弟用例兜底（resume 报 no checkpoint、新任务仍 COMPLETED）。
 
 两类都是例外，不是新模式；新增测试默认仍应只断言外部行为。
