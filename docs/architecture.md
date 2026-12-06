@@ -238,7 +238,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | `tool_result` | `ToolCallRecord`（含 `output/status`） | 工具返回 |
 | `final_answer` | `{answer:str, reasoning?:str}` | 本轮的文字回复（不是终态；下一轮会覆盖）。`reasoning` 为 D-38 可选字段：仅思考模型有，已脱敏 + ≤8000 字符；无 reasoning 时字段省略，前端不出空块；**不新增事件类型**（`check:sse` 词汇表不变） |
 | `task_failed` | `{task_id, error}` | 失败 |
-| `task_interrupted` | `{task_id, status, stop_reason?: "round_end" \| "user_stop" \| "step_budget", limit?: int}` | 停下：状态仍是 `INTERRUPTED`；`stop_reason` 区分正常轮末 / 用户停止 / 步数耗尽，`limit` 仅 `step_budget` 出现。旧事件没有这两个字段，按“原因未知”兼容；界面只对当前/最近停下轮使用原因（ADR 0008 决策 5 2026-12-03 补记） |
+| `task_interrupted` | `{task_id, status, stop_reason?: "round_end" \| "user_stop" \| "step_budget", limit?: int}` | 停下：状态仍是 `INTERRUPTED`；`stop_reason` 区分正常轮末 / 用户停止 / 步数耗尽，`limit` 仅 `step_budget` 出现。旧事件没有这两个字段，按"原因未知"兼容；界面只对当前/最近停下轮使用原因（ADR 0008 决策 5 2026-12-03 补记） |
 | `task_resumed` | `{task_id, status}` | 从检查点续跑 / 新消息续跑启动（P3；#139 起多轮对话共用） |
 | `tool_result_evicted` | `{tool_call_id, tool_name, original_chars, step_index}` | 旧的大段 tool 结果被换成占位（T1.4，全文留 trace） |
 | `context_compressed` | `{step_index, dropped, band_evicted, converged, context_tokens, strategy, budget, budget_source, context_window?, model, model_profile}` | 上下文压缩发生。#49 起含带内挤压：`band_evicted` = 保护带里被挤成便签的条数；`converged` = 结果是否已进预算，`false` = 角色闸门下够不到、已如实停手不空转；`strategy=summarize` 时同样可非 0，`dropped=0` 时也可非 0（#85：摘要与截断共享带内挤压）。#362b 起 `budget` = 本轮生效预算整数，`budget_source` 与 GET 共用 `file/env/model/default` 枚举；#362c 起自动推导可发 `model`，窗口已知时附 `context_window`（用于「可能超过安全预算」提示）。旧事件缺 `budget` / `budget_source` / `context_window` 时界面只显示压缩后估算并正常回退。 |
@@ -248,7 +248,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | `llm_call` | `{call_id, status, summary, task_id, attempts, round, step, plan_version}` | 模型调用的**轻量摘要**（#333 S7）：只用于时间线关联；完整脱敏请求/响应/错误按 attempt 写在同任务 trace 的 `llm_call` 记录里，不经此频道。`status` = `ok` / `error` / `aborted`。修订字段随全部事件统一发布（见下段）。 |
 | `heartbeat` | `{}` | 保活（每 15s） |
 
-**事件修订元数据（#334 S8）**：运行期事件带显式修订，Web 合并据此判新旧，**不再用步骤数组长度当版本号**。`task_created` / `task_resumed` / `task_interrupted` / `task_failed` 带 `round` 与 `plan_version`；发布时知道步号的任务级事件（如运行中 `stop()`、终态收尾）也带 `step`。`task_interrupted` 的 `stop_reason` / `limit` 是**载荷**而不是修订字段：旧事件缺省按“原因未知 / 无 limit”处理，不会因缺省被判旧。`step_start` / `tool_call` / `tool_result` / `context_compressed` / `tool_result_evicted` / `final_answer` / `llm_call` 都带 `step`（累计步号）。`round` 与 `StepRecord.round` 同源（#265）；`plan_version` 是该事件产生时的计划版本。缺失这些字段的旧 trace 行 / 旧事件按 S8 之前的规则处理（同轮终态守卫、调用归属），不会因缺省被判旧。`subtask_*` 只动子任务条，不带修订。
+**事件修订元数据（#334 S8）**：运行期事件带显式修订，Web 合并据此判新旧，**不再用步骤数组长度当版本号**。`task_created` / `task_resumed` / `task_interrupted` / `task_failed` 带 `round` 与 `plan_version`；发布时知道步号的任务级事件（如运行中 `stop()`、终态收尾）也带 `step`。`task_interrupted` 的 `stop_reason` / `limit` 是**载荷**而不是修订字段：旧事件缺省按"原因未知 / 无 limit"处理，不会因缺省被判旧。`step_start` / `tool_call` / `tool_result` / `context_compressed` / `tool_result_evicted` / `final_answer` / `llm_call` 都带 `step`（累计步号）。`round` 与 `StepRecord.round` 同源（#265）；`plan_version` 是该事件产生时的计划版本。缺失这些字段的旧 trace 行 / 旧事件按 S8 之前的规则处理（同轮终态守卫、调用归属），不会因缺省被判旧。`subtask_*` 只动子任务条，不带修订。
 
 ### 3.5 错误口径与响应信封
 

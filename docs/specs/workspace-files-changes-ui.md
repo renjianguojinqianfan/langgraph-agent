@@ -4,6 +4,7 @@
 > 各票 AC 是执行合同；本文件补**跨票术语、布局目标与 #343 的数据/API/安全契约**，不重复每张票的验收清单。
 > 研究依据：DeepSeek Harness `2e39e70`（`ui-sidebar-files`、`ui-deliverables`、`workspace-changes`、`ui-input-trigger`）、
 > VS Code `1.147.0`、Codex / Cline / OpenHands / opencode；详细证据见公开仓库与上述 commit。
+> 〔2026-12-06 措辞修订：弯引号改直引号，契约语义不变。〕
 
 ## 1. 三面模型
 
@@ -19,7 +20,7 @@
 
 - **round**：1-based 对话轮次，沿用 `round_no` / `StepRecord.round`。本仓库**不使用 dsh 的 turn 作为领域词**；票面/API/UI 统一写 round。
 - **change**：某个 task 在某个 round 内，由 `write`/`edit` 触达的文件的净变更。不是 git diff，也不是工作区全局 diff。
-- **reviewed**：前端会话内的“已看过”标记，不持久化、不上传、不改变文件。
+- **reviewed**：前端会话内的"已看过"标记，不持久化、不上传、不改变文件。
 - **Files / Changes**：两个独立面；Files 是浏览，Changes 是审阅，不能合成一个树。
 
 ## 3. 票面地图与 blocking
