@@ -24,9 +24,9 @@
 #   doc-links ~0.6s（pre-commit 整体约 2.3s）· pytest 全量 93s——pytest 因此
 #   不进钩子，由 CI backend-test 兜底。
 #   no-machine-paths ~1.6s（2026-11-17，--all-files 三次 1.681/1.574/1.563s，含钩子开销）。
-#   docs/ 与根级 Markdown 触发 doc-links；no-machine-paths 另扫描全部 tracked
-#   Markdown、docs/ 证据、lessons/ 与 .pre-commit-config.yaml。docs/architecture.md 还触发 SSE 检查与 CI。
-#   CI paths 白名单不因此变化；纯 docs 变更靠提交钩子兜底（#261 D-20）。
+#   doc-links 与 straight-quotes 覆盖全部 tracked Markdown；no-machine-paths 另扫描
+#   docs/ 证据、lessons/ 与 .pre-commit-config.yaml。docs/architecture.md 还触发 SSE 检查与 CI。
+#   CI paths 白名单不因此变化；纯 docs 变更由独立 docs workflow 在 CI 兜底（钩子仍先本地跑）。
 #
 # 逃生门：SKIP=<hook-id> 跳单个钩子；git commit --no-verify 全跳。
 # 技术开口不等于无记录——跳了要在 PR / 提交说明里写清为什么（[OVERRIDE] 文化）。
@@ -54,7 +54,7 @@ repos:
         name: mypy（暂存触及 backend/ 时全量；files=backend）
         entry: .venv314/Scripts/python.exe -m mypy
         language: system
-        files: ^backend/
+        files: ^(backend/|start\.py$)
         pass_filenames: false
 
       - id: design-token-mirror
@@ -68,7 +68,7 @@ repos:
         name: 文档链接（tracked Markdown 相对链接；只跑检查不改文件）
         entry: .venv314/Scripts/python.exe scripts/check_doc_links.py
         language: system
-        files: ^(docs/.*\.md|[^/]*\.md)$
+        files: ^(.*\.md|scripts/check_doc_links\.py|backend/tests/test_doc_links\.py)$
         pass_filenames: false
 
       - id: no-machine-paths
@@ -82,7 +82,7 @@ repos:
         name: 弯引号清零（tracked Markdown 无 curly quotes；archive/verification/.agents/skills 豁免）
         entry: .venv314/Scripts/python.exe scripts/check_straight_quotes.py
         language: system
-        files: ^.*\.md$
+        files: ^(.*\.md|scripts/check_straight_quotes\.py|backend/tests/test_straight_quotes\.py)$
         pass_filenames: false
 
       - id: sse-event-gate
