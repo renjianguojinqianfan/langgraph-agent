@@ -48,8 +48,8 @@ def _current_record(task_id: str = "abc", workspace: str = "/work/demo") -> dict
         "plan_version": 0,
         "plan_hash": "",
         "conversation": [
-            {"role": "user", "content": "do something"},
-            {"role": "assistant", "content": "done"},
+            {"role": "user", "content": "do something", "stop_reason": "round_end"},
+            {"role": "assistant", "content": "done", "stop_reason": "round_end"},
         ],
         "final_answer": "done",
         "error": None,
@@ -211,6 +211,10 @@ def test_current_record_round_trips_through_tasks_json(settings):
     assert loaded is not None
     assert loaded.workspace == "/work/demo"
     assert [t.role for t in loaded.conversation] == ["user", "assistant"]
+    assert [t.stop_reason for t in loaded.conversation] == [
+        "round_end",
+        "round_end",
+    ]
     assert loaded.steps[0].round == 1
     assert loaded.steps[0].tool_calls[0].input == {"path": "a.txt"}
 
@@ -252,6 +256,21 @@ def test_retired_record_is_refused_and_the_file_is_untouched(settings, mutate, m
     # Refusal never rewrites, renames or backs up the unsupported file.
     assert (settings.data_path / "tasks.json").read_bytes() == original
     assert not list(settings.data_path.glob("tasks.json.corrupt-*"))
+
+
+def test_legacy_conversation_turns_without_stop_reason_load_unrewritten(
+    settings,
+) -> None:
+    """#395: old turns without the field stay valid (empty) and are not rewritten."""
+    record = _current_record()
+    for turn in record["conversation"]:
+        turn.pop("stop_reason", None)
+    original = _write_tasks_file(settings, [record])
+
+    loaded = Persistence(settings).load_task("abc")
+    assert loaded is not None
+    assert [t.stop_reason for t in loaded.conversation] == ["", ""]
+    assert (settings.data_path / "tasks.json").read_bytes() == original
 
 
 def test_a_current_record_before_the_retired_one_is_not_a_partial_load(settings):

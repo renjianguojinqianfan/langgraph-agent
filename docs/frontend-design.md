@@ -77,8 +77,8 @@
 | `TaskRail` | 左栏：搜索、目录上下文（本目录 / 全部）、任务行（状态点 + 词 + 相对时间）、设置入口；行截断 + `title`。 |
 | `Status` | 单一来源：启动中 / 运行中 / 已停下 / 失败；色点 + 文字双通道；`role=status aria-live=polite`。 |
 | `SubagentStrip` / `Plate` | 平板条（无阴影、发丝分栏）；每张 = 名字 + 状态词（Inter）+ 机器事实（短 id + 产物数，mono；无 token / 耗时）；名字截断 + `title`；点开就地展开详情（摘要 / 产物 / 边界说明）。 |
-| `TurnProcess` | 每轮一条过程折叠行（#265，dsh 形态；#363 起轮级）：运行点 + 已完成 / 执行中 / 处理失败 / 未完成 / 已停下 + 折叠摘要（思考首行；无思考时为「已完成分析」等状态句）+ 机器事实「思考 N 字 · N 次工具调用」；#364a 当前/最近 `step_budget` 停下轮显示「未完成」，`user_stop` 与无回答的旧任务轮显示「已停下」；运行中展开、停下后自动折叠；展开只含**一个轮级「思考」折叠块**（空 / 缺省不渲染，字符数 = 本轮各 step `reasoning.trim().length` 之和；长文断行 + 限高滚动）与**本轮全部工具调用**（按 `StepRecord` 顺序聚合，每条仍用 `ToolRow`）；**不再逐步渲染 `StepRow`**；压缩标记挂在所属步（归属在 `Conversation` 一次算清）；找不到所属步的压缩标记单独收在对话末尾的「上下文压缩记录」。 |
-| `IncompleteNotice` | #364a 窄面孔：仅当前/最近 `step_budget` 停下轮显示持久化的确定性系统收尾文本 +「继续」；「继续」复用现有 resume，不自动重跑；用户停止 / 正常轮末 / 历史轮不显示。latest-only：续跑后旧轮只保留 assistant 文本，不重建结构化原因（逐轮结构化停因仍不在当前范围）。 |
+| `TurnProcess` | 每轮一条过程折叠行（#265，dsh 形态；#363 起轮级）：运行点 + 已完成 / 执行中 / 处理失败 / 未完成 / 已停下 + 折叠摘要（思考首行；无思考时为「已完成分析」等状态句）+ 机器事实「思考 N 字 · N 次工具调用」；`step_budget` 停下轮（当前/最近或历史 `ChatTurn.stop_reason`，#395）显示「未完成」，`user_stop` 与无回答旧轮显示「已停下」；运行中展开、停下后自动折叠；展开只含**一个轮级「思考」折叠块**（空 / 缺省不渲染，字符数 = 本轮各 step `reasoning.trim().length` 之和；长文断行 + 限高滚动）与**本轮全部工具调用**（按 `StepRecord` 顺序聚合，每条仍用 `ToolRow`）；**不再逐步渲染 `StepRow`**；压缩标记挂在所属步（归属在 `Conversation` 一次算清）；找不到所属步的压缩标记单独收在对话末尾的「上下文压缩记录」。 |
+| `IncompleteNotice` | #364a / #395 窄面孔：每个 `step_budget` 停下轮显示该轮持久化的确定性系统收尾文本（无解析）；历史轮从 `ChatTurn.stop_reason === "step_budget"` 派生并显示「未完成」+ 收尾文本，不显示「继续」；「继续」只属于当前/最近停下的 `step_budget` 轮，复用现有 resume，不自动重跑；用户停止 / 正常轮末不显示。 |
 | `StepRow` | 自 #363 起主转录不再挂载（轮级 `TurnProcess` 取代）；文件与数据面保留，`StepRecord` / trace 仍可看原始步骤。 |
 | `ToolRow` | 槽底；工具名与参数 mono、可截断 + `title`；结果词只用**终态**三值：成功 / 失败 / 未执行（`success / failed / skipped`；`pending` 是进行中，不改结果词。原因写进 `error`；不新增 `blocked` 状态）。 |
 | `PlanAnchor` | 对话里一行入口：「计划 v3 · 状态」（版本 = `Task.plan_version`；状态词由 `Task.status` 派生，不是计划自己的字段）；点开切右栏计划页；不复制全文。 |
@@ -134,12 +134,12 @@
 - **模式 / 模型**：都在 composer（下一轮生效）；模型按 Provider → 模型分组，目录外模型 ID 经 `目录外模型…` 分支切换（现有任务走 `{provider, model}` 自动建 manual 条目，新建任务先加入目录再创建）；任务头只读显示模式词。不引入确认闸门（ADR 0008）。
 - **运行设置（#364b / #362b / #362c）**：设置 →「运行」区显示当前生效值与来源（文件 / 环境变量 / 模型窗口 / 默认）；只接受 `>=1` 的整数，不设额外业务硬顶、也没有无限模式；保存后下一轮生效，运行中的轮（含该轮派发的子代理）不变，重启保留。上下文预算输入框只写 file override：留空 = 按当前模型窗口自动，env 生效时保持为空并显示「生效 N（环境变量）」，模型窗口生效显示「生效 N（模型窗口）」，窗口未知时显示「生效 32000（默认）」与补填窗口提示，不得把 env 值预填；保存只发变化字段。file override 高于 `floor(window × 0.8)` 时**不 clamp**，输入框下方 `role=alert` 提示「可能超过安全预算」。坏 `data/runtime.json` 由后端启动 fail-fast 并给路径与修法，界面不提供静默重置；v1 文件可读，首次保存写 v2。
 - **压缩标记（#362b / #362c）**：`context_compressed` 标记显示「预算 X（来源） · 压缩后估算 Y」（有预算时），来源四值 `文件 / 环境变量 / 模型窗口 / 默认`；file override 超出窗口安全线时追加「可能超过安全预算」。旧事件无 `budget` 只显示压缩后估算；不再写「剩余」。
-- **停止 / 续说**：停止在任务头或 `/stop`；运行中可继续输入（`/stop` 与下一轮草稿），但发送禁用、Enter 不发消息。默认不设独立「继续」按钮：发下一条消息即续说；唯一窄例外是 #364a 的当前/最近 `step_budget` 轮：`IncompleteNotice` 提供「继续」，复用现有 resume，不自动重跑；用户停止 / 正常轮末不改变这条默认。placeholder 与状态词承接语义。
+- **停止 / 续说**：停止在任务头或 `/stop`；运行中可继续输入（`/stop` 与下一轮草稿），但发送禁用、Enter 不发消息。默认不设独立「继续」按钮：发下一条消息即续说；唯一窄例外是 #364a 的当前/最近 `step_budget` 轮：`IncompleteNotice` 提供「继续」，复用现有 resume，不自动重跑；#395 起历史 `step_budget` 轮只显示「未完成」+ 该轮持久化收尾文本（无「继续」）；用户停止 / 正常轮末不改变这条默认。placeholder 与状态词承接语义。
 - **文件**：不承诺目录懒加载、mtime、新旧标记（后端没有）；只承诺可折叠文件树（根展开、过滤按名称/路径）+ 页签式文本预览 + 下载 + 截断提示。预览 header 的树 toggle 打开 #346 navigator（420 浮动 / ≥560 贴边 / 窄屏铺满），复用同一棵树与同一轮询，不写第二棵树。预览失败按 HTTP 状态给原因与下一步（二进制 / 越界 / 不存在 / 工作区不存在），不合并成一句「无法预览」。
 - **变更（#343）**：每轮尾部卡是摘要，review 页签才是 diff；变更集只含 `write`/`edit` 成功触达的文件，不列纯 shell 写入，也不代表完整工作区。`reviewed` 是会话内标记，不持久化、不上传；单侧变更自动合并视图；当前文件工具不产生删除（`deleted` 只在 shell 删除已被捕获文件时出现）。
 - **历史**：默认当前目录；「全部」按目录分组、行上标目录名；行显示状态词 + 相对时间；交接提示本期不做（无后台身份数据）。删除（#241）：行内二次确认逐条删、目录分组对话框整批删；只删历史（任务后台进程一并终止），运行中拒绝。
 - **工作区**：左栏 footer 显示当前目录 basename，点开原生 `<dialog>` 输入已存在目录或选最近目录（#242）；只切换历史与新建任务落点、不重启后台，`?dir=` 深链保持；不做服务端目录浏览器。
-- **多轮**：对话连续排布，**不渲染「第 N 轮」标签**；每轮的用户气泡后是一条 `TurnProcess` 折叠行（已完成 / 执行中 / 处理失败；#364a 当前/最近 `step_budget` 的「未完成」、`user_stop` 与无回答旧轮的「已停下」；#363 轮级摘要 = 思考首行 + `思考 N 字 · N 次工具调用`），展开只显示本轮的一个轮级「思考」块与全部工具调用（按 `StepRecord.round` 归属，#265 必填），**不逐步渲染 `Step N` 行**；回答平铺在过程行之后；计划入口行固定在全部轮次之后。`Task.stop_reason` 只解释当前/最近停下轮，续跑后旧轮不反推结构化原因（latest-only）；没有 `round` 的旧记录不进前端（后端按旧格式拒绝加载，ADR 0013 决策 1）。
+- **多轮**：对话连续排布，**不渲染「第 N 轮」标签**；每轮的用户气泡后是一条 `TurnProcess` 折叠行（已完成 / 执行中 / 处理失败；`step_budget` 的「未完成」、`user_stop` 与无回答旧轮的「已停下」；#363 轮级摘要 = 思考首行 + `思考 N 字 · N 次工具调用`），展开只显示本轮的一个轮级「思考」块与全部工具调用（按 `StepRecord.round` 归属，#265 必填），**不逐步渲染 `Step N` 行**；回答平铺在过程行之后；计划入口行固定在全部轮次之后。逐轮停因来自 REST 快照的 `ChatTurn.stop_reason`（#395；轮首 user turn 锚定，历史轮不解析文本前缀）；最新轮字段缺失时回退 `Task.stop_reason`（旧快照兼容），SSE 不反写会话轮。没有 `round` 的旧记录不进前端（后端按旧格式拒绝加载，ADR 0013 决策 1）。
 - **快捷键**：Enter 发送 / Shift+Enter 换行；提示只出现一处。
 - **命令（#342）**：输入框的 `/` 只在开头 / 空白后 / 标点后触发，且只认光标所在 token；URL、文件路径、词中 `/` 不触发。菜单在上方、分组「命令」，按 `/` 后的前缀过滤；↑/↓ 高亮，Enter/Tab 执行，Esc 关闭并保留草稿，点击执行；焦点留在输入框，`aria-activedescendant` 指向高亮项。执行只删除 `/token`、不发送消息。无匹配显示「没有匹配的命令或技能」，Enter 仍按普通文本发送；不可用项灰显并给原因。技能组见 #345，本组件不取技能目录。
 
@@ -422,6 +422,16 @@
 - [x] 刷新 / 重选任务：历史轮仍按快照渲染，不反推结构化停因；切任务后思考块回到折叠。
 - [x] 活轮 reasoning 更新：同一任务 / 轮次内思考落盘不折叠用户已展开的思考；只有切任务或切轮次才重置折叠（临时 Vite harness 走查）。
 
+### 逐轮停因手测清单（#395）
+
+机械面由 `lib/stopReason.test.ts`（`turnStopReason` / `roundTurnStopReason` / `resolveRoundStopReason` / 历史 `step_budget` 收尾文本与回退）、`store/reduceTask.test.ts`（`task_interrupted` 带/不带字段、`task_resumed` / `task_failed`、REST 快照权威与迟到快照不回退、会话逐轮字段不被 SSE 反写）与后端 `test_s5_agent_modes.py` / `test_persistence.py` / `test_resume.py`（三种 `stop_reason` 写入与还原、旧记录缺字段兼容且不改写）覆盖；下列为浏览器走查项（未执行时保持未勾选，D-24 不引 jsdom）：
+
+- [ ] 历史 `step_budget` 轮：任务继续跑出后续轮后，旧轮仍显示「未完成」+ 该轮持久化收尾文本，不显示「继续」；当前/最近 `step_budget` 轮仍显示「继续」。
+- [ ] 历史 `user_stop` 轮（无回答）：旧轮显示「已停下」，不显示「未完成」或「继续」。
+- [ ] 历史 `round_end` 轮：旧轮显示「已完成」，回答正文正常；不解析「未完成：」文本前缀。
+- [ ] 旧任务（会话 turn 无 `stop_reason`）：当前/最近轮仍按 `Task.stop_reason` 回退，历史旧轮有回答 = 已完成 / 无回答 = 已停下，不清空或误判。
+- [ ] 刷新 / 重选 / 多标签页：逐轮停因来自 REST 快照；`task_interrupted` / `task_resumed` 回放不反写会话轮元数据。
+
 ### 运行时设置手测清单（#364b，2026-12-03 已执行；文件 schema 自 #377 起为 v2，见下一节）
 
 机械面由 `lib/runtimeSettings.test.ts` 与 `store/runtimeSettingsStore.test.ts` 覆盖；下列为浏览器 / 真机走查项。2026-12-03 在合并后 `26036cb` 执行 10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)。限制：子代理下一轮派发未再单独触发、运行中任务硬中断对账未单独触发、recursion limit 未单独抓日志、真实模型 `user_stop` 未运行；保存失败重复前缀已由 #371 修复（前端 store 幂等去重，服务端 detail 不变）。
@@ -557,3 +567,4 @@
 - 2026-12-04（#376 / 362a 模型窗口数据面）：模型条目新增可选 `context_window`（真实窗口 tokens）——设置页参数表单增加「上下文窗口（tokens）」输入，留空 = 未知、正整数、清空保存为 `null`、未改字段不出现在 PUT body；`GET /providers/{id}/models` 与条目写面透传该字段，旧 v2 `models.json` 缺键加载为 `None`；`lib/modelParams` 的 draft / diff / 校验同步。本版只存不用（不接压缩预算、不改 `runtime.json` / 压缩行为），§4 组件表与 §6 增 #376 手测清单。
 - 2026-12-05（#377 / 362b 手动上下文预算 override）：`data/runtime.json` 升 v2（`max_steps` + 可选 `context_token_budget_override`），v1 可读且读取不改写、首次显式保存写 v2；`GET/PUT /api/runtime-settings` 增加生效预算 / file override / 来源，PUT 支持省略不改、override null 清除、`max_steps:null` 与两字段都省略 422、override<1 走 store 400；`AgentRuntime.context_budget` 轮首冻结并被子代理继承，`_build_messages` 改读 runtime 值；`context_compressed` 增加 `budget` / `budget_source`；设置页「运行」区增加预算 override 输入（env 生效时留空、显示「生效 N（环境变量）」），`CompressMarker` 改为「预算 X · 压缩后估算 Y」并删除「剩余」；旧事件无 `budget` 时只显示压缩后估算。本版不做模型自动推导 / CJK 校准 / 200k 承诺（362c）。§4 组件表、§5 运行设置与压缩标记规则、§6 #377 手测清单同步。
 - 2026-12-05（#378 / 362c 自动预算推导 + CJK 校准）：生效链加入 `model`（`floor(window × 0.8)`），优先级 file > env > model > default；估算器改为无依赖校准（ASCII 4 字符/token，非 ASCII ≥1 token/字），`context_compressed` / GET 增加 `context_window`（已知时）与 `model` 来源；`CompressMarker` 显示来源并在高 override 时提示「可能超过安全预算」；设置页留空提示改为「按当前模型窗口自动」并显示窗口未知回退说明。≥200k 模型自动 160000、不再固定 32k；不承诺 200k 真实 token。§4 组件表、§5 运行设置 / 压缩标记规则、§6 #378 手测清单同步。
+- 2026-12-21（#395 逐轮停因）：`ChatTurn` 增加 `stop_reason`（`round_end` / `user_stop` / `step_budget`，旧记录 / FAILED / 非收尾轮为空）；历史轮由 `lib/stopReason` 的 `resolveRoundStopReason` 从结构化字段解释停因（不解析文本前缀），历史 `step_budget` 显示「未完成」+ 该轮收尾文本、无「继续」；最新轮缺字段时回退 `Task.stop_reason`；REST 快照权威、SSE 不反写会话轮。§4 组件表、§5 多轮规则、§6 #395 手测清单同步。

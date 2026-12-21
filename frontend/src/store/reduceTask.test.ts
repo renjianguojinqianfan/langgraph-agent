@@ -1083,3 +1083,108 @@ describe("#364 停因随任务级事件落地", () => {
     expect(failed.stop_reason).toBe("");
   });
 });
+
+describe("#395 逐轮停因（REST 快照权威，SSE 不反写会话）", () => {
+  const conversation: Task["conversation"] = [
+    { role: "user", content: "旧问", stop_reason: "step_budget" },
+    {
+      role: "assistant",
+      content: "未完成：旧收尾",
+      stop_reason: "step_budget",
+    },
+    { role: "user", content: "新问", stop_reason: "round_end" },
+    { role: "assistant", content: "新答", stop_reason: "round_end" },
+  ];
+
+  it("SSE task_interrupted 带/不带原因都不改会话轮的结构化字段", () => {
+    const prev = snapshot({ status: "RUNNING", conversation });
+    const parked = applyToTask(prev, "t1", {
+      type: "task_interrupted",
+      data: {
+        task_id: "t1",
+        round: 1,
+        plan_version: 0,
+        stop_reason: "user_stop",
+      },
+    });
+    expect(parked.stop_reason).toBe("user_stop");
+    expect(parked.conversation).toBe(conversation);
+
+    const oldEvent = applyToTask(parked, "t1", {
+      type: "task_interrupted",
+      data: { task_id: "t1", round: 1, plan_version: 0 },
+    });
+    expect(oldEvent.stop_reason).toBe("user_stop");
+    expect(oldEvent.conversation).toBe(conversation);
+  });
+
+  it("task_resumed 清空任务级停因，但保留历史轮元数据", () => {
+    const parked = snapshot({
+      status: "INTERRUPTED",
+      stop_reason: "step_budget",
+      conversation,
+    });
+    const resumed = applyToTask(parked, "t1", {
+      type: "task_resumed",
+      data: { task_id: "t1", round: 2, plan_version: 0 },
+    });
+    expect(resumed.stop_reason).toBe("");
+    expect(resumed.conversation).toBe(conversation);
+  });
+
+  it("REST 新快照带逐轮字段时整体采纳（权威）", () => {
+    const prev = snapshot({
+      status: "RUNNING",
+      steps: [],
+      conversation: [{ role: "user", content: "新问" }],
+    });
+    const rest = snapshot({
+      status: "INTERRUPTED",
+      stop_reason: "step_budget",
+      steps: [{ index: 1, round: 1, thought: "", tool_calls: [], status: "done" }],
+      conversation: [
+        { role: "user", content: "新问", stop_reason: "step_budget" },
+        {
+          role: "assistant",
+          content: "未完成：本轮已达到 2 步上限。",
+          stop_reason: "step_budget",
+        },
+      ],
+    });
+    const merged = mergeSnapshotUnlessStale(prev, rest);
+    expect(merged.conversation).toEqual(rest.conversation);
+    expect(merged.conversation[0].stop_reason).toBe("step_budget");
+    expect(merged.stop_reason).toBe("step_budget");
+  });
+
+  it("迟到的旧快照保留实时会话的逐轮字段，不回退", () => {
+    const prev = snapshot({
+      status: "INTERRUPTED",
+      stop_reason: "step_budget",
+      conversation,
+    });
+    const stale = snapshot({
+      status: "RUNNING",
+      stop_reason: "",
+      steps: [],
+      conversation: [{ role: "user", content: "旧问" }],
+    });
+    const merged = mergeSnapshotUnlessStale(prev, stale);
+    expect(merged.conversation).toBe(conversation);
+    expect(merged.stop_reason).toBe("step_budget");
+  });
+
+  it("状态快照合并只动状态字段，逐轮字段仍在", () => {
+    const prev = snapshot({
+      status: "INTERRUPTED",
+      stop_reason: "step_budget",
+      conversation,
+    });
+    const merged = mergeStatusSnapshot(
+      prev,
+      snapshot({ status: "INTERRUPTED", stop_reason: "round_end", conversation: [] })
+    );
+    expect(merged.conversation).toBe(conversation);
+    expect(merged.stop_reason).toBe("round_end");
+  });
+});

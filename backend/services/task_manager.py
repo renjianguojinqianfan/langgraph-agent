@@ -1941,10 +1941,13 @@ class TaskManager:
         candidate.plan_hash = str(final.get("plan_hash", candidate.plan_hash))
         candidate.final_answer = self.redact(final.get("final_answer", "") or "")
         candidate.stop_reason = reason
-        candidate.conversation = self._merge_round_turns(
-            candidate.conversation,
-            self._conversation_from(final.get("messages")),
-            candidate.final_answer,
+        candidate.conversation = self._stamp_round_stop_reason(
+            self._merge_round_turns(
+                candidate.conversation,
+                self._conversation_from(final.get("messages")),
+                candidate.final_answer,
+            ),
+            reason,
         )
         candidate.error = (
             self.redact(final["error"]) if final.get("error") else None
@@ -1998,6 +2001,40 @@ class TaskManager:
         # Keep the caller's reference live too: save_tasks updates the store's
         # record, which may be a different object when the task was detached.
         task.adopt(candidate)
+
+    @staticmethod
+    def _stamp_round_stop_reason(
+        turns: List[ChatTurn], reason: str
+    ) -> List[ChatTurn]:
+        """Attach this round's structured stop cause to its own turns (#395).
+
+        The last user turn anchors the round (it exists even when the round
+        produced no answer, e.g. ``user_stop``); the closing assistant turn
+        carries the same value when one was appended (model answer or the
+        deterministic system closing). Earlier rounds are never touched.
+        ``reason == ""`` (FAILED / unknown) clears any stale value on this
+        round's turns so a resumed round cannot keep an old label.
+        """
+        last_user = -1
+        for index, turn in enumerate(turns):
+            if turn.role == "user":
+                last_user = index
+        if last_user < 0:
+            return turns
+        stamped = list(turns)
+        for index in range(last_user, len(stamped)):
+            if stamped[index].stop_reason:
+                stamped[index] = stamped[index].model_copy(
+                    update={"stop_reason": ""}
+                )
+        if not reason:
+            return stamped
+        stamped[last_user] = stamped[last_user].model_copy(
+            update={"stop_reason": reason}
+        )
+        if last_user < len(stamped) - 1 and stamped[-1].role == "assistant":
+            stamped[-1] = stamped[-1].model_copy(update={"stop_reason": reason})
+        return stamped
 
     def _merge_round_turns(
         self, settled: List[ChatTurn], rebuilt: List[ChatTurn], final_answer: str

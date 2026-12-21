@@ -94,6 +94,12 @@ class ChatTurn(BaseModel):
 
     role: str  # user | assistant
     content: str = ""
+    #: #395: why the round that owns this turn parked: ``round_end`` /
+    #: ``user_stop`` / ``step_budget``. The round's opening user turn anchors
+    #: the round-level value (it exists even when the round has no answer);
+    #: the closing assistant turn repeats it when one was written. Empty for
+    #: legacy records, FAILED rounds, and non-closing turns.
+    stop_reason: str = ""
 
 
 class Task(BaseModel):
