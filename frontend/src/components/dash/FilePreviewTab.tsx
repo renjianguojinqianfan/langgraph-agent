@@ -56,6 +56,47 @@ type ImageState =
 
 type MarkdownView = "rendered" | "source";
 
+type CappedImageRead =
+  | { kind: "ok"; blob: Blob; size: number }
+  | { kind: "too-large" }
+  | { kind: "empty" };
+
+/**
+ * Read an image response with a hard client-side byte cap even when the server
+ * or a proxy strips Content-Length: stream chunks and stop as soon as the
+ * limit is crossed instead of buffering the whole body.
+ */
+async function readCappedImage(res: Response, mime: string): Promise<CappedImageRead> {
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const raw = await res.blob();
+    if (imagePreviewTooLarge(raw.size)) return { kind: "too-large" };
+    if (raw.size === 0) return { kind: "empty" };
+    const blob = raw.type === mime ? raw : new Blob([raw], { type: mime });
+    return { kind: "ok", blob, size: raw.size };
+  }
+  const chunks: BlobPart[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (imagePreviewTooLarge(total)) {
+        await reader.cancel().catch(() => {});
+        return { kind: "too-large" };
+      }
+      // `slice()` gives a fresh Uint8Array<ArrayBuffer>, a valid BlobPart.
+      chunks.push(value.slice());
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) return { kind: "empty" };
+  return { kind: "ok", blob: new Blob(chunks, { type: mime }), size: total };
+}
+
 export interface FilePreviewNavigator {
   open: boolean;
   mode: NavigatorMode;
@@ -156,9 +197,16 @@ export function FilePreviewTab({
   const isImage = kind === "image";
   const isTextLike = kind !== "image" && kind !== "unsupported-image";
 
+  // DashTabs keeps every open file tab mounted while hidden. Reset the
+  // Markdown view on a file/task change and when this tab becomes inactive,
+  // so switching to another file and back lands on the default rendered view;
+  // staying on the same file (polling, re-renders) keeps the current choice.
   useEffect(() => {
     setMarkdownView("rendered");
-  }, [path]);
+  }, [taskId, path]);
+  useEffect(() => {
+    if (!active) setMarkdownView("rendered");
+  }, [active]);
 
   // #346 navigator focus: opening moves focus into the tree (a token the tree
   // consumes once); Escape closes and returns focus to the toggle.
@@ -259,19 +307,18 @@ export function FilePreviewTab({
             return;
           }
         }
-        const raw = await res.blob();
+        const result = await readCappedImage(res, mime);
         if (cancelled) return;
-        if (imagePreviewTooLarge(raw.size)) {
+        if (result.kind === "too-large") {
           fail(imageTooLargeCopy());
           return;
         }
-        if (raw.size === 0) {
+        if (result.kind === "empty") {
           fail(imageDecodeFailureCopy());
           return;
         }
-        const blob = raw.type === mime ? raw : new Blob([raw], { type: mime });
-        objectUrl = URL.createObjectURL(blob);
-        setImageState({ phase: "ready", url: objectUrl, size: raw.size });
+        objectUrl = URL.createObjectURL(result.blob);
+        setImageState({ phase: "ready", url: objectUrl, size: result.size });
       })
       .catch(() => {
         if (!cancelled) fail(previewFailure(0));

@@ -44,8 +44,8 @@
 
 ### 4.1 文件预览增强（#396 A2a，2026-12-21）
 
-- **Markdown（`.md` / `.markdown`）**：默认渲染预览，可切「源码」；源码视图沿用行号 + Shiki markdown 高亮。渲染复用 `lib/markdown`（`skipHtml`、无 `rehype-raw`，不执行原始 HTML / 内联脚本）；链接显式口径：仅 `http(s)` / `mailto` 渲染为外链（新标签页 + `noopener noreferrer`），相对路径、锚点、协议相对与其它 scheme 保持纯文本；Markdown 图片只允许 `http(s)`。两份视图共用 200KB 后端截断与 2000 行上限及提示。
-- **图片**：支持后端 `mimetypes` 能给出 `image/*` 且浏览器可解码的常见格式：`png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`。图片为二进制，不走文本预览（否则 415），改用现有认证下载端点 `GET /files/download` 读 blob，本地 object URL 展示并在切换 / 卸载时 revoke；不改后端 API。客户端上限 10MB；超限、解码失败、空文件给可读回退 + 下载入口。`svg` 只经 `<img>` 渲染（不内联、不执行脚本、不加载外部资源）；`tif / tiff / heic / heif / psd` 给「不支持预览」回退 + 下载。
+- **Markdown（`.md` / `.markdown`）**：默认渲染预览，可切「源码」；切换文件 / 离开页签后回到默认渲染，同一文件内重渲染（轮询等）保留当前选择。源码视图沿用行号 + Shiki markdown 高亮。渲染复用 `lib/markdown`（`skipHtml`、无 `rehype-raw`，不执行原始 HTML / 内联脚本）；链接显式口径：仅 `http(s)` / `mailto` 渲染为外链（新标签页 + `noopener noreferrer`），相对路径、锚点、协议相对与其它 scheme 保持纯文本；Markdown 图片只允许 `http(s)`。两份视图共用 200KB 后端截断与 2000 行上限及提示。
+- **图片**：支持后端 `mimetypes` 能给出 `image/*` 且浏览器可解码的常见格式：`png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`。图片为二进制，不走文本预览（否则 415），改用现有认证下载端点 `GET /files/download` 读 blob，本地 object URL 展示并在切换 / 卸载时 revoke；不改后端 API。客户端上限 10MB，读取时分块累计计数（无 `Content-Length` 也在超过上限时中止）；超限、解码失败、空文件给可读回退 + 下载入口。`svg` 只经 `<img>` 渲染（不内联、不执行脚本、不加载外部资源）；`tif / tiff / heic / heif / psd` 给「不支持预览」回退 + 下载。
 - **其余类型**：保持既有行号 + 高亮代码 / 纯文本、200KB / 2000 行上限、空文件与按 HTTP 状态分行的失败态。
 - **不做**：PDF / Office 预览；编辑 / 保存；Monaco；`@file`；shell 写入进 Changes（另票）。
 
