@@ -1,5 +1,6 @@
 import type {
   ContextBudgetSource,
+  ContextCompressStrategy,
   RuntimeSettingsData,
   RuntimeSettingsPatch,
   RuntimeSettingsSource,
@@ -130,7 +131,8 @@ export type RuntimePatchResult =
 export function buildRuntimeSettingsPatch(
   data: RuntimeSettingsData,
   maxStepsDraft: string,
-  budgetDraft: string
+  budgetDraft: string,
+  strategyDraft: ContextCompressStrategy
 ): RuntimePatchResult {
   const maxSteps = parseMaxSteps(maxStepsDraft);
   if (!maxSteps.ok) return maxSteps;
@@ -144,7 +146,17 @@ export function buildRuntimeSettingsPatch(
   if (budget.value !== data.context_token_budget_override) {
     patch.context_token_budget_override = budget.value;
   }
+  if (strategyDraft !== data.context_compress_strategy) {
+    patch.context_compress_strategy = strategyDraft;
+  }
   return { ok: true, patch };
+}
+
+/** #394: readable labels for the strategy select (default stays truncate). */
+export function compressStrategyLabel(strategy: ContextCompressStrategy): string {
+  return strategy === "summarize"
+    ? "摘要（summarize，额外调用模型）"
+    : "截断（truncate，零额外模型调用）";
 }
 
 /**

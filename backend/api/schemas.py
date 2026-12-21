@@ -8,7 +8,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, StrictBool, model_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
 
 class TaskStatus(str, Enum):
@@ -281,17 +281,38 @@ class RuntimeSettingsUpdateRequest(BaseModel):
     ``Field(ge=1)`` 422 path and may not be explicit null; the new
     ``context_token_budget_override`` accepts null (clear) and is validated by
     the store for positive integers, so a bad value is 400 per §5.2.1.
+    #394 adds ``context_compress_strategy`` (``truncate`` | ``summarize``);
+    null is rejected like ``max_steps`` because there is always an effective
+    strategy (default ``truncate``).
     """
 
     max_steps: Optional[int] = Field(default=None, ge=1)
     context_token_budget_override: Optional[int] = Field(default=None, strict=True)
+    context_compress_strategy: Optional[str] = None
+
+    @field_validator("context_compress_strategy")
+    @classmethod
+    def _check_compress_strategy(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in ("truncate", "summarize"):
+            raise ValueError(
+                "context_compress_strategy 必须是 truncate 或 summarize"
+            )
+        return value
 
     @model_validator(mode="after")
     def _check_partial_update(self) -> "RuntimeSettingsUpdateRequest":
         if not self.model_fields_set:
-            raise ValueError("至少提供 max_steps 或 context_token_budget_override")
+            raise ValueError(
+                "至少提供 max_steps、context_token_budget_override 或 "
+                "context_compress_strategy"
+            )
         if "max_steps" in self.model_fields_set and self.max_steps is None:
             raise ValueError("max_steps 只能省略，不能为 null")
+        if (
+            "context_compress_strategy" in self.model_fields_set
+            and self.context_compress_strategy is None
+        ):
+            raise ValueError("context_compress_strategy 只能省略，不能为 null")
         return self
 
 

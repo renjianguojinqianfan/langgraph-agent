@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   budgetOverrideWarning,
   buildRuntimeSettingsPatch,
+  compressStrategyLabel,
   effectiveBudgetLabel,
   parseContextBudgetOverride,
   parseMaxSteps,
@@ -16,6 +17,8 @@ const ENV_SNAPSHOT: RuntimeSettingsData = {
   context_token_budget: 64000,
   context_token_budget_override: null,
   context_token_budget_source: "env",
+  context_compress_strategy: "truncate",
+  context_compress_strategy_source: "env",
 };
 
 const FILE_SNAPSHOT: RuntimeSettingsData = {
@@ -25,6 +28,7 @@ const FILE_SNAPSHOT: RuntimeSettingsData = {
   context_token_budget: 80000,
   context_token_budget_override: 80000,
   context_token_budget_source: "file",
+  context_compress_strategy_source: "file",
 };
 
 describe("#364b runtime settings helpers", () => {
@@ -84,33 +88,81 @@ describe("#377 context budget helpers", () => {
   });
 
   it("sends only the changed fields (max_steps save must not clear env)", () => {
-    expect(buildRuntimeSettingsPatch(ENV_SNAPSHOT, "23", "")).toEqual({
+    expect(
+      buildRuntimeSettingsPatch(ENV_SNAPSHOT, "23", "", "truncate")
+    ).toEqual({
       ok: true,
       patch: { max_steps: 23 },
     });
-    expect(buildRuntimeSettingsPatch(ENV_SNAPSHOT, "50", "")).toEqual({
+    expect(
+      buildRuntimeSettingsPatch(ENV_SNAPSHOT, "50", "", "truncate")
+    ).toEqual({
       ok: true,
       patch: {},
     });
   });
 
   it("sends an override when typed and null when an existing one is cleared", () => {
-    expect(buildRuntimeSettingsPatch(ENV_SNAPSHOT, "50", "80000")).toEqual({
+    expect(
+      buildRuntimeSettingsPatch(ENV_SNAPSHOT, "50", "80000", "truncate")
+    ).toEqual({
       ok: true,
       patch: { context_token_budget_override: 80000 },
     });
-    expect(buildRuntimeSettingsPatch(FILE_SNAPSHOT, "23", "")).toEqual({
+    expect(
+      buildRuntimeSettingsPatch(FILE_SNAPSHOT, "23", "", "truncate")
+    ).toEqual({
       ok: true,
       patch: { context_token_budget_override: null },
     });
-    expect(buildRuntimeSettingsPatch(FILE_SNAPSHOT, "23", "80000")).toEqual({
+    expect(
+      buildRuntimeSettingsPatch(FILE_SNAPSHOT, "23", "80000", "truncate")
+    ).toEqual({
       ok: true,
       patch: {},
     });
   });
 
+  it("sends context_compress_strategy only when the select changed (#394)", () => {
+    expect(
+      buildRuntimeSettingsPatch(ENV_SNAPSHOT, "50", "", "summarize")
+    ).toEqual({
+      ok: true,
+      patch: { context_compress_strategy: "summarize" },
+    });
+    expect(
+      buildRuntimeSettingsPatch(FILE_SNAPSHOT, "23", "80000", "truncate")
+    ).toEqual({
+      ok: true,
+      patch: {},
+    });
+    expect(
+      buildRuntimeSettingsPatch(
+        { ...FILE_SNAPSHOT, context_compress_strategy: "summarize" },
+        "23",
+        "80000",
+        "truncate"
+      )
+    ).toEqual({
+      ok: true,
+      patch: { context_compress_strategy: "truncate" },
+    });
+  });
+
+  it("labels both strategies readably (#394)", () => {
+    expect(compressStrategyLabel("truncate")).toContain("truncate");
+    expect(compressStrategyLabel("truncate")).toContain("零额外");
+    expect(compressStrategyLabel("summarize")).toContain("summarize");
+    expect(compressStrategyLabel("summarize")).toContain("额外调用模型");
+  });
+
   it("reports an invalid draft instead of sending it", () => {
-    const result = buildRuntimeSettingsPatch(ENV_SNAPSHOT, "50", "0");
+    const result = buildRuntimeSettingsPatch(
+      ENV_SNAPSHOT,
+      "50",
+      "0",
+      "truncate"
+    );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("上下文预算");
   });
