@@ -3,6 +3,7 @@
 > 状态：**已交付（2026-11-20 执行 spec；#341–#346 已关闭，PR #347 已合并，#348 收口）**。覆盖 #341、#342、#343、#344、#345、#346。
 > 交付对账（2026-12-21）：代码面见 `backend/services/changes.py`、`backend/services/changes_diff.py`、`frontend/src/components/dash/` 与 `frontend/src/lib/changes.ts`；浏览器手测证据见 PR #347 评论（2026-11-21 部分覆盖，证据未入库），未覆盖项按未运行记。
 > 各票 AC 是执行合同；本文件补**跨票术语、布局目标与 #343 的数据/API/安全契约**，不重复每张票的验收清单。
+> 预览增强（#396 A2a，2026-12-21）：Markdown 渲染预览与图片预览见 §4.1；PDF / Office 预览仍不做。
 > 研究依据：DeepSeek Harness `2e39e70`（`ui-sidebar-files`、`ui-deliverables`、`workspace-changes`、`ui-input-trigger`）、
 > VS Code `1.147.0`、Codex / Cline / OpenHands / opencode；详细证据见公开仓库与上述 commit。
 > 〔2026-12-06 措辞修订：弯引号改直引号，契约语义不变。〕
@@ -11,7 +12,7 @@
 
 | 面 | 票 | 职责 |
 |---|---|---|
-| **Files** | #341 树、#344 预览、#346 浮动树 | 浏览任务工作区的全部文件；只读；树 + 代码预览 |
+| **Files** | #341 树、#344 预览、#346 浮动树 | 浏览任务工作区的全部文件；只读；树 + 代码 / Markdown / 图片预览 |
 | **Changes** | #343 | 审阅**每个 round** 由 `write`/`edit` 产生的净变更；本轮尾部卡 + review tab |
 | **Input** | #342 命令、#345 技能 | `/` 命令菜单与技能唤起；不做 `@file` |
 
@@ -38,8 +39,15 @@
 ## 4. Files 面
 
 - **#341 树**：根展开、其余折叠；自动展开当前文件祖先；2s 轮询保留展开/选中/滚动；过滤按名称/路径；空目录不显示；2000 条截断；第一片不做单子目录链压缩。A 片不做硬分栏。
-- **#344 预览**：点文件开预览 tab；面包屑、行号、Shiki 按需高亮、长行横向滚动、200KB/2000 行上限、binary/415/404/500 回退；只读。代码/纯文本优先；Markdown/图片/PDF/Office 另开票。
+- **#344 预览**：点文件开预览 tab；面包屑、行号、Shiki 按需高亮、长行横向滚动、200KB/2000 行上限、binary/415/404/500 回退；只读。代码/纯文本优先；Markdown 渲染预览与图片预览由 #396 补齐（见 §4.1），PDF / Office 仍另开票。
 - **#346 浮动树**：420px 落在 dsh 的 400–560px 带：树默认 260px、最小 180px、浮在预览上，预览保持整宽；<400px 填满面板；≥560px 侧栏并排；<768px 视口整栏。树状态按 task/pane 记忆，Escape 关闭，焦点回到 toggle。
+
+### 4.1 文件预览增强（#396 A2a，2026-12-21）
+
+- **Markdown（`.md` / `.markdown`）**：默认渲染预览，可切「源码」；源码视图沿用行号 + Shiki markdown 高亮。渲染复用 `lib/markdown`（`skipHtml`、无 `rehype-raw`，不执行原始 HTML / 内联脚本）；链接显式口径：仅 `http(s)` / `mailto` 渲染为外链（新标签页 + `noopener noreferrer`），相对路径、锚点、协议相对与其它 scheme 保持纯文本；Markdown 图片只允许 `http(s)`。两份视图共用 200KB 后端截断与 2000 行上限及提示。
+- **图片**：支持后端 `mimetypes` 能给出 `image/*` 且浏览器可解码的常见格式：`png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`。图片为二进制，不走文本预览（否则 415），改用现有认证下载端点 `GET /files/download` 读 blob，本地 object URL 展示并在切换 / 卸载时 revoke；不改后端 API。客户端上限 10MB；超限、解码失败、空文件给可读回退 + 下载入口。`svg` 只经 `<img>` 渲染（不内联、不执行脚本、不加载外部资源）；`tif / tiff / heic / heif / psd` 给「不支持预览」回退 + 下载。
+- **其余类型**：保持既有行号 + 高亮代码 / 纯文本、200KB / 2000 行上限、空文件与按 HTTP 状态分行的失败态。
+- **不做**：PDF / Office 预览；编辑 / 保存；Monaco；`@file`；shell 写入进 Changes（另票）。
 
 ## 5. Changes 契约（#343）
 
@@ -99,6 +107,7 @@
 |---|---|---|
 | 嵌套树展开/过滤/轮询保状态 | #341 | 树纯函数/状态测试 + 手测 |
 | 代码预览行号/高亮/截断/回退 | #344 | 预览纯函数测试 + 手测 |
+| Markdown 渲染 / 图片预览 / 链接安全回退 | #396 | `lib/preview.test.ts` 纯函数测试 + 手测 |
 | 420px 浮动树 | #346 | 手测（400/420/560/<400/<768） |
 | write/edit 后卡与 review tab | #343 | 后端捕获/API 测试 + 前端 store 断言 + 手测 |
 | `/` 命令 | #342 | 触发/命令纯函数测试 + 手测 |
@@ -107,7 +116,7 @@
 
 ## 8. 不做
 
-- 编辑/保存/重命名/删除/上传；git Changes/diff；apply/reject；shell 写入捕获；@file（本轮）；Markdown/图片/PDF/Office 预览；Monaco；硬分栏；全屏 review；服务端枚举/忽略语义改动。
+- 编辑/保存/重命名/删除/上传；git Changes/diff；apply/reject；shell 写入捕获；@file（本轮）；PDF/Office 预览（Markdown 渲染与图片预览已由 #396 补齐）；Monaco；硬分栏；全屏 review；服务端枚举/忽略语义改动。
 
 ## 9. 研究依据（公开）
 

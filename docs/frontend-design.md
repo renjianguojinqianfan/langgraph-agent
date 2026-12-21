@@ -52,7 +52,7 @@
 - 数字一律 `tabular-nums`；用于比较的数字不做截断。
 - 标题 `text-wrap: balance`；正文段落 `text-wrap: pretty`；除标题 `-0.01em` 外不加字距、不拉宽标签、不全大写。
 - 标题层级：页面唯一 `h1`（任务标题）；回答标题 `h2`；计划文档从 `h2` 起（`h3` 小节）；对话框自成一级。
-- **依赖（2026-10-26 批，F2 已安装并使用）**：`@fontsource-variable/inter`、`@fontsource/jetbrains-mono` 已在 F2 装入 `main.tsx`；`react-markdown` + `remark-gfm` 与 `vitest ^5.0.5` 同批批准，UI 层零新增依赖。Markdown 已接（F5，`lib/markdown.tsx`）：不开原始 HTML（`skipHtml`、无 `rehype-raw`），标题从 h2 起（h1 映射为 h2）。
+- **依赖（2026-10-26 批，F2 已安装并使用）**：`@fontsource-variable/inter`、`@fontsource/jetbrains-mono` 已在 F2 装入 `main.tsx`；`react-markdown` + `remark-gfm` 与 `vitest ^5.0.5` 同批批准，UI 层零新增依赖。Markdown 已接（F5，`lib/markdown.tsx`）：不开原始 HTML（`skipHtml`、无 `rehype-raw`），标题从 h2 起（h1 映射为 h2）；文件预览走 `linkPolicy="strict"`（仅 http(s) / mailto 链接与 http(s) 图片，其余保持纯文本，见 #396）。
 
 ## 3. 布局与三栏职责
 
@@ -85,7 +85,7 @@
 | `AnswerSheet` | 平铺回答正文（#265 按 dsh 形态去掉纸面、阴影与 provenance 头部）；Markdown（标题 / 列表 / 代码 / 行内代码）；空回答显示「（空回答）」。每轮的过程与计数在上一行的 `TurnProcess`，回答本身不再重复。 |
 | `Composer` | 模式段 + 模型控件（原生 `<select>` + `<optgroup>` 按 Provider 分组，chip 形态、不新做浮层；`目录外模型…` 分支给 Provider + 裸模型 ID，切换走 `{provider, model}` 自动建 manual 条目）+ 输入 + 发送（蓝底 + `--text-on-signal` 字形，6.18:1；不用白字 3.20:1）；Enter 发送、Shift+Enter 换行，提示只出现一处；运行中输入可编辑（`/stop` 与下一轮草稿），发送禁用并说明原因；启动中 / 加载 / 加载失败禁用。 |
 | `FilePane` | 可折叠文件树：根展开、其余折叠；目录优先、名称自然排序；当前预览文件的祖先自动展开；按名称/路径过滤只留命中分支并展开祖先，清空恢复原展开；点文件名在第三栏开预览页签（同一路径复用页签），行保留大小与下载；>2000 条明示截断；`role=tree`/`treeitem` + 上下移动、左右折叠/展开、Enter 打开、Home/End，`aria-expanded` / `aria-level` / `aria-selected`；2s 轮询保留展开、滚动与当前文件，切任务重置。 |
-| `FilePreviewTab` | **结构**：每个打开文件一个页签（#266/#344），只读代码预览：头部面包屑（目录段 + 文件名；深路径从左侧折叠为 `…`，420px 不溢出）、大小与下载；正文是独立行号 gutter（`aria-hidden` + `select-none`，行号不进复制文本）加等宽代码，按扩展名用 Shiki 按需高亮（`ts/tsx/js/jsx/json/md/py/sh/css/html/yaml/toml`，未知扩展名回退纯文本），`tab-size: 2`，长行只在正文内横向滚动（gutter sticky）；最多渲染 2000 行，后端 200KB 截断与 2000 行上限各有提示，空文件给「空文件」空态；下载入口在所有状态都保留；同一路径复用页签；关闭页签回到相邻页签（优先左侧），无页签时回文件列表；预览首次被激活且右栏可见时才取数（隐藏页签不发请求）；**失败态**：失败按 HTTP 状态分行：415 二进制 / 400 路径越界 / 404 文件不存在 / 409 工作区不存在；文件列表面板保持挂载，切回时保留滚动位置；**焦点**：从文件列表打开后焦点落在新页签上 |
+| `FilePreviewTab` | **结构**：每个打开文件一个页签（#266/#344），只读代码预览：头部面包屑（目录段 + 文件名；深路径从左侧折叠为 `…`，420px 不溢出）、大小与下载；正文是独立行号 gutter（`aria-hidden` + `select-none`，行号不进复制文本）加等宽代码，按扩展名用 Shiki 按需高亮（`ts/tsx/js/jsx/json/md/py/sh/css/html/yaml/toml`，未知扩展名回退纯文本），`tab-size: 2`，长行只在正文内横向滚动（gutter sticky）；最多渲染 2000 行，后端 200KB 截断与 2000 行上限各有提示，空文件给「空文件」空态；下载入口在所有状态都保留；同一路径复用页签；关闭页签回到相邻页签（优先左侧），无页签时回文件列表；预览首次被激活且右栏可见时才取数（隐藏页签不发请求）；**失败态**：失败按 HTTP 状态分行：415 二进制 / 400 路径越界 / 404 文件不存在 / 409 工作区不存在；文件列表面板保持挂载，切回时保留滚动位置；**焦点**：从文件列表打开后焦点落在新页签上；**#396 预览增强**：Markdown（`.md`/`.markdown`）默认渲染视图，与「源码」切换（`aria-pressed` 按钮组，切文件回默认渲染），渲染复用 `lib/markdown` 的 `linkPolicy="strict"`（`skipHtml` 无原始 HTML；仅 `http(s)` / `mailto` 链接新标签打开 + `noopener noreferrer`，相对路径 / 锚点 / 其他 scheme 纯文本，图片仅 `http(s)`），源码仍走行号 + Shiki，200KB / 2000 行上限对两视图一致；图片（`png/jpg/jpeg/gif/webp/svg/bmp/ico/avif`）走现有认证 `/files/download` 转本地 object URL（切换 / 卸载 revoke），10MB 客户端上限；超限 / 解码失败 / 空文件与 `tif/tiff/heic/heif/psd` 给可读回退 + 下载；SVG 仅 `<img>` 呈现 |
 | `FileNavigator` | #346 浮动树（布局 C，不做硬分栏）：预览 header 的树 toggle 开关；420 行宽下浮在预览上（默认 260、最小 180、最大 `min(300, row-120)`），预览保持整宽；≥560 行宽为贴边 raised panel，预览 body ≥320（树最大 `min(300, row-320)`）；行 <400 或视口 <768 在 header 下铺满，打开文件即收起；宽度可拖拽与 ←/→、Home/End 调整，按 task 记忆；树数据/展开/筛选/滚动沿用 #341，预览沿用 #344。打开焦点进入树，Esc 关闭并回 toggle；float/fill 覆盖预览时正文 `inert`，贴边时不 inert。 |
 | `ChangeCard` | 每轮对话尾部一张（#343），只在 round 结束且 API 报告有变更时出现；header 用「已编辑 N 个文件」或单文件路径；默认 4 行、超出展开 / 收起；hover / 键盘聚焦 500ms 才取该文件摘要，浮层限高 420px；header / 行点击打开该 `(task, round)` 的 review 页签；卡片不承载完整 diff。 |
 | `ChangesReviewTab` | 每个 `(task, round)` 一个页签（#343）：文件列表 + 每文件 reviewed checkbox + `N/M reviewed`、合并 / 并排（单侧变更只能合并）、换行、打开文件（复用 `FilePreviewTab`）、下载；binary / oversized 只给状态与下载；顶部固定说明「不是完整工作区 diff」；`reviewed` 只在内存中，切任务清空、换 round 用新 key；无 apply/reject。 |
@@ -135,7 +135,7 @@
 - **运行设置（#364b / #362b / #362c）**：设置 →「运行」区显示当前生效值与来源（文件 / 环境变量 / 模型窗口 / 默认）；只接受 `>=1` 的整数，不设额外业务硬顶、也没有无限模式；保存后下一轮生效，运行中的轮（含该轮派发的子代理）不变，重启保留。上下文预算输入框只写 file override：留空 = 按当前模型窗口自动，env 生效时保持为空并显示「生效 N（环境变量）」，模型窗口生效显示「生效 N（模型窗口）」，窗口未知时显示「生效 32000（默认）」与补填窗口提示，不得把 env 值预填；保存只发变化字段。file override 高于 `floor(window × 0.8)` 时**不 clamp**，输入框下方 `role=alert` 提示「可能超过安全预算」。坏 `data/runtime.json` 由后端启动 fail-fast 并给路径与修法，界面不提供静默重置；v1 文件可读，首次保存写 v2。
 - **压缩标记（#362b / #362c）**：`context_compressed` 标记显示「预算 X（来源） · 压缩后估算 Y」（有预算时），来源四值 `文件 / 环境变量 / 模型窗口 / 默认`；file override 超出窗口安全线时追加「可能超过安全预算」。旧事件无 `budget` 只显示压缩后估算；不再写「剩余」。
 - **停止 / 续说**：停止在任务头或 `/stop`；运行中可继续输入（`/stop` 与下一轮草稿），但发送禁用、Enter 不发消息。默认不设独立「继续」按钮：发下一条消息即续说；唯一窄例外是 #364a 的当前/最近 `step_budget` 轮：`IncompleteNotice` 提供「继续」，复用现有 resume，不自动重跑；#395 起历史 `step_budget` 轮只显示「未完成」+ 该轮持久化收尾文本（无「继续」）；用户停止 / 正常轮末不改变这条默认。placeholder 与状态词承接语义。
-- **文件**：不承诺目录懒加载、mtime、新旧标记（后端没有）；只承诺可折叠文件树（根展开、过滤按名称/路径）+ 页签式文本预览 + 下载 + 截断提示。预览 header 的树 toggle 打开 #346 navigator（420 浮动 / ≥560 贴边 / 窄屏铺满），复用同一棵树与同一轮询，不写第二棵树。预览失败按 HTTP 状态给原因与下一步（二进制 / 越界 / 不存在 / 工作区不存在），不合并成一句「无法预览」。
+- **文件**：不承诺目录懒加载、mtime、新旧标记（后端没有）；只承诺可折叠文件树（根展开、过滤按名称/路径）+ 页签式预览 + 下载 + 截断提示。预览 header 的树 toggle 打开 #346 navigator（420 浮动 / ≥560 贴边 / 窄屏铺满），复用同一棵树与同一轮询，不写第二棵树。预览失败按 HTTP 状态给原因与下一步（二进制 / 越界 / 不存在 / 工作区不存在），不合并成一句「无法预览」。Markdown 文件默认渲染并可切源码，常见图片格式直接预览（10MB 上限 / 不支持格式回退）；PDF / Office、编辑、Monaco 不做（见 §4 `FilePreviewTab`）。
 - **变更（#343）**：每轮尾部卡是摘要，review 页签才是 diff；变更集只含 `write`/`edit` 成功触达的文件，不列纯 shell 写入，也不代表完整工作区。`reviewed` 是会话内标记，不持久化、不上传；单侧变更自动合并视图；当前文件工具不产生删除（`deleted` 只在 shell 删除已被捕获文件时出现）。
 - **历史**：默认当前目录；「全部」按目录分组、行上标目录名；行显示状态词 + 相对时间；交接提示本期不做（无后台身份数据）。删除（#241）：行内二次确认逐条删、目录分组对话框整批删；只删历史（任务后台进程一并终止），运行中拒绝。
 - **工作区**：左栏 footer 显示当前目录 basename，点开原生 `<dialog>` 输入已存在目录或选最近目录（#242）；只切换历史与新建任务落点、不重启后台，`?dir=` 深链保持；不做服务端目录浏览器。
@@ -331,6 +331,22 @@
 - [ ] 二进制（415）、404 文件不存在、404 任务不存在、409 工作区不存在、500、网络断开各有可区分的原因 + 下一步；每种状态下载入口都在，不白屏。
 - [ ] 同一文件不重复开页签；关闭/切换页签与焦点行为不变；页签标题带文件图标；预览全程只读。
 - [ ] 键盘 / 读屏：Tab 可到页签、下载与正文滚动区；正文滚动区为 `role=region` + `aria-label`，聚焦有 2px 信号环，方向键可横向滚动；加载 / 截断提示可被读屏播报。
+
+### 文件预览增强手测清单（#396 A2a）
+
+机械面由 `lib/preview.test.ts` 覆盖（路径分类：Markdown / 支持图片 / 不支持图片 / 文本回退；支持格式 mime 映射；10MB 边界与回退文案；严格链接 / 图片 URL 策略）；下列为组件接线与真实浏览器走查项（D-24：不引 jsdom）。证据状态：实施侧仅跑纯函数断言与构建门禁，下列浏览器手测未运行。
+
+- [ ] 打开 `.md` / `.markdown` 文件默认显示渲染视图（标题从 h2 起，GFM 表格 / 列表 / 代码块正常）；点「源码」切到行号 + Shiki markdown 高亮，再点「预览」切回；按钮有 `aria-pressed`，键盘 Tab / Enter / Space 可操作；切到其他文件再回来默认回到渲染视图。
+- [ ] Markdown 原文写 `<script>alert(1)</script>`、`<img src=x onerror=alert(1)>`、`[x](javascript:alert(1))`、`[x](data:text/html,...)`：渲染视图不执行脚本、不生成可点击的 `javascript:` / `data:` 链接，原文 HTML 不出现为 DOM；无控制台报错。
+- [ ] Markdown 链接口径：`https://...` / `http://...` / `mailto:` 渲染为链接，点开在新标签页且 `rel` 含 `noopener noreferrer`；`./other.md`、`#anchor`、`//evil.example`、`file://...` 渲染为纯文本；`![alt](https://...)` 显示图片且 `referrerpolicy="no-referrer"`，`![alt](data:...)` / 相对 src 只显示 alt 文本。
+- [ ] 超过 200KB / 2000 行的 Markdown：截断提示出现，渲染与源码视图都只展示前 2000 行 / 前 200KB，提示「完整内容请下载」；空 `.md` 文件显示「空文件」且不出现视图切换。
+- [ ] 打开 `png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`：图片在预览区居中显示，头部显示大小与下载；切换页签 / 关闭页签 / 切换任务后无残留 object URL、控制台无报错；SVG 内含 `<script>` 时不执行脚本。
+- [ ] 图片大小上限：放一个 >10MB 的图片，显示「图片过大，未预览」且下载可用；无 `Content-Length` 时以 blob 实际大小同样回退；不加载成破图。
+- [ ] 损坏的 `.png`（非图片字节）或 0 字节图片：显示「图片无法显示」+ 下载，不白屏、控制台无未捕获异常。
+- [ ] 打开 `tif / tiff / heic / heif / psd`：显示「该图片格式暂不支持预览」+ 下载，不发文本预览请求（Network 无 `/files/preview`）。
+- [ ] 图片接口失败（401 / 404 文件 / 404 任务 / 409 工作区 / 500 / 断网）：各显示对应原因 + 下载；图片页签在隐藏或窄屏抽屉关闭时不发 `/files/download` 请求。
+- [ ] 其余类型保持现状：`.ts` 高亮行号、纯文本无高亮、415 二进制回退；420px 下面包屑 / 切换按钮 / 图片 / 表格无整页横向滚动。
+- [ ] 键盘 / 读屏：Markdown 渲染区与图片区为 `role=region` + `aria-label`，可 Tab 聚焦；切换按钮组有名称；加载 / 回退提示可被读屏感知。
 
 ### Files 浮动树手测清单（#346，布局 C）
 
@@ -568,3 +584,4 @@
 - 2026-12-05（#377 / 362b 手动上下文预算 override）：`data/runtime.json` 升 v2（`max_steps` + 可选 `context_token_budget_override`），v1 可读且读取不改写、首次显式保存写 v2；`GET/PUT /api/runtime-settings` 增加生效预算 / file override / 来源，PUT 支持省略不改、override null 清除、`max_steps:null` 与两字段都省略 422、override<1 走 store 400；`AgentRuntime.context_budget` 轮首冻结并被子代理继承，`_build_messages` 改读 runtime 值；`context_compressed` 增加 `budget` / `budget_source`；设置页「运行」区增加预算 override 输入（env 生效时留空、显示「生效 N（环境变量）」），`CompressMarker` 改为「预算 X · 压缩后估算 Y」并删除「剩余」；旧事件无 `budget` 时只显示压缩后估算。本版不做模型自动推导 / CJK 校准 / 200k 承诺（362c）。§4 组件表、§5 运行设置与压缩标记规则、§6 #377 手测清单同步。
 - 2026-12-05（#378 / 362c 自动预算推导 + CJK 校准）：生效链加入 `model`（`floor(window × 0.8)`），优先级 file > env > model > default；估算器改为无依赖校准（ASCII 4 字符/token，非 ASCII ≥1 token/字），`context_compressed` / GET 增加 `context_window`（已知时）与 `model` 来源；`CompressMarker` 显示来源并在高 override 时提示「可能超过安全预算」；设置页留空提示改为「按当前模型窗口自动」并显示窗口未知回退说明。≥200k 模型自动 160000、不再固定 32k；不承诺 200k 真实 token。§4 组件表、§5 运行设置 / 压缩标记规则、§6 #378 手测清单同步。
 - 2026-12-21（#395 逐轮停因）：`ChatTurn` 增加 `stop_reason`（`round_end` / `user_stop` / `step_budget`，旧记录 / FAILED / 非收尾轮为空）；历史轮由 `lib/stopReason` 的 `resolveRoundStopReason` 从结构化字段解释停因（不解析文本前缀），历史 `step_budget` 显示「未完成」+ 该轮收尾文本、无「继续」；最新轮缺字段时回退 `Task.stop_reason`；REST 快照权威、SSE 不反写会话轮。§4 组件表、§5 多轮规则、§6 #395 手测清单同步。
+- 2026-12-21（#396 A2a Markdown 与图片预览）：`FilePreviewTab` 增加 Markdown 渲染 / 源码切换（复用 `lib/markdown`，严格链接与图片 URL 口径，源码保留行号 + Shiki）与图片预览（`png/jpg/jpeg/gif/webp/svg/bmp/ico/avif` 经现有认证 `/files/download` 转本地 object URL，10MB 上限；超限 / 解码失败 / 不支持图片格式给可读回退 + 下载）；`lib/preview.ts` 收敛路径分类、图片 mime / 上限与安全 URL 纯函数，`lib/preview.test.ts` 覆盖；不新增依赖、不改后端 API、不做 PDF/Office / 编辑 / Monaco；§4 `FilePreviewTab`、§5 文件规则与 §6 #396 手测清单同步。
