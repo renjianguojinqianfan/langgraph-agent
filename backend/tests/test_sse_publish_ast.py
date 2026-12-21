@@ -9,7 +9,9 @@
 本文件是第二条机械路径：解析 ``backend/`` 非测试码的**语法树**，把三种发布形状里的
 字符串字面量类型实参各归各位（不受括号、空白、换行、注释影响），断言该集合
 **等于** ``docs/architecture.md`` §3.4 表第一列。两条路径互为备份：.mjs 继续守前端 job
-（无 pytest 依赖、跑得快）与前端两处注册表，pytest 这条守「发布点枚举」本身。
+（无 pytest 依赖、跑得快），pytest 这条另把同一份公共合同钉在离线回归里——后端发布点、
+前端 ``EVENT_TYPES`` / ``SSEventType`` / ``EVENT_LABELS``，以及 CI / pre-commit 的接线；
+任何一处被删或漂移，都不再依赖「另一个 job 恰好还绿」。
 
 口径边界（与 .mjs 一致）：
 
@@ -29,10 +31,24 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
+from backend.tests.conftest import load_pre_commit_hook
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_DIR = REPO_ROOT / "backend"
 ARCH_DOC = REPO_ROOT / "docs" / "architecture.md"
 TRACE_MODULE = BACKEND_DIR / "services" / "trace.py"
+FRONTEND_USE_SSE = REPO_ROOT / "frontend" / "src" / "hooks" / "useSSE.ts"
+FRONTEND_TYPES = REPO_ROOT / "frontend" / "src" / "types" / "index.ts"
+FRONTEND_EVENT_LABELS = REPO_ROOT / "frontend" / "src" / "lib" / "eventLabels.ts"
+CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+_TS_LINE_COMMENT = re.compile(r"//[^\n]*")
+_EVENT_TYPES_BLOCK = re.compile(r"const EVENT_TYPES: SSEventType\[\] = \[(.*?)\];", re.DOTALL)
+_SSEVENT_TYPE_UNION_BLOCK = re.compile(r"export type SSEventType =(.*?);", re.DOTALL)
+_EVENT_LABELS_BLOCK = re.compile(r"const EVENT_LABELS[^=]*= \{(.*?)\};", re.DOTALL)
 
 # 三种现役发布形状 → 类型实参在 AST 里的落点。
 # `_publish` / `publish`：位置实参的下标（EventBus.publish 的首参是 task_id，
@@ -136,10 +152,74 @@ def _trace_file_only_types() -> list[str]:
     return types
 
 
+def _unique_items(name: str, items: list[str]) -> set[str]:
+    """成集前先抓重复条目（与 .mjs 的 ``unique()`` 同口径）。
+
+    ``set`` 会静默吞掉重复：同一事件挂两次，``addEventListener`` 就派发两次，
+    时间线里出现两行；联合成员重复 TS 也会静默去重。所以重复必须在这里明说。
+    """
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for item in items:
+        if item in seen and item not in duplicates:
+            duplicates.append(item)
+        seen.add(item)
+    if duplicates:
+        raise AssertionError(f"{name} 有重复条目：{', '.join(duplicates)}")
+    return seen
+
+
+def _frontend_block_types(
+    path: Path,
+    block: re.Pattern[str],
+    member: re.Pattern[str],
+    label: str,
+) -> list[str]:
+    """前端 TS 文件里某个块的字面量成员；块缺失或空解析时直接失败，不放守卫空跑。"""
+    source = _TS_LINE_COMMENT.sub("", path.read_text(encoding="utf-8"))
+    match = block.search(source)
+    if match is None:
+        raise AssertionError(f"{path.relative_to(REPO_ROOT).as_posix()} 里找不到 {label} 块")
+    types = member.findall(match.group(1))
+    if not types:
+        raise AssertionError(f"{path.relative_to(REPO_ROOT).as_posix()} 的 {label} 块一行都没解析到")
+    return types
+
+
+def _frontend_event_types() -> list[str]:
+    """``useSSE.ts`` 的 ``EVENT_TYPES`` 数组成员（与 .mjs 的断言 2 同口径）。"""
+    return _frontend_block_types(
+        FRONTEND_USE_SSE,
+        _EVENT_TYPES_BLOCK,
+        re.compile(r'"([a-z_]+)"'),
+        "EVENT_TYPES 数组",
+    )
+
+
+def _frontend_union_types() -> list[str]:
+    """``types/index.ts`` 的 ``SSEventType`` 联合成员（与 .mjs 的断言 3 同口径）。"""
+    return _frontend_block_types(
+        FRONTEND_TYPES,
+        _SSEVENT_TYPE_UNION_BLOCK,
+        re.compile(r'\|\s*"([a-z_]+)"'),
+        "SSEventType 联合",
+    )
+
+
+def _frontend_event_labels() -> list[str]:
+    """``eventLabels.ts`` 的 ``EVENT_LABELS`` 键集（与 .mjs 的断言 4 同口径）。"""
+    return _frontend_block_types(
+        FRONTEND_EVENT_LABELS,
+        _EVENT_LABELS_BLOCK,
+        re.compile(r"^\s*([a-z_]+):", re.MULTILINE),
+        "EVENT_LABELS 表",
+    )
+
+
 def test_backend_publish_points_match_architecture_table() -> None:
     """AST 枚举的后端发布点集合 == §3.4 表第一列（一条都不许多、也不许少）。"""
     points = _publish_points()
-    table = set(_architecture_table_types())
+    table = _unique_items("§3.4 表", _architecture_table_types())
 
     unlisted = sorted(set(points) - table)  # 后端在发、表里没登记
     unfired = sorted(table - set(points))  # 表里列了、后端没有发布点
@@ -160,9 +240,73 @@ def test_trace_only_types_are_not_publish_points() -> None:
     两边都钉：``trace.py`` 里那条直写 JSONL 的 dict 字面量确实还在（哪天它改走
     EventBus，第二个断言就红，提醒补 §3.4 表与前端注册表）。
     """
-    trace_only = set(_trace_file_only_types())
+    trace_only = _unique_items("trace 文件独有类型", _trace_file_only_types())
     assert trace_only == {"trace_end"}, f"trace.py 的直写类型面与本测试口径不符：{sorted(trace_only)}"
     assert not (trace_only & set(_publish_points())), (
         f"trace 独有类型出现在 EventBus 发布点里：{sorted(trace_only & set(_publish_points()))}"
         "——它已不再是只写 JSONL 的那条，须同步 §3.4 表"
     )
+
+
+def test_frontend_registries_match_backend_publish_points() -> None:
+    """pytest 第二路径守完整词汇表：发布点、订阅表、联合、标签与 trace 独有类型。"""
+    backend = set(_publish_points())
+    event_types = _unique_items("EVENT_TYPES", _frontend_event_types())
+    trace_only = _unique_items("trace 文件独有类型", _trace_file_only_types())
+    union = _unique_items("SSEventType 联合", _frontend_union_types())
+    labels = _unique_items("EVENT_LABELS", _frontend_event_labels())
+
+    assert backend, "后端一个 SSE 发布点都没枚举到——AST 解析器失效，不能让守卫空跑"
+    assert event_types, "EVENT_TYPES 一个成员都没解析到——前端订阅表被改名或清空"
+    assert backend == event_types, (
+        "后端发布点与前端 EVENT_TYPES 漂移："
+        f"后端有、前端没订阅 {sorted(backend - event_types)}；"
+        f"前端多出、后端无发布点 {sorted(event_types - backend)}"
+    )
+    assert trace_only == {"trace_end"}, (
+        f"trace.py 的直写类型面与本测试口径不符：{sorted(trace_only)}"
+        "——trace 独有类型必须显式、只能是不经 EventBus 的 trace_end"
+    )
+    assert union == event_types | trace_only, (
+        "SSEventType 联合必须恰好覆盖 EVENT_TYPES + trace 独有类型："
+        f"联合缺少 {sorted((event_types | trace_only) - union)}；"
+        f"联合多出 {sorted(union - (event_types | trace_only))}"
+    )
+    assert labels == event_types, (
+        "EVENT_LABELS 键集与 EVENT_TYPES 漂移："
+        f"缺标签 {sorted(event_types - labels)}（事件页会静默显示英文类型名）；"
+        f"多标签 {sorted(labels - event_types)}（订阅面上没有的类型）"
+    )
+
+
+def test_unique_items_rejects_duplicate_entries() -> None:
+    """重复条目必须在成集前报红并点名重复项（与 .mjs 的 unique() 同口径）。"""
+    assert _unique_items("EVENT_TYPES", ["a", "b"]) == {"a", "b"}
+    with pytest.raises(AssertionError, match="EVENT_TYPES 有重复条目：a"):
+        _unique_items("EVENT_TYPES", ["a", "b", "a"])
+
+
+def test_sse_event_gate_is_wired_into_ci_and_pre_commit() -> None:
+    """守卫本身必须被跑：CI 跑 ``npm run check:sse``，提交钩子指向同一脚本。"""
+    ci = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))
+    commands = "\n".join(
+        step.get("run", "")
+        for step in ci["jobs"]["frontend-build"]["steps"]
+        if isinstance(step, dict)
+    )
+    assert "npm run check:sse" in commands, "ci.yml frontend-build 不再运行 npm run check:sse"
+
+    hook = load_pre_commit_hook("sse-event-gate")
+    assert hook is not None, "pre-commit 缺 sse-event-gate 钩子（守卫退化成手动脚本）"
+    assert hook["entry"] == "node frontend/scripts/check-sse-event-registry.mjs"
+    assert hook["language"] == "system"
+    assert hook["pass_filenames"] is False
+    pattern = re.compile(hook["files"])
+    for rel in (
+        "backend/services/task_manager.py",
+        "frontend/src/hooks/useSSE.ts",
+        "frontend/src/types/index.ts",
+        "frontend/src/lib/eventLabels.ts",
+        "docs/architecture.md",
+    ):
+        assert pattern.search(rel), f"sse-event-gate 的 files 正则没覆盖 {rel}"

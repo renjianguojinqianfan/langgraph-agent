@@ -1,0 +1,79 @@
+# Documentation-only gate. The main CI deliberately ignores pure Markdown
+# changes; this workflow keeps links, machine paths, straight quotes and the
+# DESIGN.md token mirror checked without installing or running the frontend.
+name: Documentation checks
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "**/*.md"
+      - "*.md"
+      - "lessons/**"
+      - "docs/**/*.json"
+      - "docs/**/*.txt"
+      - "scripts/check_doc_links.py"
+      - "scripts/check_no_machine_paths.py"
+      - "scripts/check_straight_quotes.py"
+      - "scripts/check_design_tokens.py"
+      - "backend/tests/test_doc_links.py"
+      - "backend/tests/test_straight_quotes.py"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    branches: [master]
+    # Keep this list byte-for-byte equal to push: each event is evaluated
+    # independently, so updating one side alone leaves the other uncovered.
+    paths:
+      - "**/*.md"
+      - "*.md"
+      - "lessons/**"
+      - "docs/**/*.json"
+      - "docs/**/*.txt"
+      - "scripts/check_doc_links.py"
+      - "scripts/check_no_machine_paths.py"
+      - "scripts/check_straight_quotes.py"
+      - "scripts/check_design_tokens.py"
+      - "backend/tests/test_doc_links.py"
+      - "backend/tests/test_straight_quotes.py"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  documentation:
+    name: Documentation gates (links / paths / quotes / design tokens)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      # The token mirror imports PyYAML. Keep the dependency list in one place
+      # (requirements.txt) instead of adding a docs-only version source.
+      - name: Install documentation check dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Relative links
+        run: python scripts/check_doc_links.py
+
+      - name: Machine-specific paths
+        run: python scripts/check_no_machine_paths.py
+
+      - name: Straight quotes
+        run: python scripts/check_straight_quotes.py
+
+      - name: Design token mirror
+        run: python scripts/check_design_tokens.py
