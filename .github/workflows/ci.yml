@@ -126,6 +126,7 @@ jobs:
   #   test_cli_detach.py             detach 启动 flags / 日志目录（Windows 进程模型；#332）
   #   test_shared_backend_e2e.py     共享后台真进程 e2e（并发冷启 / status / stop / 重启；#332）
   #   test_provider_key_isolation.py provider Key 环境变量离线守卫（子进程探针；#319；连跑 3 次稳定后纳入）
+  #   test_doc_links.py              文档链接大小写不敏感回归（Linux 上旧实现也绿，须在 Windows 验；连跑 3 次稳定后纳入）
   # 回归锚：PR #195 的 Windows 白屏（Vite assets 全 404）在 ubuntu-only CI 下是绿的。
   backend-windows-smoke:
     name: Backend Windows smoke
@@ -169,6 +170,7 @@ jobs:
           backend/tests/test_cli_detach.py
           backend/tests/test_shared_backend_e2e.py
           backend/tests/test_provider_key_isolation.py
+          backend/tests/test_doc_links.py
           -q -rs
 
   # ── 前端：类型检查 + 单元测试 + 生产构建 ─────────────────────────────────

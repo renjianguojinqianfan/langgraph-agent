@@ -31,6 +31,7 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from backend.tests.conftest import load_pre_commit_hook
@@ -151,6 +152,23 @@ def _trace_file_only_types() -> list[str]:
     return types
 
 
+def _unique_items(name: str, items: list[str]) -> set[str]:
+    """成集前先抓重复条目（与 .mjs 的 ``unique()`` 同口径）。
+
+    ``set`` 会静默吞掉重复：同一事件挂两次，``addEventListener`` 就派发两次，
+    时间线里出现两行；联合成员重复 TS 也会静默去重。所以重复必须在这里明说。
+    """
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for item in items:
+        if item in seen and item not in duplicates:
+            duplicates.append(item)
+        seen.add(item)
+    if duplicates:
+        raise AssertionError(f"{name} 有重复条目：{', '.join(duplicates)}")
+    return seen
+
+
 def _frontend_block_types(
     path: Path,
     block: re.Pattern[str],
@@ -201,7 +219,7 @@ def _frontend_event_labels() -> list[str]:
 def test_backend_publish_points_match_architecture_table() -> None:
     """AST 枚举的后端发布点集合 == §3.4 表第一列（一条都不许多、也不许少）。"""
     points = _publish_points()
-    table = set(_architecture_table_types())
+    table = _unique_items("§3.4 表", _architecture_table_types())
 
     unlisted = sorted(set(points) - table)  # 后端在发、表里没登记
     unfired = sorted(table - set(points))  # 表里列了、后端没有发布点
@@ -222,7 +240,7 @@ def test_trace_only_types_are_not_publish_points() -> None:
     两边都钉：``trace.py`` 里那条直写 JSONL 的 dict 字面量确实还在（哪天它改走
     EventBus，第二个断言就红，提醒补 §3.4 表与前端注册表）。
     """
-    trace_only = set(_trace_file_only_types())
+    trace_only = _unique_items("trace 文件独有类型", _trace_file_only_types())
     assert trace_only == {"trace_end"}, f"trace.py 的直写类型面与本测试口径不符：{sorted(trace_only)}"
     assert not (trace_only & set(_publish_points())), (
         f"trace 独有类型出现在 EventBus 发布点里：{sorted(trace_only & set(_publish_points()))}"
@@ -233,10 +251,10 @@ def test_trace_only_types_are_not_publish_points() -> None:
 def test_frontend_registries_match_backend_publish_points() -> None:
     """pytest 第二路径守完整词汇表：发布点、订阅表、联合、标签与 trace 独有类型。"""
     backend = set(_publish_points())
-    event_types = set(_frontend_event_types())
-    trace_only = set(_trace_file_only_types())
-    union = set(_frontend_union_types())
-    labels = set(_frontend_event_labels())
+    event_types = _unique_items("EVENT_TYPES", _frontend_event_types())
+    trace_only = _unique_items("trace 文件独有类型", _trace_file_only_types())
+    union = _unique_items("SSEventType 联合", _frontend_union_types())
+    labels = _unique_items("EVENT_LABELS", _frontend_event_labels())
 
     assert backend, "后端一个 SSE 发布点都没枚举到——AST 解析器失效，不能让守卫空跑"
     assert event_types, "EVENT_TYPES 一个成员都没解析到——前端订阅表被改名或清空"
@@ -259,6 +277,13 @@ def test_frontend_registries_match_backend_publish_points() -> None:
         f"缺标签 {sorted(event_types - labels)}（事件页会静默显示英文类型名）；"
         f"多标签 {sorted(labels - event_types)}（订阅面上没有的类型）"
     )
+
+
+def test_unique_items_rejects_duplicate_entries() -> None:
+    """重复条目必须在成集前报红并点名重复项（与 .mjs 的 unique() 同口径）。"""
+    assert _unique_items("EVENT_TYPES", ["a", "b"]) == {"a", "b"}
+    with pytest.raises(AssertionError, match="EVENT_TYPES 有重复条目：a"):
+        _unique_items("EVENT_TYPES", ["a", "b", "a"])
 
 
 def test_sse_event_gate_is_wired_into_ci_and_pre_commit() -> None:

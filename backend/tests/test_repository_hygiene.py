@@ -1,4 +1,4 @@
-"""Repository hygiene guards (G7/G10): secrets stay untracked and local state ignored.
+"""Repository hygiene guards: secrets stay untracked and local state ignored.
 
 Git itself is the seam: ``ls-files`` states what is actually in the index and
 ``check-ignore --no-index`` states what a future ``git add`` would refuse. The

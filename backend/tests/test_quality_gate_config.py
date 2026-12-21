@@ -1,4 +1,4 @@
-"""Mechanical guards for the quality-gate configuration (G4).
+"""Mechanical guards for the quality-gate configuration.
 
 ``pyproject.toml`` is the single source for the ruff/mypy gate, CI runs the
 documented commands verbatim, and pre-commit's mypy hook must see the same file
