@@ -1,6 +1,6 @@
 # 验证环境笔记：沙箱 / 预演合并 / 临时 worktree / 真机手测配方
 
-> 触发词：**沙箱 / 预演 / 临时树 / full-access / 假红 / 真机手测 / CDP / 后台 PID / Windows 控制台窗口 / pythonw** → 本文件（AGENTS.md「验证入口」的
+> 触发词：**沙箱 / 预演 / 临时树 / worktree 清理 / junction 摘除 / full-access / 假红 / 真机手测 / CDP / 后台 PID / Windows 控制台窗口 / pythonw** → 本文件（AGENTS.md「验证入口」的
 > 前置指针，渐进披露、不内联）。2026-10-31 retro C24 立档：素材来自 #254 三切片交付
 > （实施 / 评审两条会话各把同一批环境问题重新诊断一次）与 2026-11-02 的一次全量实测。
 > 本文件记**环境判据与配方**，不记现役测试计数（数字必腐，以实跑为准）。
@@ -31,6 +31,7 @@ harness（dsh / opencode / qoder）在受限模式下会挡住 MSYS 运行时与
 - **路径**：worktree 放普通盘符路径；别放 harness 临时区。git-bash 的 `/tmp` ≠ Windows `%TEMP%`，取值用 `cygpath -w /tmp` 或直接在 pwsh 里读 `$env:TEMP`（retro C21/C30 同源坑）。
 - **pre-commit**：entry 用仓库相对 `.venv314`，临时树里找不到 → 临时树自备 `.venv314` 与依赖（junction 主检出），或回主检出跑等价门禁。`--no-verify` 只用于**已确认的环境失败**（缺解释器 / 受限沙箱），且必须在 PR 记原因并手跑等价门禁（`ruff` / `mypy` / 受影响测试）。本机实测 hook 已指向现存 `.venv314` 且 `pre_commit run --all-files` 通过，但 `git hook run pre-commit` 在 pre-commit 的 `git write-tree` 处报 `.git/index.lock Permission denied`——venv Python 是 Low IL、`.git` 是 Medium（见 §6.1），属环境权限而非 hook / 代码回退；回正常终端或由环境所有者处理权限，**不擅自降低 `.git` 完整性级别**，也不把 `--no-verify` 当默认。
 - **摘除 junction 共享主检出的临时树（危险动作）**：`git worktree remove` 的递归删除会**穿过 junction 删空主检出的真实目录**（`.venv314` / `frontend/node_modules`）；`cmd /c rmdir` 的退出码**不能当判据**——Git Bash 传参把路径切碎时它静默失败、链接还在（2026-10-27 事故，2026-10-29 复做成功）。安全序列三步，每步可证伪：① 用落盘的 `.ps1`（别在 Git Bash 里内联 PowerShell，`$_` 与反斜杠会被切碎）调 `[System.IO.Directory]::Delete(<junction 路径>)`——它只摘 reparse point、不跟随；② 断言 `Get-ChildItem <trees> -Recurse -Attributes ReparsePoint | Measure-Object` **计数为 0**；③ 才 `git worktree remove --force`。摘前先杀掉用它的进程（vite / uvicorn）；判「链接已摘」只认 `dir /AL` 或 reparse 计数。误删后需重建 `.venv314` 与前端 `node_modules`（`npm ci`）。
+- **清理后核对**：`git worktree list` 只列已注册项，不等于磁盘干净；清理后同时核对 `.qoder/worktrees` 实目录与 reparse 计数（2026-11-20 实证：`.qoder/worktrees` 仍有未注册的 slice 残留目录）。
 - **缓存与临时目录（受限会话）**：默认写盘位置被拒时，把 `PRE_COMMIT_HOME`、`TMP` / `TEMP`、`MYPY_CACHE_DIR`、`RUFF_CACHE_DIR` 一并指到会话可写的普通盘符目录再跑；`setx` 只影响新进程，当前会话用 `export` / `$env:` 当次赋值。只改单条命令时：ruff `--no-cache`，mypy `--cache-dir=<可写目录>/.mypy_cache`。
 - **pytest**：tempfile 探测失败 → 回主检出跑，或用 `danger-full-access`。
 - **脚本写文件不内联**：harness 对长内联命令的转写会出歧义，先落盘再执行。
@@ -117,3 +118,23 @@ playwright-core，**一条命令跑一个动作**：
   `from subprocess import Popen`）。MCP / anyio 等库自己调 `CreateProcess` 的子进程
   既不经过测试补丁也不经过守卫——看到新窗口先查这两类。
 - issue: [#356](https://github.com/renjianguojinqianfan/langgraph-agent/issues/356)
+
+## 8. 性能基准复跑：workspace_files 枚举（S10）
+
+基准是一次性脚本，不入库；需要复跑时按本小节重搭。数值快照与结论见
+[`docs/specs/qianfan-runtime-simplification-plan.md`](../specs/qianfan-runtime-simplification-plan.md) §10.3，
+本文件只留配方（retro C34）。
+
+- **树形与结构计数**：普通目录（plain）与 git 仓库各建 2k / 20k 文件；报告必须带结构计数
+  （文件数 / 子目录数 / 最大深度，S10 快照为 120 / 440 子目录、最大深度 3），不报裸耗时。
+- **旧实现提取**：从基线提交取 `git show <base-sha>:backend/core/workspace_files.py` 落盘为临时模块，
+  并替换两处相对 import；当前实现直接用 `backend/core/workspace_files.py`。
+- **plain 树防误识别**：设 `GIT_CEILING_DIRECTORIES` 指向树根父目录（或在仓外建树），防止仓内
+  plain 树被 `git rev-parse` 命中主仓、静默测错分支。
+- **列表口径**：同时测全量枚举与列表；列表以 `FILES_MAX + 1` 作为 `limit`（`FILES_MAX` 取当前实现
+  常量，不硬编码旧值）。
+- **交错轮次**：plain / git × 2k / 20k 四组同条件交替 5 轮，报中位与范围（min-max）；保留冷缓存
+  首轮，离群值单独解释，不拿单点中位冒充范围。
+- **输出等价**：同树旧实现与新实现输出逐项等价；Gitignore / 嵌套仓库 / 符号链接 / junction / 越界 /
+  环路用例通过后再解释耗时。缺 before/after 或结构计数不称收益；合成基准不冒充用户卡顿
+  （口径见 [`workflow.md`](workflow.md)「证据与重复返工」）。

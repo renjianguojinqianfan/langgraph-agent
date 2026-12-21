@@ -30,7 +30,7 @@
 | 5 | **实施侧** | 调用 `neat-freak` skill 做**知识与文档收尾**（在步 6 提 PR 之前，按步 4 定稿后的符号对账）：能力面 / 接口 / 配置语义变了，必须同步 `README.md`（「能力」节逐条对账）、`docs/usage.md`（日常操作与配置口径）、`.env.example` 与对应架构文档；顺带清掉**本次自造的孤儿**（引导性 prompt、失同步的注释、失去消费者的配置键与形参）。历史交付快照（`docs/archive/incremental-prd-*.md`、mermaid 交付图、`lessons/`、`reference/`）不改，改在权威段声明「以本节为准」；**暴露面清理例外**：本机路径 / 用户目录的占位符替换优先于快照冻结，见 [`docs/security.md`](../security.md) §3 |
 | 6 | **实施侧** | 提交 PR：分阶段 commit **不 squash**；标题带票号，body 写 `Closes #N`（未自动关闭则合并后 `gh issue close`）；body 调 `pr` skill 写（Summary 最小可视化 / Before-After Evidence / Merge Danger）；验证状态四态如实写（通过/跳过/未运行/产物验收）；**返工 commit 后必须刷新 PR body**——Summary 的符号名、Evidence 的命令与数字与最终 head 对账（#274 实证：返工后 body 仍是 commit 1 快照，评审为三个数字往返一条评论） |
 | 7 | **评审侧** | 以评审者身份独立评 PR：调 `code-review` skill 双轴评审 + 门禁核对（ruff/mypy/pytest）+ **简化 commit 抽查** + 危险动作钩子检查〔2026-10-14 起取代「冻结区检查」，冻结区随 ADR 0008 解除〕 + 真模型视票面需要（细则见「评审动作清单」）；**只提意见与返工要求，不直接替改**；结论与返工项落 PR 评论（handoff 只作会话交接，不作为唯一凭证） |
-| 8 | 评审侧/用户 | 合并：按 `AGENTS.md`「验证入口与完成证据」+ [`docs/agents/issue-tracker.md`](issue-tracker.md)「Release conventions」走收尾门（机械验证 + 端到端验收）→ CI 全绿 + 评审通过 → merge commit（不 squash） |
+| 8 | 评审侧/用户 | 合并：按 `AGENTS.md`「验证入口与完成证据」+ [`docs/agents/issue-tracker.md`](issue-tracker.md)「Release conventions」走收尾门（机械验证 + 端到端验收）→ CI 全绿 + 评审通过 → merge commit（不 squash）；**合并前对账 PR body 与最终 head**（Summary / Evidence 至少含最后一个 fix commit 与验证四态，缺失先补 body 再合） |
 | 9 | 评审侧/用户（或实施侧按授权） | 合并后补票面声明的浏览器手测 / 真模型验证：PR 评论至少写任务 id、模型、通过 / 未覆盖项，证据落 PR 评论或 `docs/assets/verification/<日期>/`（本机临时目录不算共享证据）；PR body 的 Known limitations 随验证结果更新，不把「未运行」挂账到发布前 |
 
 步 9 只关闭「已声明缺口」，不替代发布前的 10 场景验收；组件手测清单仍以 [`docs/frontend-design.md`](../frontend-design.md) §6 为准。
@@ -60,6 +60,7 @@
 > 2026-09-26 由 PR #69 评审→返工→复核→合并的首个完整循环补入：以下路由此前只活在临时交接文档（handoff）里，现在落进本体——handoff 是会话态，规则必须有持久家。
 
 - **双轴评审**：调 `code-review` skill（规范轴 + 需求轴**并行子代理**）。固定点 = `origin/master`，diff 走 `git diff origin/master...HEAD`（三点）或 `gh pr diff <n>`。规范源 = `AGENTS.md` + `pyproject.toml` 注释 + 全局 `~/.agents/AGENTS.md` §7；需求源 = 票面 AC 逐条对照。规范轴另必带 **Fowler 坏味道基线**（`code-review` 技能内置）：repo 文档规范优先于基线；ruff/mypy 已机械覆盖的跳过；基线命中**一律是判断题**——不当硬违规打回，也不当 scope creep 放过。
+- **行号引用**：评审子代理每条发现引用 worktree 实际 `file:line`，并给可复现的读取命令；物化 diff 的 hunk 行号不作证据（行号来自 diff 位置，与文件实际行数不符时按 worktree 回读复核）。
 - **简化 commit 抽查**：有纯简化 commit 时单独看——测试断言 / 期望值 / skip / 覆盖与契约面（接口 / 配置键 / SSE 事件 / 工具名 / 状态字段）未动，每处改动可一句话解释「行为不变」，可单独 revert；改动大到像重写就要求回退或拆票。没有简化 commit 时，核对 PR body 的跳过理由（纯 docs / 配置）是否成立。架构性重复不在这一步解决。
 - **安全评审**：涉及**危险动作钩子 / 工具面 / 子代理权限**的 PR 必用 `security-review` skill〔2026-10-14 起：原「闸门」一项随 ADR 0008 退役，改为钩子面〕；纯观测面（trace / SSE 事件词汇表这类）可跳过。
 - **能力面裁判**：能力面 / 工具面 PR 要能核对「这次子代理能干什么」——口径落在离线测试（`test_subagent.py` 的 `tier_face_names` / `resolve_tool_face` / `check_face` 断言 + `test_qa_p1_subagent.py` 的档位面断言）。
@@ -76,6 +77,7 @@
 ## 证据与重复返工
 
 - **测试声明**：把结论对到实际输入、模式/分支、断言关系与旧实现反例；单向包含不写成集合相等，输出正确不等于走过预期路径。「会被门禁拦住」须有该门禁的失败证据，不能由相邻测试通过推导。
+- **证据字段逐项核对**：spec / 票面点名的证据字段（如中位 + 范围 + 结构计数）逐项对账；缺一项就标「部分 / 未运行」，不标「通过」，PR body 的完成声明同步该状态。
 - **返工收口**：每轮按最终 head 的三点 diff 重列文件面，再对账 PR body、测试说明与验证记录；传播自父片的提交和本片自身返工分开记。已明确非阻塞的可选打磨另列，不自动启动下一轮修改。
 - **守卫接线**：跨文件不变量同时验「错误输入会失败」与「相关文件变更会触发检查」；核对 pre-commit 的 `files` 和 CI 的 `paths`，文档类例外也要覆盖。已有检查优先补接线，不另造平行规则。
 - **历史机制退役**：核对引入决策、最后一个运行期消费者、存储/接口兼容和替代机制；只剩测试引用是退役线索，不是删测试授权。契约断言按上文「旧断言 → 新断言 → 理由」核账，旧数据与窗口外消费者未知时保留。
