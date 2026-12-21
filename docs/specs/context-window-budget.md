@@ -1,6 +1,7 @@
 # 上下文窗口与预算（#362）
 
-> 状态：**草案（2026-12-04，评审后修订）**；未实施。本文件是 #362 的活设计权威；父票只留结论与链接，不重复正文。
+> 状态：**已交付（2026-12-05；362a #376/PR #380、362b #377/PR #381、362c #378/PR #383）**。
+> 交付对账（2026-12-21）：三片均已合并，父票 #362 已关；真机证据见 [378-verification.md](../assets/verification/2026-12-05/378-verification.md) 与 [377-verification.md](../assets/verification/2026-12-05/377-verification.md)。正文保留设计快照，「362b 只… / 362c 才…」等表述指各片交付边界，不是待办。本文件是 #362 的设计权威；父票只留结论与链接，不重复正文。
 > 票：[#362](https://github.com/renjianguojinqianfan/langgraph-agent/issues/362)。
 > 基线：`master` `8dc775e`（2026-12-04）。本轮只修订本 spec 与票面，并按评审要求给两个冻结 spec 加取代注；不改产品代码、测试、现役架构文档或 README/usage。
 > 评审修订：MiMo 双轴评审后统一 GET/PUT 词汇、runtime schema v2、错误口径、D5 措辞、切片命名与 PR 关闭语义；详见 §11。
@@ -67,7 +68,7 @@
 | 校准估算器 | 362c 评估/实现的、无第三方依赖的保守估算器；最低要求见 §5.3。 |
 | `context_token_budget` | **GET 返回的生效预算整数**；也是事件里的 `budget`。单位是当前估算器单位，不是模型真实 token。 |
 | `context_token_budget_override` | **运行时文件里的显式 override**，整数或 `null`；`null` = 未设置。它只表示 file 层，不代表 env/default 的生效值。 |
-| `context_token_budget_source` | GET 返回的生效来源，统一枚举 `file | env | model | default`。362b 只发 `file/env/default`；362c 才加入 `model`。 |
+| `context_token_budget_source` | GET 返回的生效来源，统一枚举 `file | env | model | default`。362b 交付时只发 `file/env/default`；362c 加入 `model`。 |
 | `budget_source` | `context_compressed` 事件的来源字段，枚举与 `context_token_budget_source` **完全相同**。 |
 | `effective budget` | 与 `context_token_budget` / 事件 `budget` 同义的生效整数。 |
 | override | 本文只指 `context_token_budget_override`；不是泛指所有来源。 |
@@ -135,11 +136,11 @@
 
 **362a 手测清单**：
 
-- [ ] 设置 → 模型目录 → 参数：上下文窗口输入可见，留空显示"未知"。
-- [ ] 填 `200000` 保存 → 刷新设置 / 重新选中任务后仍在。
-- [ ] 清空保存 → 请求体该字段为 `null`，刷新后显示未知。
-- [ ] 填 `0` / 负数 → 可读错误，不发请求或服务端 400；旧值不被改。
-- [ ] 跑一个普通任务 → 压缩行为与改造前一致（本片不接预算）。
+- [x] 设置 → 模型目录 → 参数：上下文窗口输入可见，留空显示"未知"。（证据：PR #380 body 浏览器手测：初始「上下文窗口（tokens）」输入可见、值空、占位「留空 = 未知」；[378-verification.md](../assets/verification/2026-12-05/378-verification.md) 截图显示参数表单含该输入。）
+- [x] 填 `200000` 保存 → 刷新设置 / 重新选中任务后仍在。（证据：PR #380 body 浏览器手测：PUT body 含 `context_window: 200000`，刷新页面重开参数仍显示 `200000`；378-verification.md 模型条目声明 `context_window=200000`。）
+- [x] 清空保存 → 请求体该字段为 `null`，刷新后显示未知。（证据：PR #380 body 浏览器手测：清空保存 PUT body 为 `context_window: null`、GET 返回 `null`；值空显示「留空 = 未知」见同手测初始态与 `modelParams.test.ts`。）
+- [x] 填 `0` / 负数 → 可读错误，不发请求或服务端 400；旧值不被改。（证据：PR #380 body 浏览器手测：前端填 `0` / `-1` 显示字段错误且 0 个新 PUT；直发 `0` / `-5` 返回 400、非整数类型 422，旧值保持 `128000`。）
+- [ ] 跑一个普通任务 → 压缩行为与改造前一致（本片不接预算）。（未单独运行：PR #380 body 仅跑通 3 步普通 mock 任务到 `round_end`，未触发压缩；压缩行为由既有压缩测试覆盖、断言未改。）
 
 **验证入口**：`.\.venv314\Scripts\python.exe -m pytest backend/tests/test_models.py -q`；前端 `npm test`；其余见 §5.0 公共门禁。
 
@@ -186,7 +187,7 @@ PUT /api/runtime-settings body:
 }
 ```
 
-- GET 的 `context_token_budget` 是**生效值**：file override 存在则用它；否则 env 显式值；否则默认 32000。362b 的 `context_token_budget_source` 只可能是 `file` / `env` / `default`；362c 才可能出现 `model`。
+- GET 的 `context_token_budget` 是**生效值**：file override 存在则用它；否则 env 显式值；否则默认 32000。362b 交付时 `context_token_budget_source` 只可能是 `file` / `env` / `default`；362c 加入 `model`。
 - GET 的 `context_token_budget_override` **只表示 file 层**：env 生效时为 `null`，不得把 env 值填成 override；默认生效时也为 `null`。
 - PUT 只写 `context_token_budget_override`；不写生效值。省略 = 不改；`null` = 清除 file override。`max_steps` 可选，省略 = 不改。
 - 两个字段都省略 → 422；`max_steps: null` → 422。
@@ -205,13 +206,13 @@ PUT /api/runtime-settings body:
 "budget_source": "file" | "env" | "model" | "default"
 ```
 
-362b 事件实际只发 `file/env/default`；362c 才发 `"model"`。事件与 GET 共用同一枚举，不允许另造来源值。
+362b 交付时事件实际只发 `file/env/default`；362c 加入 `"model"`。事件与 GET 共用同一枚举，不允许另造来源值。
 - `CompressMarker`：改为"预算 X · 压缩后估算 Y"；旧事件无 `budget` 时只显示"压缩后估算 Y"；删除"剩余"措辞。
 - 设置页"运行"区增加 override 输入 + 生效值/来源展示：
   - 输入框代表 `context_token_budget_override`，留空 = 不设置 file override；
   - env 生效时输入框留空，旁边显示"生效 64000（环境变量）"，**不得预填 64000 到输入框**；
   - 默认生效时显示"生效 32000（默认）"；
-  - 362c 才把"未设置"提示改为"按当前模型窗口自动"。
+  - 362c 把"未设置"提示改为"按当前模型窗口自动"。
 
 **362b 不做**：从 `context_window` 自动推导、校准估算器、200k 支持声明、任务级 override、Provider 默认。
 
@@ -270,8 +271,8 @@ PUT /api/runtime-settings body:
   - 窗口未知 → 32000（或 env），source=`default`/`env`；
   - 窗口很小 → 自动可能低于 32000（更安全），不得反向抬高；下限为 1。
 - 显式 override 高于 `floor(window*0.8)` 时：**不静默 clamp**；override 原值生效，GET/事件 source=`file`，设置页/任务面显示"可能超过安全预算"警告。
-- `context_compressed` 的 `budget_source` 增加 `"model"`；GET 的 `context_token_budget_source` 同步可出现 `model`。
-- 设置页在 362c 后把留空提示改为"按当前模型窗口自动"；任务 marker 显示实际 `budget` / `budget_source`。
+- `context_compressed` 的 `budget_source` 已包含 `"model"`；GET 的 `context_token_budget_source` 同步可出现 `model`。
+- 设置页在 362c 起把留空提示改为"按当前模型窗口自动"；任务 marker 显示实际 `budget` / `budget_source`。
 
 **≥200k 的准确表述（避免内部矛盾）**：
 
@@ -352,3 +353,5 @@ PUT /api/runtime-settings body:
 
 - 2026-12-04：创建草案；按用户授权默认落 D1–D12；三片 362a/362b/362c；明确"不超窗优先、不承诺 200k 真实 token、严格计量延期"。
 - 2026-12-04（评审后修订）：统一 GET/PUT 词汇（`context_token_budget` 生效整数 / `context_token_budget_override` file override / `context_token_budget_source` 统一枚举）；runtime schema 改为 **v2 读 v1+v2、读 v1 不写、首次保存写 v2、旧 build 遇 v2 fail-fast**；D5 改为"不静默 clamp"；补精确状态码、GET env/default/file 与"env 不被预填/保存 max_steps 不写 file"的 AC；统一 362a/362b/362c 命名；抽 §5.0 公共门禁；补 362a 手测与 PR `Part of`/`Closes` 语义。
+- 2026-12-05：三片交付（362a PR #380、362b PR #381、362c PR #383），父票 #362 关闭；证据见 `docs/assets/verification/2026-12-05/`。
+- 2026-12-21：状态头更新为已交付；362a 手测清单按 PR #380 手测与 378-verification 证据勾选 1–4，第 5 项标未单独运行；正文未来时措辞按交付边界标注。

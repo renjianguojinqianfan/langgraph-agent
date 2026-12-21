@@ -1,6 +1,7 @@
 # Workspace 文件树、预览与变更 UI（#341–#346）执行 spec
 
-> 状态：2026-11-20 执行 spec。覆盖 #341、#342、#343、#344、#345、#346。
+> 状态：**已交付（2026-11-20 执行 spec；#341–#346 已关闭，PR #347 已合并，#348 收口）**。覆盖 #341、#342、#343、#344、#345、#346。
+> 交付对账（2026-12-21）：代码面见 `backend/services/changes.py`、`backend/services/changes_diff.py`、`frontend/src/components/dash/` 与 `frontend/src/lib/changes.ts`；浏览器手测证据见 PR #347 评论（2026-11-21 部分覆盖，证据未入库），未覆盖项按未运行记。
 > 各票 AC 是执行合同；本文件补**跨票术语、布局目标与 #343 的数据/API/安全契约**，不重复每张票的验收清单。
 > 研究依据：DeepSeek Harness `2e39e70`（`ui-sidebar-files`、`ui-deliverables`、`workspace-changes`、`ui-input-trigger`）、
 > VS Code `1.147.0`、Codex / Cline / OpenHands / opencode；详细证据见公开仓库与上述 commit。

@@ -302,6 +302,8 @@
 
 ### Changes 卡与 review 页签手测清单（#343）
 
+> 证据状态（2026-12-21，覆盖下方 #343–#346、#341、#342、#345 各清单）：仓库 `docs/assets/verification/` 未见这些手测清单的入库证据；PR #347 评论记录了 2026-11-21 的部分合并后浏览器手测（#343 / #345 与 #341 / #344 / #346 冒烟，证据未提交入库）。下列未勾项无逐项入库证据，按「未运行 / 未入库」记，不虚勾。
+
 纯函数 / store 面由 `lib/changes.test.ts`、`lib/dashTabs.test.ts`、`store/changesReviewStore.test.ts` 覆盖；下列为真机走查项。
 
 - [ ] 含 `write`/`edit` 的 round 停下后，对话尾部出现卡：单文件显示文件名，多文件显示 `已编辑 N 个文件`；纯 shell 改的文件不出现；无变更的 round 不出卡。
