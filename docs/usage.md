@@ -123,6 +123,12 @@ qianfan repl
   `budget`（生效整数）、`budget_source`（`file` / `env` / `model` / `default`）和已知时的
   `context_window`，压缩标记显示「预算 X（来源） · 压缩后估算 Y」，不再写「剩余」。显式 override
   高于安全值时**不截断**，原值生效（source=`file`）并在设置页 / 压缩标记提示「可能超过安全预算」。
+- **压缩策略**：设置页「运行」区可选择 `context_compress_strategy`：`truncate`（默认，零额外
+  模型调用）或 `summarize`（由当前模型生成摘要，失败时回退 `truncate`）。生效优先级为
+  **文件 `data/runtime.json` > `.env` 的 `context_compress_strategy` > 默认 `truncate`**，
+  旁边显示当前生效值与来源；保存只影响**下一轮**（轮首快照，运行中的轮及其子代理保持原值），
+  重启后保留。`context_compress_strategy` 的环境变量默认值仍是 `truncate`，不会因为本设置改成
+  `summarize`。
 - **估算口径**：压缩估算器无第三方依赖。ASCII / 代码按 4 字符/token，CJK 等非 ASCII 字符按
   **不少于 1 token/字**计，tool_calls 与角色开销保留。`context_window >= 200000` 的模型自动预算
   160000（估算单位），不再在 32k 处 truncate；这不承诺「可安全使用 200k 真实 token」，严格计量
@@ -130,9 +136,10 @@ qianfan repl
 - **坏运行时文件**：`data/runtime.json` 解析失败 / 字段非法时，启动会拒绝并在开发终端 / 后台启动
   日志（`data/logs/server.log`）里给出带路径与修法的可读错误；不会自动重置或改写。
   修法：删掉该文件回到 env / 模型窗口 / 默认，或写成
-  `{"schema_version": 2, "max_steps": <正整数>, "context_token_budget_override": <正整数或 null>}`
-  后重启；旧 v1 文件（只有 `max_steps`）仍可读，读取不会改写，首次在设置页保存才写 v2。步数耗尽
-  收尾里的「调大单轮步数上限」现在指设置页「运行」区，不需要改 `.env` 或重启（#364b / #362b）。
+  `{"schema_version": 3, "max_steps": <正整数>, "context_token_budget_override": <正整数或 null>, "context_compress_strategy": "truncate" 或 "summarize"}`
+  后重启；旧 v1 / v2 文件仍可读，读取不会改写，首次在设置页保存才写 v3（旧的 v2 build 遇 v3
+  按既有严格版本检查 fail-fast，不会静默剥字段）。步数耗尽收尾里的「调大单轮步数上限」现在指
+  设置页「运行」区，不需要改 `.env` 或重启（#364b / #362b / #394）。
 
 ## 5. 模型与 Provider
 
@@ -213,7 +220,7 @@ qianfan repl
   - **Shell 选择**：缺 `pwsh` 或 Git Bash 时给可读错误；可在配置里设 `pwsh_path` / `bash_path`。
   - **搜索源**：duckduckgo 不可达时切 `search_provider=exa` 或 `serpapi` 并配好 Key。
   - **运行时设置文件坏**：`data/runtime.json` 坏 / 版本不对会让启动拒绝；优先级与修法见 §4
-    「坏运行时文件」。旧 v1 文件可直接读，不改写；设置页首次保存才写 v2。外部手改文件需重启后台
+    「坏运行时文件」。旧 v1 / v2 文件可直接读，不改写；设置页首次保存才写 v3。外部手改文件需重启后台
     才生效，优先用设置页「运行」区保存。
   - **文件预览失败**：按状态给原因：0 连不上后台、400 路径越界、401 登录失效、404 任务或文件不存在、
     409 任务工作区不存在、415 二进制不可预览、200 响应无法解析，其余状态显示 HTTP 码与后端原因。

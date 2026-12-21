@@ -251,6 +251,9 @@ class TaskManager:
         #: #362c: the model window that produced the frozen budget, inherited by
         #: subagents for event/marker warning context.
         self._round_context_windows: Dict[str, int | None] = {}
+        #: #394: the context compression strategy frozen at each parent round's
+        #: start; subagents inherit it, never the live store.
+        self._round_compress_strategies: Dict[str, str] = {}
         # D-53/D-56 (#67): global capability-package combination, resolved once
         # at manager construction. Precedence: explicit `packages` (test seam) >
         # the runtime's resolved `plugins` config (file/CLI) > resolve from
@@ -1289,16 +1292,21 @@ class TaskManager:
         max_steps: int | None = None,
         context_token_budget_override: int | None = None,
         override_provided: bool = False,
+        context_compress_strategy: str | None = None,
+        strategy_provided: bool = False,
     ) -> RuntimeSettingsSnapshot:
         """Persist + cache a partial runtime-settings update.
 
         ``max_steps=None`` keeps the stored value; ``override_provided=False``
         keeps the stored override. Only an explicit override null clears it.
+        ``strategy_provided=False`` keeps the stored strategy (#394).
         """
         return self.runtime_settings.save(
             max_steps,
             context_token_budget_override=context_token_budget_override,
             override_provided=override_provided,
+            context_compress_strategy=context_compress_strategy,
+            strategy_provided=strategy_provided,
         )
 
     def save_runtime_max_steps(self, max_steps: int) -> RuntimeSettingsSnapshot:
@@ -1336,6 +1344,14 @@ class TaskManager:
                 return self._round_context_windows[task_id]
         task = self.persistence.load_task(task_id)
         return self.context_window_for(self.model_id_for(task))
+
+    def round_context_compress_strategy_for(self, task_id: str) -> str:
+        """#394: the compression strategy frozen at the parent round's start."""
+        with self._lock:
+            frozen = self._round_compress_strategies.get(task_id)
+        if frozen is not None:
+            return frozen
+        return self.runtime_settings.snapshot().context_compress_strategy
 
     def get_task(self, task_id: str) -> Optional[Task]:
         return self.persistence.load_task(task_id)
@@ -1431,6 +1447,7 @@ class TaskManager:
             self._round_max_steps.pop(task_id, None)
             self._round_context_budget.pop(task_id, None)
             self._round_context_windows.pop(task_id, None)
+            self._round_compress_strategies.pop(task_id, None)
             self._interrupt_announced.discard(task_id)
             self._threads.pop(task_id, None)
         changes_removed = self.changes.cleanup_task(task_id)
@@ -1580,6 +1597,7 @@ class TaskManager:
         max_steps = snapshot.max_steps
         context_budget = snapshot.context_token_budget
         context_budget_source = snapshot.context_token_budget_source
+        context_compress_strategy = snapshot.context_compress_strategy
         # Freeze the round values before a tool can spawn; a mid-round global
         # save or model-window edit must not leak into a later-spawned subagent.
         with self._lock:
@@ -1589,6 +1607,7 @@ class TaskManager:
                 context_budget_source,
             )
             self._round_context_windows[task.id] = context_window
+            self._round_compress_strategies[task.id] = context_compress_strategy
         return AgentRuntime(
             task_id=task.id,
             task_manager=self,
@@ -1599,6 +1618,7 @@ class TaskManager:
             context_budget=context_budget,
             context_budget_source=context_budget_source,
             context_window=context_window,
+            context_compress_strategy=context_compress_strategy,
             model_profile=model_id,
             reasoning_scope=self.reasoning_scope_for(model_id),
             packages=self.packages,

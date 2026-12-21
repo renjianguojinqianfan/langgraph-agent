@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, cast
 
 from ...services import plan_file
 from ...services.plan_file import extract_plan, plan_hash, write_plan
@@ -146,6 +146,16 @@ def _tool_reply_message(rec: Dict[str, Any], payload: Dict[str, Any]) -> Dict[st
     }
 
 
+class _RoundStrategyHost(Protocol):
+    """The host method a subagent runtime needs for #394 inheritance.
+
+    The production host is TaskManager; this narrow shape keeps the broader
+    ``AgentHost`` Protocol (host.py) unchanged for callers that never spawn.
+    """
+
+    def round_context_compress_strategy_for(self, task_id: str) -> str: ...
+
+
 class AgentRuntime:
     """Per-task runtime that backs the LangGraph nodes."""
 
@@ -160,6 +170,7 @@ class AgentRuntime:
         context_budget: Optional[int] = None,
         context_budget_source: str = "",
         context_window: Optional[int] = None,
+        context_compress_strategy: Optional[str] = None,
         parent_task_id: str = "",
         model_profile: str = "",
         reasoning_scope: str = "",
@@ -220,6 +231,17 @@ class AgentRuntime:
         # #362c: the window behind a model-derived budget, kept for the event
         # marker's over-safe-budget warning. Direct constructions leave it None.
         self.context_window = context_window
+        # #394: the compression strategy is frozen with the other round values
+        # by the manager and inherited by subagents. Direct constructions
+        # (unit tests / embedded hosts) fall back to Settings at construction.
+        if context_compress_strategy is not None:
+            self.context_compress_strategy = context_compress_strategy
+        elif parent_task_id:
+            self.context_compress_strategy = cast(
+                _RoundStrategyHost, self.tm
+            ).round_context_compress_strategy_for(parent_task_id)
+        else:
+            self.context_compress_strategy = settings.context_compress_strategy
         # S2 (#136): the danger rule table is compiled once per task, same snapshot
         # discipline as the injection block below — mid-task edits take effect on
         # the NEXT task. An empty table compiles to zero rules and `check` always
@@ -341,9 +363,9 @@ class AgentRuntime:
                 budget=self.context_budget,
                 keep_recent=settings.context_keep_recent,
                 max_messages=settings.context_max_messages,
-                strategy=settings.context_compress_strategy,
+                strategy=self.context_compress_strategy,
                 llm=self.llm
-                if settings.context_compress_strategy == "summarize"
+                if self.context_compress_strategy == "summarize"
                 else None,
                 summary_max_tokens=settings.context_summary_max_tokens,
                 trace_ref=trace_ref,

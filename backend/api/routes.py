@@ -1176,6 +1176,8 @@ def _runtime_settings_data(snapshot: RuntimeSettingsSnapshot) -> dict:
         "context_token_budget": snapshot.context_token_budget,
         "context_token_budget_override": snapshot.context_token_budget_override,
         "context_token_budget_source": snapshot.context_token_budget_source,
+        "context_compress_strategy": snapshot.context_compress_strategy,
+        "context_compress_strategy_source": snapshot.context_compress_strategy_source,
     }
     if snapshot.context_window is not None:
         data["context_window"] = snapshot.context_window
@@ -1207,6 +1209,10 @@ def put_runtime_settings(
             context_token_budget_override=payload.context_token_budget_override,
             override_provided=(
                 "context_token_budget_override" in payload.model_fields_set
+            ),
+            context_compress_strategy=payload.context_compress_strategy,
+            strategy_provided=(
+                "context_compress_strategy" in payload.model_fields_set
             ),
         )
     except RuntimeSettingsWriteError as exc:

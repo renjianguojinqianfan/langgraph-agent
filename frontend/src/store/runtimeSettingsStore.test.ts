@@ -23,6 +23,8 @@ function snapshot(
     context_token_budget: 64000,
     context_token_budget_override: null,
     context_token_budget_source: "env",
+    context_compress_strategy: "truncate",
+    context_compress_strategy_source: "env",
     ...overrides,
   };
 }
@@ -95,6 +97,35 @@ describe("runtimeSettingsStore (#364b)", () => {
     });
     expect(
       useRuntimeSettingsStore.getState().data?.context_token_budget_source
+    ).toBe("file");
+  });
+
+  it("passes context_compress_strategy through unchanged (#394)", async () => {
+    getMock.mockResolvedValue(ok(snapshot()));
+    putMock.mockResolvedValue(
+      ok(
+        snapshot({
+          context_compress_strategy: "summarize",
+          context_compress_strategy_source: "file",
+          source: "file",
+        })
+      )
+    );
+    await useRuntimeSettingsStore.getState().refresh();
+
+    const saved = await useRuntimeSettingsStore.getState().save({
+      context_compress_strategy: "summarize",
+    });
+
+    expect(saved).toBe(true);
+    expect(putMock).toHaveBeenCalledWith({
+      context_compress_strategy: "summarize",
+    });
+    expect(
+      useRuntimeSettingsStore.getState().data?.context_compress_strategy
+    ).toBe("summarize");
+    expect(
+      useRuntimeSettingsStore.getState().data?.context_compress_strategy_source
     ).toBe("file");
   });
 

@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     context_token_budget: int = 32000  # fallback estimated tokens; explicit env wins over the model-derived floor(window*0.8) (#362c). CJK-calibrated estimator: ASCII 4 chars/token, non-ASCII >=1 token/char
     context_keep_recent: int = 10  # keep the most recent N raw messages when compressing
     context_max_messages: int = 0  # 0 = only token-triggered; >0 also triggers by message count
-    context_compress_strategy: str = "truncate"  # truncate | summarize (default: zero extra LLM calls)
+    context_compress_strategy: str = "truncate"  # truncate | summarize; data/runtime.json wins (settings page)
     context_summary_max_tokens: int = 300  # only used by the `summarize` strategy
 
     # ── Context injection (P1-A′, context family sub-prefix) ──
