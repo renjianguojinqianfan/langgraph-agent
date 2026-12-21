@@ -50,6 +50,9 @@ _ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("scripts/check_no_machine_paths.py", "scoped_files", "run"): (
         "developer CLI: git runs inside the caller's existing console, no new window"
     ),
+    ("scripts/check_straight_quotes.py", "check", "run"): (
+        "developer CLI: git runs inside the caller's existing console, no new window"
+    ),
 }
 
 

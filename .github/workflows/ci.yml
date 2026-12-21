@@ -2,8 +2,9 @@
 # CI workflow for langgraph-agent
 #
 # 触发：push / PR 到 master；workflow_dispatch 手动。
-#       docs/ 与根级 *.md 的变更不触发——唯一例外是 docs/architecture.md：§3.4 事件表
-#       是 `npm run check:sse` 的权威源，改本表的 PR 会触发全套 CI（#103）。
+#       docs/ 与根级 *.md 的变更不触发本 workflow（纯文档由 docs.yml 独立检查）；
+#       唯一例外是 docs/architecture.md：§3.4 事件表是 `npm run check:sse` 的权威源，
+#       改本表的 PR 会触发全套 CI（#103）。
 # 内容：
 #   （2026-10-14：原 guard-protected-files 守卫已随 ADR 0008 删除——冻结区随确认闸门一并解除）
 #   backend-test    Python 3.14 + ruff lint + mypy 类型闸（配置见 pyproject.toml）
@@ -24,7 +25,7 @@ on:
     branches: [master]
     # 这里是 paths 白名单、不是 paths-ignore：`!` 写进 paths-ignore 不生效（ignore 只排除、
     # 不放行，见 GitHub 官方口径与 #103 的复核）。顺序敏感——`**` 全收 → 排掉 docs/ 与根级
-    # *.md → 末尾那条正模式再把 docs/architecture.md（§3.4 事件表，check:sse 的权威源）收回来，
+    # *.md → 末尾那条正模式再把 docs/architecture.md（§3.4 事件表，check:sse 的权威源）收回来；
     # 于是改这张表的 PR 当次就跑 frontend job：表与代码真漂了才当次变红，不再红在下一张
     # 不相干的前端 PR 上（#103）。删末尾项前先读该票。
     paths: ["**", "!docs/**", "!*.md", "docs/architecture.md"]
@@ -125,6 +126,7 @@ jobs:
   #   test_cli_detach.py             detach 启动 flags / 日志目录（Windows 进程模型；#332）
   #   test_shared_backend_e2e.py     共享后台真进程 e2e（并发冷启 / status / stop / 重启；#332）
   #   test_provider_key_isolation.py provider Key 环境变量离线守卫（子进程探针；#319；连跑 3 次稳定后纳入）
+  #   test_doc_links.py              文档链接大小写不敏感回归（Linux 上旧实现也绿，须在 Windows 验；连跑 3 次稳定后纳入）
   # 回归锚：PR #195 的 Windows 白屏（Vite assets 全 404）在 ubuntu-only CI 下是绿的。
   backend-windows-smoke:
     name: Backend Windows smoke
@@ -168,6 +170,7 @@ jobs:
           backend/tests/test_cli_detach.py
           backend/tests/test_shared_backend_e2e.py
           backend/tests/test_provider_key_isolation.py
+          backend/tests/test_doc_links.py
           -q -rs
 
   # ── 前端：类型检查 + 单元测试 + 生产构建 ─────────────────────────────────

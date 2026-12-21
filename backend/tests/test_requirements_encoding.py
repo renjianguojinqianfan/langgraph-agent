@@ -10,6 +10,7 @@ single step as both CI jobs.
 from __future__ import annotations
 
 import codecs
+import re
 import sys
 from pathlib import Path
 
@@ -38,9 +39,31 @@ def test_requirements_files_are_ascii(name):
 def test_requirements_declare_the_web_stack_bounds():
     text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert "fastapi>=0.162.0,<0.163.0" in text
+    assert "starlette>=1.3.1,<2" in text
     assert "uvicorn[standard]>=0.54.0,<0.55.0" in text
     # mcp is an ordinary requirement now: no install path filters it out.
     assert "mcp>=1.2,<2.0" in text
+
+
+def _requirement_names() -> set[str]:
+    names: set[str] = set()
+    for raw in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            names.add(re.split(r"[<>=!~\[\s]", line, maxsplit=1)[0])
+    return names
+
+
+def test_langgraph_storage_contract_is_pinned_as_a_set():
+    text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert "langgraph>=1.2,<1.3" in text
+    assert "langgraph-checkpoint==4.3.0" in text
+    assert "langgraph-checkpoint-sqlite==3.1.2" in text
+
+
+def test_langchain_packages_are_not_pinned_explicitly():
+    explicit = sorted(name for name in _requirement_names() if name.startswith("langchain"))
+    assert explicit == [], f"langchain* must arrive transitively, found: {explicit}"
 
 
 def test_install_command_matches_the_ci_step():

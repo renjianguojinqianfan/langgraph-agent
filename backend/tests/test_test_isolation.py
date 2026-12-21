@@ -9,7 +9,10 @@ settings the module-level app actually uses.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -17,6 +20,34 @@ import pytest
 
 from backend.config import PROJECT_ROOT, get_settings
 from backend.tests.conftest import _stat_snapshot, _top_level_names
+
+_RUNTIME_ENV_NAMES = (
+    "DATA_DIR",
+    "ARTIFACTS_DIR",
+    "TRACE_DIR",
+    "CHECKPOINT_DIR",
+    "CHANGES_DIR",
+)
+
+_PROBE = (
+    "import json, os, tempfile;"
+    "import backend.tests.conftest as suite;"
+    "from backend.config import Settings;"
+    "settings = Settings(_env_file=None);"
+    "root = os.environ['QIANFAN_TEST_DATA_ROOT'];"
+    "print(json.dumps({"
+    "'root': root,"
+    "'root_exists_while_running': os.path.isdir(root),"
+    "'tempdir': tempfile.gettempdir(),"
+    "'env': {name: os.environ[name] for name in %r},"
+    "'settings': {"
+    "'data': str(settings.data_path),"
+    "'artifacts': str(settings.artifacts_path),"
+    "'trace': str(settings.trace_path),"
+    "'checkpoint': str(settings.checkpoint_path),"
+    "'changes': str(settings.changes_path),"
+    "}}))" % (_RUNTIME_ENV_NAMES,)
+)
 
 
 def _is_within(path: Path, root: Path) -> bool:
@@ -44,6 +75,64 @@ def test_default_runtime_paths_are_outside_the_checkout():
         settings.checkpoint_path,
     ):
         assert not _is_within(path, PROJECT_ROOT), f"{path} points into the checkout"
+
+
+def test_fresh_interpreter_overrides_poisoned_runtime_env(tmp_path):
+    """Direct child probe: exported runtime paths must not reach the suite.
+
+    The parent process could pass merely because an earlier import already
+    rewrote its environment. A fresh interpreter gets only the poisoned paths,
+    creates its own throwaway root under the external ``tmp_path``, and must
+    report both the assigned variables and the Settings derived from them.
+    """
+    external_root = tmp_path / "external"
+    external_root.mkdir()
+    child_temp = external_root / "temp"
+    child_temp.mkdir()
+    poisoned = external_root / "poisoned"
+    poisoned.mkdir()
+
+    env = dict(os.environ)
+    for name in _RUNTIME_ENV_NAMES:
+        env[name] = str(poisoned / name.lower())
+    env["TEMP"] = str(child_temp)
+    env["TMP"] = str(child_temp)
+    env["TMPDIR"] = str(child_temp)
+    env["LOCALAPPDATA"] = str(external_root / "localappdata")
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(PROJECT_ROOT), env.get("PYTHONPATH", "")) if part
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-c", _PROBE],
+        cwd=str(PROJECT_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, (
+        f"isolation probe failed:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
+    )
+    observed = json.loads(proc.stdout.strip().splitlines()[-1])
+    root = Path(observed["root"])
+    try:
+        assert observed["root_exists_while_running"] is True
+        assert not _is_within(root, PROJECT_ROOT)
+        assert _is_within(root, tmp_path)
+
+        for name, value in observed["env"].items():
+            assert Path(value) != poisoned / name.lower(), f"conftest let {name} through"
+            assert _is_within(Path(value), root), f"{name} escaped the suite root: {value}"
+        for label, value in observed["settings"].items():
+            assert not _is_within(Path(value), poisoned), f"Settings.{label} inherited poison"
+            assert _is_within(Path(value), root), f"Settings.{label} escaped the suite root: {value}"
+        assert _is_within(Path(observed["tempdir"]), root)
+    finally:
+        # The suite's atexit cleanup is best-effort (ignore_errors=True). The
+        # test owns this external root and must not leave it behind either way.
+        shutil.rmtree(root, ignore_errors=True)
+    assert not root.exists()
 
 
 def test_checkpoint_path_follows_the_test_root():
