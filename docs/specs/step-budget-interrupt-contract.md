@@ -7,6 +7,7 @@
 > 实施基线：用户已授权按本文 §3 的推荐方案启动 #364a；#364a 的字段 / 事件 / UI 以最终代码与本文件对账后的 §3–§5 为准。#364b 的运行时设置已按用户 2026-12-03 拍板实施并随 PR #369 合并（`26036cb`）；最终代码见 §3.6 与 §4.2。
 > 不变式：不改变 [ADR 0008](../adr/0008-single-loop-plan-build-modes.md) 的"没有完成终态"；不新增任务状态；不自动续跑。
 > 〔2026-12-06 措辞修订：弯引号改直引号，契约语义不变。〕
+> 〔2026-12-21 取代注（#395）：本文中「历史轮逐轮原因 / 来源不在范围」「续跑后旧轮不保留结构化原因」「不引入 `ChatTurn` 来源字段」等 latest-only 表述（§2.2、§3.2、§3.4、§3.5、§4.1、§4.3、§5、§6、§7 AC13、§8、§10 R10 / §10.2 第 2–3 项）由 #395 取代：`ChatTurn.stop_reason` 现为逐轮结构化字段（`round_end` / `user_stop` / `step_budget`；旧记录 / FAILED / 非收尾轮为空串）。本轮开头的 user turn 锚定轮级停因（无回答的 `user_stop` 也有载体），收尾 assistant turn 在写入时复写同一值；新写入的轮随 `Task.conversation` 落盘，旧记录缺字段仍合法且加载时不改写。前端历史轮从该结构化字段解释停因（不解析文本前缀）：历史 `step_budget` 轮显示「未完成」+ 该轮持久化收尾文本但不提供「继续」，「继续」仍只属于当前/最近停下的 `step_budget` 轮；最新轮在字段缺失时仍回退 `Task.stop_reason`（旧快照兼容）。`Task.stop_reason` 仍是最近一次停下的 latest-only 字段；REST 快照权威，SSE `task_interrupted` 不反写会话轮；续跑准入（仍 `INTERRUPTED` + checkpoint）、不新增 `stop_limit`、不重写旧记录均不变。〕
 
 ## 1. 背景与证据
 
@@ -217,7 +218,7 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
 
 - **旧 `tasks.json`**：`stop_reason` 缺省为空串；不迁移、不重写、不拒绝加载。旧任务的状态、步骤、对话保持原样。
 - **旧 SSE 事件 / trace**：`task_interrupted` 不带 `stop_reason`；前端 reducer 遇到缺字段不清空已有原因；旧 trace 回放不显示"未完成"块。
-- **历史轮边界（#364a）**：续跑 / 续说后 `Task.stop_reason` 清空；旧轮不显示基于旧 `stop_reason` 的"未完成"块，也不解析"未完成："文本。旧轮只保留已经写入的 assistant 收尾文本（人类可读，非结构化来源）。逐轮原因 / 来源留 #363 或后续契约；trace 若开启会保留每轮 `task_interrupted` 事件，但 #364a 不据此重建历史 UI。
+- **历史轮边界（#364a；逐轮结构化原因自 #395 起由 `ChatTurn.stop_reason` 提供）**：续跑 / 续说后 `Task.stop_reason` 清空；#395 起新写入的轮在 `ChatTurn.stop_reason` 保留逐轮停因（`round_end` / `user_stop` / `step_budget`），历史轮按该字段显示对应轮头与 `step_budget` 收尾文本，**不解析**"未完成："文本；旧记录缺字段时仍合法且不重写，最新轮回退 `Task.stop_reason`，历史旧轮沿用无原因回退（有回答 = 已完成 / 无回答 = 已停下）。历史 `step_budget` 轮不提供「继续」按钮（resume 只作用于当前/最近停下轮）；trace 若开启会保留每轮 `task_interrupted` 事件，但历史 UI 只认 REST 快照里的逐轮字段，不从事件重建。
 - **旧预算截停任务**：没有历史原因，无法可靠回填；不伪造 `step_budget`。**已实施的 UI 回退**：
   - `stop_reason == ""` 且 `status == INTERRUPTED` 且 `final_answer == ""`：轮头显示中性的"已停下"，不显示"已完成"；不显示专用"继续"块，用户仍可用 composer / `/resume`。
   - `stop_reason == ""` 且最后一步 `failed`：保持现有"处理失败"，不新增原因。

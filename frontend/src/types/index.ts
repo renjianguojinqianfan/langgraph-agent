@@ -24,6 +24,9 @@ export type TaskMode = "plan" | "build";
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
+  /** #395: per-round stop cause; absent on legacy snapshots and non-closing
+   * turns. The round's opening user turn anchors the value. */
+  stop_reason?: StopReason;
 }
 
 export interface ToolCallRecord {

@@ -13,7 +13,7 @@ export type RoundProcessState =
 export interface RoundProcessInput {
   steps: readonly StepRecord[];
   live?: boolean;
-  /** Latest-only park cause from `Task.stop_reason`; never inferred from text. */
+  /** Park cause from the round's turns (#395) or latest-only `Task.stop_reason`; never inferred from text. */
   stopReason?: StopReason;
   /** Whether the round delivered at least one assistant turn. */
   hasAnswer?: boolean;

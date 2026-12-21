@@ -116,7 +116,7 @@ data/（运行态，不入库）   tasks.json · models.json · runtime.json · 
 | `ToolCallRecord` | `id` / `tool_name` / `input`（**只存对象**：Provider 适配器在写面把非对象 JSON 折成 `{}`；读面不再包 `{"value": ...}`，非对象输入属旧格式、拒绝加载，ADR 0013 决策 1）/ `output` / `status`（`pending \| success \| failed \| skipped`）/ `error` |
 | `StepRecord` | `index` / `round`（**必填**，1 起的对话轮次；缺省或 `0` 属 #265 前的旧记录，拒绝加载）/ `thought` / `reasoning`（D-38：脱敏 + 单步 ≤8000 字符后落库；原始 trace 只留在 checkpoint 的 `messages` 里供下一轮协议回传）/ `tool_calls[]` / `status`（`pending \| running \| done \| failed`） |
 | `SubTask` | `subtask_id` / `name` / `status`（`pending \| running \| completed \| failed`）/ `summary` / `artifacts[]` / `error`。`artifacts` 是**现役字段**（子任务回传用，父任务无产物账本） |
-| `ChatTurn` | `role`（user \| assistant）/ `content`；只存人读的对话，工具流量在 `Task.steps` |
+| `ChatTurn` | `role`（user \| assistant）/ `content` / `stop_reason`（#395 逐轮停因：`round_end` / `user_stop` / `step_budget`，空串 = 旧记录 / FAILED / 非收尾轮；轮首 user turn 锚定轮级值，收尾 assistant turn 写入时同值）；只存人读的对话，工具流量在 `Task.steps` |
 | `Task` | `id` / `title` / `user_input` / `workspace`（**必填**，绝对路径，规范化后比较；旧记录不回填 `data/artifacts`）/ `model`（档案 id，空 = 全局默认）/ `status` / `mode` / `steps[]` / `plan_version` / `plan_hash` / `conversation[]`（**必填**，从用户第一轮开始；旧记录的"读取时重建"删除）/ `final_answer` / `stop_reason`（最近一次停下原因：`round_end` / `user_stop` / `step_budget`；空串 = 旧记录或未知）/ `error` / `created_at` / `updated_at` / `subtasks[]` |
 | `McpServerInfo` | `name` / `transport` / `status` / `tools_count` / `error` |
 | `ApiResponse` | 统一信封 `{code, data, message}`（例外见 §3.5） |
@@ -141,7 +141,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 
 **D-39（reasoning 跨模型兼容）**：`state.messages` 里的 assistant 消息可带内部标记 `_reasoning_from = "<provider_id>:<protocol>"`（原始 `reasoning_content` 仍原样保留供下一轮协议回传）。请求构建时 `_build_messages` 在**副本**上删掉该标记，并在「来源 scope ≠ 当前模型 scope」时一并删 `reasoning_content`；同 provider 且同 protocol 保留。该标记永不出现在出站请求 / SSE / trace / `tasks.json`。升级前无标记的旧 checkpoint 消息按原样保留（已知边界，不做一次性迁移）。
 
-**conversation 账本**：`Task.conversation` 是逐轮只增的用户 / 助手文本账本。收尾（`_finalize_terminal` → `_merge_round_turns`）只追加本轮新增的两样东西，即该轮的计划提示与末次回答，不拿 `final["messages"]` 重建：压缩可能已丢掉早期回合，而消息面只保留最新一条计划提示。旧计划提示留在原位（它就是那一轮的回答）；轮次编号按账本里的用户回合数计，压缩因此不会让编号回退。
+**conversation 账本**：`Task.conversation` 是逐轮只增的用户 / 助手文本账本。收尾（`_finalize_terminal` → `_merge_round_turns` → `_stamp_round_stop_reason`）只追加本轮新增的两样东西，即该轮的计划提示与末次回答，不拿 `final["messages"]` 重建：压缩可能已丢掉早期回合，而消息面只保留最新一条计划提示。旧计划提示留在原位（它就是那一轮的回答）；轮次编号按账本里的用户回合数计，压缩因此不会让编号回退。收尾同时写入本轮 `ChatTurn.stop_reason`（#395：轮首 user turn 锚定轮级值，收尾 assistant turn 同值；`FAILED` / 未知为空并清除该轮旧值；更早的轮不改）。旧记录缺该字段加载为默认空串、不迁移不改写。REST 快照是逐轮字段的唯一权威，SSE `task_interrupted` 只更新 `Task.stop_reason`（latest-only），不反写会话轮。
 
 **checkpoint 语义**：挂载后每个 superstep 都是一份 state 副本并持久化；`thread_id == task_id`，因此停止/崩溃可续跑，停下后也能沿同一 thread 续说。`stop_requested` 在带 checkpointer 时不可靠（每步是副本），所以 `agent` 节点额外轮询 manager 级的 `_stop_flags`（`task_manager.py`）。
 
@@ -240,7 +240,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | `tool_result` | `ToolCallRecord`（含 `output/status`） | 工具返回 |
 | `final_answer` | `{answer:str, reasoning?:str}` | 本轮的文字回复（不是终态；下一轮会覆盖）。`reasoning` 为 D-38 可选字段：仅思考模型有，已脱敏 + ≤8000 字符；无 reasoning 时字段省略，前端不出空块；**不新增事件类型**（`check:sse` 词汇表不变） |
 | `task_failed` | `{task_id, error}` | 失败 |
-| `task_interrupted` | `{task_id, status, stop_reason?: "round_end" \| "user_stop" \| "step_budget", limit?: int}` | 停下：状态仍是 `INTERRUPTED`；`stop_reason` 区分正常轮末 / 用户停止 / 步数耗尽，`limit` 仅 `step_budget` 出现。旧事件没有这两个字段，按"原因未知"兼容；界面只对当前/最近停下轮使用原因（ADR 0008 决策 5 2026-12-03 补记） |
+| `task_interrupted` | `{task_id, status, stop_reason?: "round_end" \| "user_stop" \| "step_budget", limit?: int}` | 停下：状态仍是 `INTERRUPTED`；`stop_reason` 区分正常轮末 / 用户停止 / 步数耗尽，`limit` 仅 `step_budget` 出现。旧事件没有这两个字段，按"原因未知"兼容；SSE 只更新任务级 `Task.stop_reason`，不反写 `Task.conversation` 的逐轮 `ChatTurn.stop_reason`（逐轮字段以 REST 快照为准，#395）。界面当前/最近轮优先用逐轮字段、缺失时回退 `Task.stop_reason`（旧快照兼容）（ADR 0008 决策 5 2026-12-03 补记；#395） |
 | `task_resumed` | `{task_id, status}` | 从检查点续跑 / 新消息续跑启动（P3；#139 起多轮对话共用） |
 | `tool_result_evicted` | `{tool_call_id, tool_name, original_chars, step_index}` | 旧的大段 tool 结果被换成占位（T1.4，全文留 trace） |
 | `context_compressed` | `{step_index, dropped, band_evicted, converged, context_tokens, strategy, budget, budget_source, context_window?, model, model_profile}` | 上下文压缩发生。#49 起含带内挤压：`band_evicted` = 保护带里被挤成便签的条数；`converged` = 结果是否已进预算，`false` = 角色闸门下够不到、已如实停手不空转；`strategy=summarize` 时同样可非 0，`dropped=0` 时也可非 0（#85：摘要与截断共享带内挤压）。#362b 起 `budget` = 本轮生效预算整数，`budget_source` 与 GET 共用 `file/env/model/default` 枚举；#362c 起自动推导可发 `model`，窗口已知时附 `context_window`（用于「可能超过安全预算」提示）。旧事件缺 `budget` / `budget_source` / `context_window` 时界面只显示压缩后估算并正常回退。 |
