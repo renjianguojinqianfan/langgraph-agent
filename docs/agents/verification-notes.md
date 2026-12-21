@@ -128,11 +128,11 @@ playwright-core，**一条命令跑一个动作**：
 - **树形与结构计数**：普通目录（plain）与 git 仓库各建 2k / 20k 文件；报告必须带结构计数
   （文件数 / 子目录数 / 最大深度，S10 快照为 120 / 440 子目录、最大深度 3），不报裸耗时。
 - **旧实现提取**：从基线提交取 `git show <base-sha>:backend/core/workspace_files.py` 落盘为临时模块，
-  并替换两处相对 import；当前实现直接用 `backend/core/workspace_files.py`。
+  并替换相对 import（数量以取出的基线提交为准）；当前实现直接用 `backend/core/workspace_files.py`。
 - **plain 树防误识别**：设 `GIT_CEILING_DIRECTORIES` 指向树根父目录（或在仓外建树），防止仓内
   plain 树被 `git rev-parse` 命中主仓、静默测错分支。
-- **列表口径**：同时测全量枚举与列表；列表以 `FILES_MAX + 1` 作为 `limit`（`FILES_MAX` 取当前实现
-  常量，不硬编码旧值）。
+- **列表口径**：同时测全量枚举与列表；列表以 `FILES_MAX + 1` 作为 `limit`（`FILES_MAX` 见当前实现的
+  `backend/api/routes.py:694`，由 `:741` 的 `limit=FILES_MAX + 1` 消费；不硬编码旧值）。
 - **交错轮次**：plain / git × 2k / 20k 四组同条件交替 5 轮，报中位与范围（min-max）；保留冷缓存
   首轮，离群值单独解释，不拿单点中位冒充范围。
 - **输出等价**：同树旧实现与新实现输出逐项等价；Gitignore / 嵌套仓库 / 符号链接 / junction / 越界 /

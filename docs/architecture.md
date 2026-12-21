@@ -323,8 +323,8 @@ checkpoint 采用 `SqliteSaver` + `durability="sync"`（`task_manager.py` 的 `_
   `restart_required=true`；无文件时 false（否则「有 env 值、无文件」会永远提示重启）。
   写入失败（IO / 权限 / 磁盘）与校验失败分开：校验 4xx 不落盘，写入 500 且旧文件保持；
   atomic 临时文件名唯一，并发 PUT 不互踩。
-- 工具注册：`BaseTool` 子类 + `@register`，由 `registry.build_tools` 自动实例化（新增工具零接线）。
-- **MCP 工具例外**：由 `task_manager` 显式追加（不经 `@register`）；每次 `call_tool` 只执行一次。
+- 工具注册与挂载：`BaseTool` 子类 + `@register` 只登记类；`registry.build_tools` 按能力包装配出的工具名集合只实例化已启用包的工具（ADR 0012）。新增工具需要 `@register` 并在 `backend/core/capability_packages.py` 的包清单声明。
+- **MCP 动态工具例外**：不经 `@register`，由 `task_manager` 在 `mcp` 包启用、MCP 连接成功后显式追加；每次 `call_tool` 只执行一次。
 - 危险动作：`policy_rules`（JSON 数组，`{tool, pattern?, reason?}`）在 `agent` 节点里由**一个钩子**匹配入参；命中即不执行，把 `{block, reason}` 当该次调用结果回给模型，记录 `status="skipped"`。**不弹框、不进图重入、不改参数、不 terminate**（与 pi 的有意分歧，ADR 0008 决策 6）。空表 = 不拦，它不是安全边界（见 §7）。
 - 失败回传：见 §3.5；无自动重试 / 熔断。
 

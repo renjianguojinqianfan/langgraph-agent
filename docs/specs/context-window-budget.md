@@ -1,9 +1,9 @@
 # 上下文窗口与预算（#362）
 
 > 状态：**已交付（2026-12-05；362a #376/PR #380、362b #377/PR #381、362c #378/PR #383）**。
-> 交付对账（2026-12-21）：三片均已合并，父票 #362 已关；真机证据见 [378-verification.md](../assets/verification/2026-12-05/378-verification.md) 与 [377-verification.md](../assets/verification/2026-12-05/377-verification.md)。正文保留设计快照，「362b 只… / 362c 才…」等表述指各片交付边界，不是待办。本文件是 #362 的设计权威；父票只留结论与链接，不重复正文。
+> 交付对账（2026-12-21）：三片均已合并，父票 #362 已关；真机证据见 [378-verification.md](../assets/verification/2026-12-05/378-verification.md) 与 [377-verification.md](../assets/verification/2026-12-05/377-verification.md)。正文保留设计快照，「362b 只… / 362c 起…」等表述指各片交付边界，不是待办。本文件是 #362 的设计权威；父票只留结论与链接，不重复正文。
 > 票：[#362](https://github.com/renjianguojinqianfan/langgraph-agent/issues/362)。
-> 基线：`master` `8dc775e`（2026-12-04）。本轮只修订本 spec 与票面，并按评审要求给两个冻结 spec 加取代注；不改产品代码、测试、现役架构文档或 README/usage。
+> 基线：`master` `8dc775e`（2026-12-04）。原 spec 轮（2026-12-04）只修订本 spec 与票面，并按评审要求给两个冻结 spec 加取代注；不改产品代码、测试、现役架构文档或 README/usage。
 > 评审修订：MiMo 双轴评审后统一 GET/PUT 词汇、runtime schema v2、错误口径、D5 措辞、切片命名与 PR 关闭语义；详见 §11。
 > 关系：#364b 已交付 `data/runtime.json` + `max_steps`；本 spec 在同一 store 上扩展上下文预算。#364a 已交付停因；#363 负责转录展示；#371 是同一 store 的双前缀 follow-up。
 > 边界：不新建 ADR；不改变 [ADR 0008](../adr/0008-single-loop-plan-build-modes.md) 的状态机、不新增"完成"终态；不改变压缩策略默认值。
@@ -120,7 +120,7 @@
 - `backend/api/schemas.py` 的 `ProviderModelCreateRequest` / `ProviderModelUpdateRequest` 增加 `context_window: Optional[int] = None`；`backend/api/routes.py` 透传。
 - `backend/services/model_store.py` 的 `_load_v2` / `_save` / `add_model` / `update_model_entry` / 校验：正整数；显式 `None` 清除；省略不改。
 - 前端 `frontend/src/types/index.ts` 的 `ModelEntry` / `ModelParamsUpdate`；`frontend/src/lib/modelParams.ts` 的 draft / diff / 校验；`frontend/src/components/settings/ModelParamsForm.tsx` 增加"上下文窗口（tokens）"输入。
-- 文案：留空 = 未知；本片不影响压缩；362c 才按窗口推导。
+- 文案：留空 = 未知；本片不影响压缩；362c 起按窗口推导。
 
 **不做**：预算读取/推导、`runtime.json`、`context_compressed`、压缩行为、Provider 默认、模型发现。
 
@@ -138,7 +138,7 @@
 
 - [x] 设置 → 模型目录 → 参数：上下文窗口输入可见，留空显示"未知"。（证据：PR #380 body 浏览器手测：初始「上下文窗口（tokens）」输入可见、值空、占位「留空 = 未知」；[378-verification.md](../assets/verification/2026-12-05/378-verification.md) 截图显示参数表单含该输入。）
 - [x] 填 `200000` 保存 → 刷新设置 / 重新选中任务后仍在。（证据：PR #380 body 浏览器手测：PUT body 含 `context_window: 200000`，刷新页面重开参数仍显示 `200000`；378-verification.md 模型条目声明 `context_window=200000`。）
-- [x] 清空保存 → 请求体该字段为 `null`，刷新后显示未知。（证据：PR #380 body 浏览器手测：清空保存 PUT body 为 `context_window: null`、GET 返回 `null`；值空显示「留空 = 未知」见同手测初始态与 `modelParams.test.ts`。）
+- [x] 清空保存 → 请求体该字段为 `null`，刷新后显示未知。（证据：PR #380 body 浏览器手测：清空保存 PUT body 为 `context_window: null`、GET 返回 `null`；值空显示「留空 = 未知」见同手测初始态与 `frontend/src/components/settings/ModelParamsForm.tsx:204` 占位文案。）
 - [x] 填 `0` / 负数 → 可读错误，不发请求或服务端 400；旧值不被改。（证据：PR #380 body 浏览器手测：前端填 `0` / `-1` 显示字段错误且 0 个新 PUT；直发 `0` / `-5` 返回 400、非整数类型 422，旧值保持 `128000`。）
 - [ ] 跑一个普通任务 → 压缩行为与改造前一致（本片不接预算）。（未单独运行：PR #380 body 仅跑通 3 步普通 mock 任务到 `round_end`，未触发压缩；压缩行为由既有压缩测试覆盖、断言未改。）
 
@@ -322,7 +322,7 @@ PUT /api/runtime-settings body:
 
 ## 8. 验证与交付
 
-- 本轮（spec PR）：`check_doc_links.py`、`check_no_machine_paths.py`；`git diff --name-only origin/master...HEAD` 只应包含 `docs/specs/context-window-budget.md`、`docs/specs/step-budget-interrupt-contract.md`、`docs/specs/t1-4-tool-result-eviction.md` 三个文件，且后两者只含取代注。
+- 原 spec PR（2026-12-04）：`check_doc_links.py`、`check_no_machine_paths.py`；`git diff --name-only origin/master...HEAD` 只应包含 `docs/specs/context-window-budget.md`、`docs/specs/step-budget-interrupt-contract.md`、`docs/specs/t1-4-tool-result-eviction.md` 三个文件，且后两者只含取代注。
 - 362a/362b/362c：目标测试见各片；公共门禁见 §5.0。每个代码 PR 仍按实施/评审分离、CI 全绿、文档收尾同步。
 - PR 关闭语义：362a/362b 用 `Part of #362`；362c 在全部 AC + 200k 真机证据齐备后才 `Closes #362`。
 - 发布前：按 `docs/manual-verification.md` 走真实模型网页验收；200k 场景证据落 PR 评论或 `docs/assets/verification/<日期>/`。
