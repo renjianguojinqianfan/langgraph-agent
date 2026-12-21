@@ -1,10 +1,12 @@
-"""Tool registry and auto-discovery.
+"""Tool registry and capability-assembled tool face.
 
 Tools register their *class* (keyed by ``name``) via the :func:`register`
-decorator. :func:`build_tools` instantiates every registered tool with the
-current :class:`~backend.config.Settings`, which is what the kernel uses.
-Adding a new tool is therefore a matter of writing a ``BaseTool`` subclass and
-decorating it with ``@register`` — the Agent picks it up automatically.
+decorator. Registration alone does not mount a tool into the Agent: the
+capability-package assembler decides the active tool face (ADR 0012), and
+:func:`build_tools` instantiates only the enabled names with the current
+:class:`~backend.config.Settings`. Adding a tool therefore requires a
+``BaseTool`` subclass with ``@register`` plus a declaration in the
+capability-package manifest.
 """
 
 from __future__ import annotations
