@@ -67,6 +67,7 @@ agent ──有 tool call──> tool ──> agent
 | 决策记录（0001–0013） | [docs/adr/](docs/adr/) |
 | 发布前验收 / OpenCode Go | [docs/manual-verification.md](docs/manual-verification.md) · [docs/opencode-go.md](docs/opencode-go.md) |
 | 工程约定 / 术语 / 历史与迁移 | [AGENTS.md](AGENTS.md) · [GLOSSARY.md](GLOSSARY.md) · [docs/archive/OVERVIEW.md](docs/archive/OVERVIEW.md) · [docs/migration-langgraph-1x.md](docs/migration-langgraph-1x.md) |
+| 当前发展路线与边界触发条件 | [docs/roadmap.md](docs/roadmap.md) |
 
 ## License
 MIT · [LICENSE](LICENSE)
