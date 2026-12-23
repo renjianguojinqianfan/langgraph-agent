@@ -628,7 +628,9 @@ class TaskManager:
         threads exist yet, so every in-flight step or call in tasks.json is by
         definition a dead process's leftover. RUNNING/PENDING tasks become
         INTERRUPTED (PENDING covers the crash window between create_task()
-        persisting and the thread flipping the status to RUNNING); every
+        persisting and the thread flipping the status to RUNNING); the cause
+        is unknown so task stop_reason and the interrupted round's per-turn
+        stop_reason stay empty (earlier rounds keep theirs); every
         record's in-flight steps are settled too — including INTERRUPTED
         records an older startup already flipped without touching their steps.
         Statuses outside RUNNING/PENDING are never rewritten.
@@ -642,6 +644,10 @@ class TaskManager:
                 changed = self._settle_in_flight_steps(candidate)
                 if was_live:
                     candidate.status = TaskStatus.INTERRUPTED
+                    candidate.stop_reason = ""
+                    candidate.conversation = self._stamp_round_stop_reason(
+                        candidate.conversation, ""
+                    )
                     changed = True
                 if not changed:
                     continue

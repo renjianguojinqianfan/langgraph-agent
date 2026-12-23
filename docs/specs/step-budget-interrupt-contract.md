@@ -223,7 +223,7 @@ PR 关闭语义按切片区分：**#364a 是中间 PR，body 用 `Part of #364`�
   - `stop_reason == ""` 且 `status == INTERRUPTED` 且 `final_answer == ""`：轮头显示中性的"已停下"，不显示"已完成"；不显示专用"继续"块，用户仍可用 composer / `/resume`。
   - `stop_reason == ""` 且最后一步 `failed`：保持现有"处理失败"，不新增原因。
   - 评审若否决该回退，可回退为旧展示；这是评审变更选项，不是当前代码事实默认。
-- **启动对账**：孤儿 `RUNNING` / `PENDING` 转 `INTERRUPTED` 时不知道原因，`stop_reason` 留空；不得根据步数猜测 `step_budget`。
+- **启动对账**：孤儿 `RUNNING` / `PENDING` 转 `INTERRUPTED` 时不知道原因，任务级 `stop_reason` 留空，当前轮（最后一个 user turn 起）残留的旧逐轮 `stop_reason` 也一并清空（更早历史轮不改）；不得根据步数猜测 `step_budget`。已是 `INTERRUPTED` 的旧记录只收尾在途步骤，不改逐轮停因。
 - **多标签页 / SSE 回放**：旧 `task_interrupted` 不带原因时不能覆盖新轮已写入的原因；带原因的旧修订帧按现有 `isOlderRevision` 规则处理。
 - **运行时设置文件（#364b，已交付）**：文件缺失 = 使用 `.env` / 默认；坏文件必须可读报错；不静默写回、不丢用户配置。
 - **API 客户端**：新字段是增量的；不识别它的客户端可忽略。`Task.stop_reason` 为空串时语义等同"未知"。
