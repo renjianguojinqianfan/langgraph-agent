@@ -24,6 +24,9 @@ export type TaskMode = "plan" | "build";
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
+  /** #395: per-round stop cause; absent on legacy snapshots and non-closing
+   * turns. The round's opening user turn anchors the value. */
+  stop_reason?: StopReason;
 }
 
 export interface ToolCallRecord {
@@ -336,6 +339,9 @@ export type RuntimeSettingsSource = "file" | "env" | "default";
  */
 export type ContextBudgetSource = "file" | "env" | "model" | "default";
 
+/** #394: the context compression strategy saved in runtime settings. */
+export type ContextCompressStrategy = "truncate" | "summarize";
+
 export interface RuntimeSettingsData {
   max_steps: number;
   source: RuntimeSettingsSource;
@@ -346,12 +352,16 @@ export interface RuntimeSettingsData {
   context_token_budget_source: ContextBudgetSource;
   /** Default model's real window in tokens (#362c); absent = unknown. */
   context_window?: number | null;
+  /** Effective compression strategy (#394); default stays truncate. */
+  context_compress_strategy: ContextCompressStrategy;
+  context_compress_strategy_source: RuntimeSettingsSource;
 }
 
 /** PUT /api/runtime-settings: omitted keys keep their stored values. */
 export interface RuntimeSettingsPatch {
   max_steps?: number;
   context_token_budget_override?: number | null;
+  context_compress_strategy?: ContextCompressStrategy;
 }
 
 // --- #67 P4-2: plugin packages / presets (data/plugins.json) ---

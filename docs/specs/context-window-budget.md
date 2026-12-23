@@ -349,9 +349,22 @@ PUT /api/runtime-settings body:
 | 压缩策略默认值调整 | 需要 summarize / 其他策略 | 另票，不与本 spec 混合 |
 | models.json v3 | 需要旧 build 写回不丢 `context_window` | 另票评估版本升级与迁移；本 spec 不扩 |
 
+### 10.1 压缩策略运行设置扩展（A1 / #394，2026-12-21）
+
+`context_compress_strategy`（`truncate` | `summarize`）进入同一 `data/runtime.json` 与
+`GET/PUT /api/runtime-settings`：默认仍 `truncate`（另一张票才评估改默认），生效优先级
+file > env（`Settings.context_compress_strategy` 显式设置）> default，保存后下一轮
+（轮首快照）生效，运行中的轮及其子代理不变，重启保留。`runtime.json` schema 升到 **v3**
+（`max_steps` + `context_token_budget_override` + `context_compress_strategy`）；v1 / v2
+文件仍可读且读取不改写，首次显式保存写 v3；旧的 v2 build 遇 v3 按既有 fail-fast 拒绝。
+`GET` 同时返回 `context_compress_strategy` 与 `context_compress_strategy_source`
+（`file` | `env` | `default`），`PUT` 对非法值 / `null` 返回可读 422 且不改旧文件。
+上下文压缩算法、估算器与默认值不在本扩展内调整。
+
 ## 11. 变更记录
 
 - 2026-12-04：创建草案；按用户授权默认落 D1–D12；三片 362a/362b/362c；明确"不超窗优先、不承诺 200k 真实 token、严格计量延期"。
 - 2026-12-04（评审后修订）：统一 GET/PUT 词汇（`context_token_budget` 生效整数 / `context_token_budget_override` file override / `context_token_budget_source` 统一枚举）；runtime schema 改为 **v2 读 v1+v2、读 v1 不写、首次保存写 v2、旧 build 遇 v2 fail-fast**；D5 改为"不静默 clamp"；补精确状态码、GET env/default/file 与"env 不被预填/保存 max_steps 不写 file"的 AC；统一 362a/362b/362c 命名；抽 §5.0 公共门禁；补 362a 手测与 PR `Part of`/`Closes` 语义。
 - 2026-12-05：三片交付（362a PR #380、362b PR #381、362c PR #383），父票 #362 关闭；证据见 `docs/assets/verification/2026-12-05/`。
 - 2026-12-21：状态头更新为已交付；362a 手测清单按 PR #380 手测与 378-verification 证据勾选 1–4，第 5 项标未单独运行；正文未来时措辞按交付边界标注。
+- 2026-12-21（#394 / A1）：补 §10.1 `context_compress_strategy` 运行设置扩展（默认仍 `truncate`、轮首冻结、v3 文件读 v1/v2 兼容）；压缩算法与默认值不变。

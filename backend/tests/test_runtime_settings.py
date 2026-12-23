@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from backend.api.schemas import ChatTurn, Task
 from backend.core.agent.nodes import AgentRuntime
-from backend.core.agent.state import initial_agent_state
+from backend.core.agent.state import AgentState, initial_agent_state
 from backend.core.agent.subagent import SubTaskSpec
 from backend.core.llm.client import LLMResponse, MockLLMClient
 from backend.main import app
@@ -129,6 +129,8 @@ def test_missing_file_uses_env_without_creating_a_file(tmp_path):
     assert store.snapshot().context_token_budget_override is None
     assert store.snapshot().context_token_budget == 64000
     assert store.snapshot().context_token_budget_source == "env"
+    assert store.snapshot().context_compress_strategy == "truncate"
+    assert store.snapshot().context_compress_strategy_source == "default"
     assert not _path(settings).exists()
 
 
@@ -153,6 +155,8 @@ def test_file_overrides_env_and_survives_reload(tmp_path):
     assert first.source == second.source == "file"
     assert first.snapshot().context_token_budget_override is None
     assert first.snapshot().context_token_budget_source == "default"
+    assert first.snapshot().context_compress_strategy == "truncate"
+    assert first.snapshot().context_compress_strategy_source == "default"
 
 
 def test_v1_file_loads_without_being_rewritten(tmp_path):
@@ -169,6 +173,8 @@ def test_v1_file_loads_without_being_rewritten(tmp_path):
     assert store.snapshot().context_token_budget_override is None
     assert store.snapshot().context_token_budget == 64000
     assert store.snapshot().context_token_budget_source == "env"
+    assert store.snapshot().context_compress_strategy == "truncate"
+    assert store.snapshot().context_compress_strategy_source == "default"
     assert path.read_bytes() == before
     assert path.stat().st_mtime_ns == before_mtime
 
@@ -190,6 +196,31 @@ def test_v1_file_loads_without_being_rewritten(tmp_path):
         {"schema_version": 2, "max_steps": 23, "context_token_budget_override": True},
         {"schema_version": 2, "max_steps": 23, "context_token_budget_override": "64000"},
         {"schema_version": 3, "max_steps": 23},
+        {
+            "schema_version": 3,
+            "max_steps": 23,
+            "context_token_budget_override": None,
+            "context_compress_strategy": "bogus",
+        },
+        {
+            "schema_version": 3,
+            "max_steps": 23,
+            "context_token_budget_override": None,
+            "context_compress_strategy": None,
+        },
+        {
+            "schema_version": 3,
+            "max_steps": 23,
+            "context_token_budget_override": None,
+            "context_compress_strategy": 1,
+        },
+        {
+            "schema_version": 3,
+            "max_steps": 23,
+            "context_token_budget_override": None,
+            "context_compress_strategy": True,
+        },
+        {"schema_version": 4, "max_steps": 23},
     ],
 )
 def test_invalid_file_is_a_readable_error_and_is_not_rewritten(tmp_path, payload):
@@ -225,9 +256,10 @@ def test_save_is_atomic_and_updates_source(tmp_path):
     assert saved.max_steps == 30
     assert saved.source == "file"
     assert json.loads(_path(settings).read_text(encoding="utf-8")) == {
-        "schema_version": 2,
+        "schema_version": 3,
         "max_steps": 30,
         "context_token_budget_override": None,
+        "context_compress_strategy": "truncate",
     }
     assert RuntimeSettingsStore(settings).max_steps == 30
 
@@ -260,8 +292,8 @@ def test_write_failure_keeps_the_old_file(tmp_path, monkeypatch):
     assert store.max_steps == 2
 
 
-def test_first_explicit_save_writes_v2_and_preserves_both_fields(tmp_path):
-    """362b-AC6: first save is v2 and round-trips max_steps + override."""
+def test_first_explicit_save_writes_v3_and_preserves_both_fields(tmp_path):
+    """362b-AC6 / #394: first save is v3 and round-trips all fields."""
     settings = make_settings(tmp_path, max_steps=50, context_token_budget=64000)
     store = RuntimeSettingsStore(settings)
 
@@ -277,9 +309,10 @@ def test_first_explicit_save_writes_v2_and_preserves_both_fields(tmp_path):
     assert saved.context_token_budget_source == "file"
     payload = json.loads(_path(settings).read_text(encoding="utf-8"))
     assert payload == {
-        "schema_version": 2,
+        "schema_version": 3,
         "max_steps": 50,
         "context_token_budget_override": 80000,
+        "context_compress_strategy": "truncate",
     }
 
     reloaded = RuntimeSettingsStore(settings).snapshot()
@@ -287,6 +320,8 @@ def test_first_explicit_save_writes_v2_and_preserves_both_fields(tmp_path):
     assert reloaded.context_token_budget_override == 80000
     assert reloaded.context_token_budget == 80000
     assert reloaded.context_token_budget_source == "file"
+    assert reloaded.context_compress_strategy == "truncate"
+    assert reloaded.context_compress_strategy_source == "file"
 
 
 def test_file_override_wins_and_null_clears_it(tmp_path):
@@ -312,21 +347,155 @@ def test_file_override_wins_and_null_clears_it(tmp_path):
     assert cleared.context_token_budget_override is None
     assert cleared.context_token_budget_source == "env"
     assert json.loads(path.read_text(encoding="utf-8")) == {
-        "schema_version": 2,
+        "schema_version": 3,
         "max_steps": 15,
         "context_token_budget_override": None,
+        "context_compress_strategy": "truncate",
     }
 
 
+def test_compress_strategy_defaults_to_truncate_and_reads_env(tmp_path):
+    """#394: no file -> default truncate; explicit env -> summarize/env."""
+    default_settings = make_settings(tmp_path / "default")
+    assert RuntimeSettingsStore(default_settings).snapshot().context_compress_strategy == (
+        "truncate"
+    )
+    assert (
+        RuntimeSettingsStore(default_settings).snapshot().context_compress_strategy_source
+        == "default"
+    )
+
+    env_settings = make_settings(
+        tmp_path / "env", context_compress_strategy="summarize"
+    )
+    env_snapshot = RuntimeSettingsStore(env_settings).snapshot()
+    assert env_snapshot.context_compress_strategy == "summarize"
+    assert env_snapshot.context_compress_strategy_source == "env"
+
+
+def test_compress_strategy_file_wins_persists_and_reloads(tmp_path):
+    """#394: PUT strategy writes v3, file beats env, and survives reload."""
+    settings = make_settings(
+        tmp_path, context_compress_strategy="summarize"
+    )
+    store = RuntimeSettingsStore(settings)
+
+    saved = store.save(
+        context_compress_strategy="truncate", strategy_provided=True
+    )
+
+    assert saved.context_compress_strategy == "truncate"
+    assert saved.context_compress_strategy_source == "file"
+    payload = json.loads(_path(settings).read_text(encoding="utf-8"))
+    assert payload == {
+        "schema_version": 3,
+        "max_steps": 50,
+        "context_token_budget_override": None,
+        "context_compress_strategy": "truncate",
+    }
+    reloaded = RuntimeSettingsStore(settings).snapshot()
+    assert reloaded.context_compress_strategy == "truncate"
+    assert reloaded.context_compress_strategy_source == "file"
+
+
+def test_invalid_compress_strategy_save_never_touches_the_file(tmp_path):
+    """#394: a bad strategy is a readable store error and keeps old bytes."""
+    settings = make_settings(tmp_path)
+    old = _write(
+        settings,
+        {
+            "schema_version": 3,
+            "max_steps": 2,
+            "context_token_budget_override": None,
+            "context_compress_strategy": "truncate",
+        },
+    )
+    before = old.read_bytes()
+    store = RuntimeSettingsStore(settings)
+
+    with pytest.raises(RuntimeSettingsError, match="truncate 或 summarize"):
+        store.save(context_compress_strategy="bogus", strategy_provided=True)
+
+    assert old.read_bytes() == before
+    assert store.snapshot().context_compress_strategy == "truncate"
+
+
+def test_v2_file_reads_without_rewriting_and_uses_env_strategy(tmp_path):
+    """#394: a legacy v2 file stays byte-identical and falls back to env."""
+    settings = make_settings(
+        tmp_path, context_compress_strategy="summarize"
+    )
+    path = _write(
+        settings,
+        {
+            "schema_version": 2,
+            "max_steps": 15,
+            "context_token_budget_override": 80000,
+        },
+    )
+    before = path.read_bytes()
+    before_mtime = path.stat().st_mtime_ns
+
+    snapshot = RuntimeSettingsStore(settings).snapshot()
+
+    assert snapshot.max_steps == 15
+    assert snapshot.context_token_budget_override == 80000
+    assert snapshot.context_token_budget_source == "file"
+    assert snapshot.context_compress_strategy == "summarize"
+    assert snapshot.context_compress_strategy_source == "env"
+    assert path.read_bytes() == before
+    assert path.stat().st_mtime_ns == before_mtime
+
+
+@pytest.mark.parametrize("legacy_schema", [None, 2])
+def test_saving_max_steps_only_materializes_env_strategy_as_required_v3_field(
+    tmp_path, legacy_schema
+):
+    """#394: strategy is a required v3 field, so a max_steps-only save writes
+    the effective env strategy into v3 and flips its source env -> file."""
+    settings = make_settings(tmp_path, context_compress_strategy="summarize")
+    if legacy_schema == 2:
+        _write(
+            settings,
+            {
+                "schema_version": 2,
+                "max_steps": 15,
+                "context_token_budget_override": None,
+            },
+        )
+    store = RuntimeSettingsStore(settings)
+    before = store.snapshot()
+    assert before.context_compress_strategy == "summarize"
+    assert before.context_compress_strategy_source == "env"
+
+    saved = store.save(23)
+
+    assert saved.max_steps == 23
+    assert saved.context_compress_strategy == "summarize"
+    assert saved.context_compress_strategy_source == "file"
+    payload = json.loads(_path(settings).read_text(encoding="utf-8"))
+    assert payload == {
+        "schema_version": 3,
+        "max_steps": 23,
+        "context_token_budget_override": None,
+        "context_compress_strategy": "summarize",
+    }
+    reloaded = RuntimeSettingsStore(settings).snapshot()
+    assert reloaded.context_compress_strategy == "summarize"
+    assert reloaded.context_compress_strategy_source == "file"
+
+
 def test_partial_saves_preserve_the_other_stored_field(tmp_path):
-    """362b-AC5: max_steps and override survive each other's updates."""
+    """362b-AC5 / #394: max_steps, override and strategy survive each other."""
     settings = make_settings(tmp_path, max_steps=50, context_token_budget=64000)
     store = RuntimeSettingsStore(settings)
 
     store.save(context_token_budget_override=80000, override_provided=True)
-    without_override_change = store.save(23)
-    assert without_override_change.max_steps == 23
-    assert without_override_change.context_token_budget_override == 80000
+    store.save(context_compress_strategy="summarize", strategy_provided=True)
+    without_other_changes = store.save(23)
+    assert without_other_changes.max_steps == 23
+    assert without_other_changes.context_token_budget_override == 80000
+    assert without_other_changes.context_compress_strategy == "summarize"
 
     only_override = store.save(
         context_token_budget_override=90000,
@@ -334,11 +503,13 @@ def test_partial_saves_preserve_the_other_stored_field(tmp_path):
     )
     assert only_override.max_steps == 23
     assert only_override.context_token_budget_override == 90000
+    assert only_override.context_compress_strategy == "summarize"
 
     # Applies to a file that was persisted by a previous process too.
     reloaded = RuntimeSettingsStore(settings).snapshot()
     assert reloaded.max_steps == 23
     assert reloaded.context_token_budget_override == 90000
+    assert reloaded.context_compress_strategy == "summarize"
 
 
 def test_put_max_steps_does_not_turn_env_budget_into_an_override(tmp_path):
@@ -354,26 +525,28 @@ def test_put_max_steps_does_not_turn_env_budget_into_an_override(tmp_path):
     assert saved.context_token_budget_source == "env"
     payload = json.loads(_path(settings).read_text(encoding="utf-8"))
     assert payload == {
-        "schema_version": 2,
+        "schema_version": 3,
         "max_steps": 23,
         "context_token_budget_override": None,
+        "context_compress_strategy": "truncate",
     }
 
 
-def test_old_build_still_rejects_v2_without_rewriting_it(tmp_path, monkeypatch):
-    """362b-AC7: a v1-only build fails fast on v2 and leaves the bytes alone."""
+def test_old_build_still_rejects_v3_without_rewriting_it(tmp_path, monkeypatch):
+    """362b-AC7 extended by #394: a v2-only build fails fast on v3."""
     settings = make_settings(tmp_path)
     path = _write(
         settings,
         {
-            "schema_version": 2,
+            "schema_version": 3,
             "max_steps": 15,
             "context_token_budget_override": 80000,
+            "context_compress_strategy": "summarize",
         },
     )
     before = path.read_bytes()
 
-    monkeypatch.setattr("backend.services.runtime_settings.SCHEMA_VERSION", 1)
+    monkeypatch.setattr("backend.services.runtime_settings.SCHEMA_VERSION", 2)
     with pytest.raises(RuntimeSettingsError, match="schema_version"):
         RuntimeSettingsStore(settings)
 
@@ -530,6 +703,72 @@ def test_context_budget_freezes_at_round_start(tmp_path):
     assert tm.round_context_budget_for(task.id) == (90000, "file")
 
 
+def test_compress_strategy_freezes_at_round_start(tmp_path):
+    """#394: a mid-round strategy save affects only the next round."""
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings)
+    task = _task(settings)
+
+    tm.save_runtime_settings(
+        context_compress_strategy="truncate", strategy_provided=True
+    )
+    before = tm._build_runtime(task)
+    assert before.context_compress_strategy == "truncate"
+    assert tm.round_context_compress_strategy_for(task.id) == "truncate"
+
+    tm.save_runtime_settings(
+        context_compress_strategy="summarize", strategy_provided=True
+    )
+    # The running round keeps its frozen strategy until the next build.
+    assert before.context_compress_strategy == "truncate"
+    assert tm.round_context_compress_strategy_for(task.id) == "truncate"
+
+    after = tm._build_runtime(task)
+    assert after.context_compress_strategy == "summarize"
+    assert tm.round_context_compress_strategy_for(task.id) == "summarize"
+
+
+def test_compress_strategy_next_round_changes_the_compression_path(tmp_path):
+    """#394: the frozen runtime strategy is what compress_messages receives."""
+    settings = make_settings(
+        tmp_path,
+        context_token_budget=100,
+        context_keep_recent=2,
+    )
+    tm = make_manager(settings)
+    task = _task(settings)
+
+    tm.save_runtime_settings(
+        context_compress_strategy="truncate", strategy_provided=True
+    )
+    old_runtime = tm._build_runtime(task)
+    tm.save_runtime_settings(
+        context_compress_strategy="summarize", strategy_provided=True
+    )
+    next_runtime = tm._build_runtime(task)
+
+    def state_with_history() -> AgentState:
+        state = initial_agent_state(task_id=task.id, user_input="x")
+        state["messages"] = [
+            {
+                "role": "user" if i % 2 == 0 else "assistant",
+                "content": "y" * 200,
+            }
+            for i in range(20)
+        ]
+        return state
+
+    old_runtime._build_messages(state_with_history(), "SYS")
+    next_runtime._build_messages(state_with_history(), "SYS")
+
+    strategies = [
+        event["data"]["strategy"]
+        for event in tm.event_bus.replay(task.id)
+        if event["type"] == "context_compressed"
+    ]
+    assert strategies == ["truncate", "summarize"]
+
+
 def test_build_runtime_reads_default_and_env_context_budget(tmp_path):
     default_settings = make_settings(tmp_path / "default")
     default_tm = make_manager(default_settings)
@@ -634,6 +873,9 @@ def test_subagent_inherits_the_parent_round_context_budget(tmp_path, monkeypatch
         def __init__(self, *args, **kwargs):
             captured.update(kwargs)
             super().__init__(*args, **kwargs)
+            captured["context_compress_strategy"] = (
+                self.context_compress_strategy
+            )
 
     monkeypatch.setattr(nodes_module, "AgentRuntime", RecordingRuntime)
     assert tm._subagent is not None
@@ -650,6 +892,51 @@ def test_subagent_inherits_the_parent_round_context_budget(tmp_path, monkeypatch
     assert result.status == "completed"
     assert captured["context_budget"] == 80000
     assert captured["context_budget_source"] == "file"
+
+
+def test_subagent_inherits_the_parent_round_compress_strategy(tmp_path, monkeypatch):
+    """#394: the child sees the parent round's frozen strategy, not live."""
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings, MockLLMClient(final_answer="ok"))
+    settings.artifacts_path.mkdir(parents=True, exist_ok=True)
+    parent = _task(settings)
+    assert tm.persistence.save_task(parent)
+
+    tm.save_runtime_settings(
+        context_compress_strategy="summarize", strategy_provided=True
+    )
+    tm._build_runtime(parent)
+    tm.save_runtime_settings(
+        context_compress_strategy="truncate", strategy_provided=True
+    )
+
+    captured: dict = {}
+    import backend.core.agent.nodes as nodes_module
+
+    real_runtime = nodes_module.AgentRuntime
+
+    class RecordingRuntime(real_runtime):
+        def __init__(self, *args, **kwargs):
+            captured.update(kwargs)
+            super().__init__(*args, **kwargs)
+            captured["context_compress_strategy"] = (
+                self.context_compress_strategy
+            )
+
+    monkeypatch.setattr(nodes_module, "AgentRuntime", RecordingRuntime)
+    assert tm._subagent is not None
+    result = tm._subagent.run_subtask(
+        SubTaskSpec(
+            subtask_id="parent:sub:strategy",
+            name="strategy",
+            instruction="ok",
+            parent_task_id=parent.id,
+            round_no=1,
+        )
+    )
+
+    assert result.status == "completed"
+    assert captured["context_compress_strategy"] == "summarize"
 
 
 def test_subagent_compression_event_uses_the_parent_round_budget(tmp_path):
@@ -887,6 +1174,8 @@ def test_api_get_shows_effective_value_and_source(client):
         "context_token_budget": 32000,
         "context_token_budget_override": None,
         "context_token_budget_source": "default",
+        "context_compress_strategy": "truncate",
+        "context_compress_strategy_source": "default",
     }
 
 
@@ -945,6 +1234,8 @@ def test_api_get_reads_v1_without_rewriting_it(tmp_path):
         "context_token_budget": 64000,
         "context_token_budget_override": None,
         "context_token_budget_source": "env",
+        "context_compress_strategy": "truncate",
+        "context_compress_strategy_source": "default",
     }
     assert path.read_bytes() == before
     assert path.stat().st_mtime_ns == before_mtime
@@ -962,6 +1253,8 @@ def test_api_put_persists_and_get_returns_file_source(client):
         "context_token_budget": 32000,
         "context_token_budget_override": None,
         "context_token_budget_source": "default",
+        "context_compress_strategy": "truncate",
+        "context_compress_strategy_source": "file",
     }
     assert json.loads(_path(settings).read_text(encoding="utf-8"))["max_steps"] == 23
     assert test_client.get("/api/runtime-settings").json()["data"] == {
@@ -970,6 +1263,8 @@ def test_api_put_persists_and_get_returns_file_source(client):
         "context_token_budget": 32000,
         "context_token_budget_override": None,
         "context_token_budget_source": "default",
+        "context_compress_strategy": "truncate",
+        "context_compress_strategy_source": "file",
     }
 
 
@@ -1021,6 +1316,39 @@ def test_api_put_override_and_clear_roundtrip(client):
     assert cleared.json()["data"]["context_token_budget_source"] == "default"
 
 
+def test_api_put_strategy_persists_and_invalid_is_readable_422(client):
+    """#394: strategy GET/PUT shape, persistence, and readable 422 errors."""
+    test_client, settings, _tm = client
+
+    saved = test_client.put(
+        "/api/runtime-settings",
+        json={"context_compress_strategy": "summarize"},
+    )
+    assert saved.status_code == 200
+    data = saved.json()["data"]
+    assert data["context_compress_strategy"] == "summarize"
+    assert data["context_compress_strategy_source"] == "file"
+    payload = json.loads(_path(settings).read_text(encoding="utf-8"))
+    assert payload["schema_version"] == 3
+    assert payload["context_compress_strategy"] == "summarize"
+    before = _path(settings).read_bytes()
+
+    for body in (
+        {"context_compress_strategy": "bogus"},
+        {"context_compress_strategy": None},
+        {"context_compress_strategy": 1},
+    ):
+        response = test_client.put("/api/runtime-settings", json=body)
+        assert response.status_code == 422, response.text
+        if body["context_compress_strategy"] == "bogus":
+            assert "truncate 或 summarize" in response.text
+    assert _path(settings).read_bytes() == before
+
+    current = test_client.get("/api/runtime-settings").json()["data"]
+    assert current["context_compress_strategy"] == "summarize"
+    assert current["context_compress_strategy_source"] == "file"
+
+
 def test_api_rejects_zero_without_touching_the_file(client):
     test_client, settings, _tm = client
     old = _write(settings, {"schema_version": 1, "max_steps": 2})
@@ -1042,6 +1370,9 @@ def test_api_rejects_zero_without_touching_the_file(client):
         ({"context_token_budget_override": "80000"}, 422),
         ({"context_token_budget_override": True}, 422),
         ({"max_steps": "abc"}, 422),
+        ({"context_compress_strategy": "bogus"}, 422),
+        ({"context_compress_strategy": None}, 422),
+        ({"context_compress_strategy": 1}, 422),
     ],
 )
 def test_api_put_error_matrix(client, body, status):

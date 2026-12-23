@@ -4,6 +4,7 @@ import {
   MAX_STEPS_MIN,
   budgetOverrideWarning,
   buildRuntimeSettingsPatch,
+  compressStrategyLabel,
   effectiveBudgetLabel,
   parseContextBudgetOverride,
   parseMaxSteps,
@@ -11,7 +12,7 @@ import {
   shouldAdoptRuntimeSnapshot,
 } from "../../lib/runtimeSettings";
 import { useRuntimeSettingsStore } from "../../store/runtimeSettingsStore";
-import type { RuntimeSettingsData } from "../../types";
+import type { ContextCompressStrategy, RuntimeSettingsData } from "../../types";
 import { Button } from "../ui/Button";
 
 /**
@@ -33,14 +34,18 @@ export function RuntimeSection() {
 
   const [draft, setDraft] = useState("");
   const [budgetDraft, setBudgetDraft] = useState("");
+  const [strategyDraft, setStrategyDraft] =
+    useState<ContextCompressStrategy>("truncate");
   const baseId = useId();
   // The values the drafts were last seeded from, and the latest raw drafts.
   // `null` means "not seeded yet"; the budget base uses "" for a null override
   // so a seeded empty draft is distinguishable from an unseeded one.
   const baseRef = useRef<number | null>(null);
   const budgetBaseRef = useRef<string | null>(null);
+  const strategyBaseRef = useRef<string | null>(null);
   const draftRef = useRef("");
   const budgetDraftRef = useRef("");
+  const strategyDraftRef = useRef<ContextCompressStrategy>("truncate");
 
   useEffect(() => {
     void refresh();
@@ -54,6 +59,10 @@ export function RuntimeSection() {
     budgetDraftRef.current = budgetDraft;
   }, [budgetDraft]);
 
+  useEffect(() => {
+    strategyDraftRef.current = strategyDraft;
+  }, [strategyDraft]);
+
   const adopt = (snapshot: RuntimeSettingsData) => {
     const budgetText =
       snapshot.context_token_budget_override === null
@@ -61,8 +70,10 @@ export function RuntimeSection() {
         : String(snapshot.context_token_budget_override);
     baseRef.current = snapshot.max_steps;
     budgetBaseRef.current = budgetText;
+    strategyBaseRef.current = snapshot.context_compress_strategy;
     setDraft(String(snapshot.max_steps));
     setBudgetDraft(budgetText);
+    setStrategyDraft(snapshot.context_compress_strategy);
   };
 
   // A late refresh may only replace clean drafts; unsaved text must survive.
@@ -70,6 +81,14 @@ export function RuntimeSection() {
     if (!data) return;
     if (!shouldAdoptRuntimeSnapshot(baseRef.current, draftRef.current)) return;
     if (!shouldAdoptRuntimeSnapshot(budgetBaseRef.current, budgetDraftRef.current)) {
+      return;
+    }
+    if (
+      !shouldAdoptRuntimeSnapshot(
+        strategyBaseRef.current,
+        strategyDraftRef.current
+      )
+    ) {
       return;
     }
     adopt(data);
@@ -80,7 +99,7 @@ export function RuntimeSection() {
   const parsedBudget = parseContextBudgetOverride(budgetDraft);
   const budgetWarning = data ? budgetOverrideWarning(data) : null;
   const build = data
-    ? buildRuntimeSettingsPatch(data, draft, budgetDraft)
+    ? buildRuntimeSettingsPatch(data, draft, budgetDraft, strategyDraft)
     : null;
   const dirty =
     !!build && build.ok && Object.keys(build.patch).length > 0;
@@ -103,7 +122,7 @@ export function RuntimeSection() {
         运行
       </legend>
       <p className="max-w-[56ch] text-meta text-tertiary">
-        每轮最多允许多少次模型调用，以及压缩历史前使用的上下文预算。保存后下一轮生效，运行中的轮不变；重启后保留。
+        每轮最多允许多少次模型调用、压缩历史前使用的上下文预算，以及压缩策略。保存后下一轮生效，运行中的轮不变；重启后保留。
       </p>
 
       {loading && !data && (
@@ -204,6 +223,34 @@ export function RuntimeSection() {
           <p className="max-w-[56ch] text-meta text-tertiary">
             这里只写文件 override；未设置时按模型窗口的 80% 自动推导；环境变量优先于自动推导。
             环境变量生效时输入框保持为空，不会预填。清空输入并保存会清除文件 override。
+          </p>
+
+          <label htmlFor={`${baseId}-strategy`} className="text-meta text-secondary">
+            上下文压缩策略（context_compress_strategy）
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              id={`${baseId}-strategy`}
+              value={strategyDraft}
+              disabled={saving}
+              aria-describedby={`${baseId}-strategy-hint`}
+              onChange={(event) => {
+                clearNotes();
+                setStrategyDraft(event.target.value as ContextCompressStrategy);
+              }}
+              className="h-8 rounded-control border border-rule bg-surface-well px-2 text-meta text-primary disabled:opacity-50"
+            >
+              <option value="truncate">{compressStrategyLabel("truncate")}</option>
+              <option value="summarize">{compressStrategyLabel("summarize")}</option>
+            </select>
+            <span id={`${baseId}-strategy-hint`} className="text-machine text-tertiary">
+              当前生效：{data.context_compress_strategy} · 来源：
+              {runtimeSourceLabel(data.context_compress_strategy_source)}
+            </span>
+          </div>
+          <p className="max-w-[56ch] text-meta text-tertiary">
+            默认 truncate（不额外调用模型）；summarize 由当前模型生成摘要，失败时用占位说明替代（不重试 truncate）。
+            文件设置优先于环境变量 / 默认值，保存后下一轮生效。
           </p>
 
           <div className="flex flex-wrap items-center gap-2">

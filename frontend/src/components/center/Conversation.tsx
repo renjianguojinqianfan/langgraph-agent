@@ -5,7 +5,9 @@ import {
   answersWithoutSystemClosing,
   isLegacyParked,
   isStepBudgetParked,
-  stepBudgetMessage,
+  resolveRoundStopReason,
+  roundIncompleteMessage,
+  roundSystemClosing,
 } from "../../lib/stopReason";
 import { useTaskStore } from "../../store/taskStore";
 import { AnswerSheet } from "./AnswerSheet";
@@ -64,21 +66,24 @@ export function Conversation({
           const roundMarkers = roundSteps.flatMap((step) => byStep.get(step.index) ?? []);
           const last = i === rounds.length - 1;
           const live = running && last;
-          // #364a is latest-only: older rounds never infer a reason from the
-          // cleared task-level field or from the text prefix.
-          const incomplete = last && isStepBudgetParked(task);
-          // A stopped task explains only its current/latest round; a
-          // user_stop / no-answer round gets the neutral "已停下" face.
-          const stopReason =
-            last && task.status === "INTERRUPTED" ? task.stop_reason : undefined;
+          // #395: structured per-turn metadata explains every historical
+          // round; only the latest round falls back to the latest-only
+          // Task.stop_reason (legacy snapshots / live SSE park). Never infer
+          // from the "未完成：" text prefix.
+          const stopReason = resolveRoundStopReason(round, last, task);
+          const incomplete = !live && stopReason === "step_budget";
+          const resumable = incomplete && last && isStepBudgetParked(task);
           const legacyParked =
             last &&
             isLegacyParked(
               task,
               roundSteps[roundSteps.length - 1]?.status
             );
+          const closing = incomplete
+            ? roundSystemClosing(round, task, last)
+            : "";
           const answers = incomplete
-            ? answersWithoutSystemClosing(round.answers, task.final_answer)
+            ? answersWithoutSystemClosing(round.answers, closing)
             : round.answers;
           return (
             <div key={round.index} className="flex flex-col gap-3">
@@ -96,10 +101,11 @@ export function Conversation({
               )}
               {incomplete && (
                 <IncompleteNotice
-                  message={stepBudgetMessage(task)}
-                  pending={resumePending}
-                  error={resumeError}
-                  onResume={onResume}
+                  message={roundIncompleteMessage(round, task, last)}
+                  pending={resumable && resumePending}
+                  error={resumable ? resumeError : ""}
+                  onResume={resumable ? onResume : undefined}
+                  showResume={resumable}
                 />
               )}
               {answers.map((turn, j) =>

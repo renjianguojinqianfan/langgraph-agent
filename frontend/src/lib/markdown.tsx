@@ -3,6 +3,12 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cx } from "./cx";
 import { LONG_TEXT } from "./longContent";
+import { safeMarkdownHref, safeMarkdownImageSrc } from "./preview";
+
+/** `strict` is the workspace-file policy (#396): only http(s)/mailto links
+ * become anchors, unsafe or relative targets stay plain text, and remote
+ * images allow http(s) only. The default keeps the answer/plan behaviour. */
+export type MarkdownLinkPolicy = "default" | "strict";
 
 type HastNode = { position?: { start?: { line?: number } } };
 
@@ -16,8 +22,11 @@ function headingId(node: unknown, ids?: Map<number, string>): string | undefined
  * h1 is remapped to h2 so the task title keeps the page's only h1. `headingIds`
  * pins ids by source line (from `parsePlanToc`) for the plan's table of contents.
  */
-function buildComponents(headingIds?: Map<number, string>): Components {
-  return {
+function buildComponents(
+  headingIds?: Map<number, string>,
+  linkPolicy: MarkdownLinkPolicy = "default"
+): Components {
+  const components: Components = {
     h1: ({ children, node }) => (
       <h2
         id={headingId(node, headingIds)}
@@ -59,16 +68,32 @@ function buildComponents(headingIds?: Map<number, string>): Components {
         {children}
       </blockquote>
     ),
-    a: ({ children, href }) => (
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        className="text-signal-now underline underline-offset-2"
-      >
-        {children}
-      </a>
-    ),
+    a: ({ children, href }) => {
+      if (linkPolicy === "strict") {
+        const safe = safeMarkdownHref(href);
+        if (!safe) return <span>{children}</span>;
+        return (
+          <a
+            href={safe}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-signal-now underline underline-offset-2"
+          >
+            {children}
+          </a>
+        );
+      }
+      return (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="text-signal-now underline underline-offset-2"
+        >
+          {children}
+        </a>
+      );
+    },
     pre: ({ children }) => (
       <pre className="my-2 max-h-[420px] overflow-auto rounded-well bg-surface-well p-3 font-mono text-code text-secondary">
         {children}
@@ -103,6 +128,22 @@ function buildComponents(headingIds?: Map<number, string>): Components {
       <strong className="font-semibold text-primary">{children}</strong>
     ),
   };
+  if (linkPolicy === "strict") {
+    components.img = ({ src, alt }) => {
+      const safe = safeMarkdownImageSrc(src);
+      if (!safe) return <span>{alt ?? ""}</span>;
+      return (
+        <img
+          src={safe}
+          alt={alt ?? ""}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="my-2 block max-w-full rounded-well"
+        />
+      );
+    };
+  }
+  return components;
 }
 
 // D-30 / #258 AC4: memo keeps a long conversation from re-rendering every
@@ -112,16 +153,23 @@ function buildComponents(headingIds?: Map<number, string>): Components {
 export const Markdown = memo(function Markdown({
   children,
   headingIds,
+  linkPolicy = "default",
 }: {
   children: string;
   headingIds?: Map<number, string>;
+  linkPolicy?: MarkdownLinkPolicy;
 }) {
   return (
     <div className={cx(LONG_TEXT, "text-body text-primary [&>*:first-child]:mt-0 [&>*:last-child]:mb-0")}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
-        components={buildComponents(headingIds)}
+        urlTransform={
+          linkPolicy === "strict"
+            ? (url) => safeMarkdownHref(url) ?? ""
+            : undefined
+        }
+        components={buildComponents(headingIds, linkPolicy)}
       >
         {children}
       </ReactMarkdown>

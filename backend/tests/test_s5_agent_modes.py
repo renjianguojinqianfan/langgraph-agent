@@ -274,8 +274,8 @@ def test_a_new_task_is_persisted_with_the_full_current_contract(
     raw = json.loads((settings.data_path / "tasks.json").read_text(encoding="utf-8"))[0]
     assert raw["workspace"] == created.workspace
     assert raw["conversation"] == [
-        {"role": "user", "content": "hello"},
-        {"role": "assistant", "content": "answer one"},
+        {"role": "user", "content": "hello", "stop_reason": "round_end"},
+        {"role": "assistant", "content": "answer one", "stop_reason": "round_end"},
     ]
     assert all(step["round"] == 1 for step in raw["steps"])
 
@@ -298,6 +298,7 @@ def test_a_round_without_tool_calls_parks_and_the_next_message_continues(
     assert claimed["task"]["conversation"][-1] == {
         "role": "user",
         "content": "and one more thing",
+        "stop_reason": "",
     }
 
     second = _wait_parked(tm, task_id)
@@ -860,6 +861,166 @@ def test_task_without_stop_reason_defaults_empty(tmp_path: Path) -> None:
         conversation=[ChatTurn(role="user", content="hi")],
     )
     assert task.stop_reason == ""
+    assert task.conversation[0].stop_reason == ""
+
+
+def test_chat_turn_stop_reason_round_end_and_next_round_starts_clean(
+    tmp_path: Path,
+) -> None:
+    """#395: the round opener and closing answer carry round_end; the next
+    user turn starts without a cause and the settled round keeps its own."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True)
+    tm = make_manager(settings, MockLLMClient(final_answer="answer one"))
+
+    task_id = tm.create_task(title="chat", user_input="hello")
+    first = _wait_parked(tm, task_id)
+    assert [turn.stop_reason for turn in first.conversation] == [
+        "round_end",
+        "round_end",
+    ]
+
+    claimed = tm.send_message(task_id, "again")
+    assert claimed["task"]["conversation"][-1]["stop_reason"] == ""
+    second = _wait_parked(tm, task_id)
+    assert [turn.stop_reason for turn in second.conversation] == [
+        "round_end",
+        "round_end",
+        "round_end",
+        "round_end",
+    ]
+
+    restored = Persistence(settings).load_task(task_id)
+    assert restored is not None
+    assert [turn.stop_reason for turn in restored.conversation] == [
+        "round_end",
+        "round_end",
+        "round_end",
+        "round_end",
+    ]
+
+
+def test_chat_turn_stop_reason_step_budget_persists_per_round(tmp_path: Path) -> None:
+    """#395: step_budget stamps the synthetic closing and survives a later round."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True, max_steps=2)
+    tm = make_manager(settings, _LoopingLLM())
+
+    task_id = tm.create_task(title="budget", user_input="loop")
+    first = _wait_parked(tm, task_id)
+    assert [turn.stop_reason for turn in first.conversation] == [
+        "step_budget",
+        "step_budget",
+    ]
+    assert first.conversation[-1].content == first.final_answer
+
+    tm.send_message(task_id, "keep going")
+    second = _wait_parked(tm, task_id)
+    assert [turn.stop_reason for turn in second.conversation] == [
+        "step_budget",
+        "step_budget",
+        "step_budget",
+        "step_budget",
+    ]
+
+    raw = json.loads((settings.data_path / "tasks.json").read_text(encoding="utf-8"))[0]
+    assert [turn["stop_reason"] for turn in raw["conversation"]] == [
+        "step_budget",
+        "step_budget",
+        "step_budget",
+        "step_budget",
+    ]
+
+
+def test_chat_turn_stop_reason_failed_round_clears_stale_cause(tmp_path: Path) -> None:
+    """#395: FAILED does not stamp a cause and clears a resumed round's old one."""
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings, MockLLMClient())
+    task = Task(
+        id="t-failed",
+        title="failed",
+        user_input="first",
+        workspace=str(tmp_path),
+        status=TaskStatus.RUNNING,
+        conversation=[
+            ChatTurn(role="user", content="first", stop_reason="step_budget"),
+            ChatTurn(
+                role="assistant",
+                content="未完成：旧收尾",
+                stop_reason="step_budget",
+            ),
+        ],
+    )
+
+    tm._finalize_terminal(
+        task,
+        {
+            "status": "FAILED",
+            "steps": [],
+            "messages": [
+                {"role": "user", "content": "first"},
+                {"role": "assistant", "content": "未完成：旧收尾"},
+            ],
+            "final_answer": "[error] provider down",
+            "error": "provider down",
+        },
+    )
+
+    assert task.stop_reason == ""
+    assert [turn.stop_reason for turn in task.conversation] == ["", ""]
+
+
+def test_chat_turn_stop_reason_resume_superseded_clears_stale_step_budget(
+    tmp_path: Path,
+) -> None:
+    """#395 rework: claim clears the parked round's step_budget; a stop() that
+    wins before the worker entry leaves user_stop, not the old round label."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True, max_steps=2)
+    tm = make_manager(settings, _LoopingLLM())
+    task_id = tm.create_task(title="budget", user_input="loop")
+    parked = _wait_parked(tm, task_id)
+    assert parked is not None and parked.stop_reason == "step_budget"
+    assert [turn.stop_reason for turn in parked.conversation] == [
+        "step_budget",
+        "step_budget",
+    ]
+
+    # Deterministic race window: claim flips RUNNING and clears the round's
+    # cause, then stop() lands before _execute_round's require_running check.
+    tm._claim_restored_round(task_id, allow_failed=False)
+    tm.stop(task_id)
+    tm._resume_run(task_id)
+
+    settled = tm.get_task(task_id)
+    assert settled is not None
+    assert settled.status == TaskStatus.INTERRUPTED
+    assert settled.stop_reason == "user_stop"
+    assert [turn.stop_reason for turn in settled.conversation] == ["", ""]
+
+
+def test_chat_turn_stop_reason_resume_crash_clears_stale_step_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#395 rework: a resumed step_budget attempt that crashes outside
+    _finalize_terminal lands in FAILED without the stale per-turn label."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True, max_steps=2)
+    tm = make_manager(settings, _LoopingLLM())
+    task_id = tm.create_task(title="budget", user_input="loop")
+    parked = _wait_parked(tm, task_id)
+    assert parked is not None and parked.stop_reason == "step_budget"
+
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("checkpoint read failed")
+
+    monkeypatch.setattr(tm, "_read_restorable_state", _boom)
+    tm.resume(task_id)
+    failed = _wait_parked(tm, task_id)
+
+    assert failed is not None
+    assert failed.status == TaskStatus.FAILED
+    assert failed.stop_reason == ""
+    assert [turn.stop_reason for turn in failed.conversation] == ["", ""]
+    restored = Persistence(settings).load_task(task_id)
+    assert restored is not None
+    assert [turn.stop_reason for turn in restored.conversation] == ["", ""]
 
 
 def test_continuation_survives_a_process_restart(tmp_path: Path) -> None:

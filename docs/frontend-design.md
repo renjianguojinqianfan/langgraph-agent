@@ -52,7 +52,7 @@
 - 数字一律 `tabular-nums`；用于比较的数字不做截断。
 - 标题 `text-wrap: balance`；正文段落 `text-wrap: pretty`；除标题 `-0.01em` 外不加字距、不拉宽标签、不全大写。
 - 标题层级：页面唯一 `h1`（任务标题）；回答标题 `h2`；计划文档从 `h2` 起（`h3` 小节）；对话框自成一级。
-- **依赖（2026-10-26 批，F2 已安装并使用）**：`@fontsource-variable/inter`、`@fontsource/jetbrains-mono` 已在 F2 装入 `main.tsx`；`react-markdown` + `remark-gfm` 与 `vitest ^5.0.5` 同批批准，UI 层零新增依赖。Markdown 已接（F5，`lib/markdown.tsx`）：不开原始 HTML（`skipHtml`、无 `rehype-raw`），标题从 h2 起（h1 映射为 h2）。
+- **依赖（2026-10-26 批，F2 已安装并使用）**：`@fontsource-variable/inter`、`@fontsource/jetbrains-mono` 已在 F2 装入 `main.tsx`；`react-markdown` + `remark-gfm` 与 `vitest ^5.0.5` 同批批准，UI 层零新增依赖。Markdown 已接（F5，`lib/markdown.tsx`）：不开原始 HTML（`skipHtml`、无 `rehype-raw`），标题从 h2 起（h1 映射为 h2）；文件预览走 `linkPolicy="strict"`（仅 http(s) / mailto 链接与 http(s) 图片，其余保持纯文本，见 #396）。
 
 ## 3. 布局与三栏职责
 
@@ -77,15 +77,15 @@
 | `TaskRail` | 左栏：搜索、目录上下文（本目录 / 全部）、任务行（状态点 + 词 + 相对时间）、设置入口；行截断 + `title`。 |
 | `Status` | 单一来源：启动中 / 运行中 / 已停下 / 失败；色点 + 文字双通道；`role=status aria-live=polite`。 |
 | `SubagentStrip` / `Plate` | 平板条（无阴影、发丝分栏）；每张 = 名字 + 状态词（Inter）+ 机器事实（短 id + 产物数，mono；无 token / 耗时）；名字截断 + `title`；点开就地展开详情（摘要 / 产物 / 边界说明）。 |
-| `TurnProcess` | 每轮一条过程折叠行（#265，dsh 形态；#363 起轮级）：运行点 + 已完成 / 执行中 / 处理失败 / 未完成 / 已停下 + 折叠摘要（思考首行；无思考时为「已完成分析」等状态句）+ 机器事实「思考 N 字 · N 次工具调用」；#364a 当前/最近 `step_budget` 停下轮显示「未完成」，`user_stop` 与无回答的旧任务轮显示「已停下」；运行中展开、停下后自动折叠；展开只含**一个轮级「思考」折叠块**（空 / 缺省不渲染，字符数 = 本轮各 step `reasoning.trim().length` 之和；长文断行 + 限高滚动）与**本轮全部工具调用**（按 `StepRecord` 顺序聚合，每条仍用 `ToolRow`）；**不再逐步渲染 `StepRow`**；压缩标记挂在所属步（归属在 `Conversation` 一次算清）；找不到所属步的压缩标记单独收在对话末尾的「上下文压缩记录」。 |
-| `IncompleteNotice` | #364a 窄面孔：仅当前/最近 `step_budget` 停下轮显示持久化的确定性系统收尾文本 +「继续」；「继续」复用现有 resume，不自动重跑；用户停止 / 正常轮末 / 历史轮不显示。latest-only：续跑后旧轮只保留 assistant 文本，不重建结构化原因（逐轮结构化停因仍不在当前范围）。 |
+| `TurnProcess` | 每轮一条过程折叠行（#265，dsh 形态；#363 起轮级）：运行点 + 已完成 / 执行中 / 处理失败 / 未完成 / 已停下 + 折叠摘要（思考首行；无思考时为「已完成分析」等状态句）+ 机器事实「思考 N 字 · N 次工具调用」；`step_budget` 停下轮（当前/最近或历史 `ChatTurn.stop_reason`，#395）显示「未完成」，`user_stop` 与无回答旧轮显示「已停下」；运行中展开、停下后自动折叠；展开只含**一个轮级「思考」折叠块**（空 / 缺省不渲染，字符数 = 本轮各 step `reasoning.trim().length` 之和；长文断行 + 限高滚动）与**本轮全部工具调用**（按 `StepRecord` 顺序聚合，每条仍用 `ToolRow`）；**不再逐步渲染 `StepRow`**；压缩标记挂在所属步（归属在 `Conversation` 一次算清）；找不到所属步的压缩标记单独收在对话末尾的「上下文压缩记录」。 |
+| `IncompleteNotice` | #364a / #395 窄面孔：每个 `step_budget` 停下轮显示该轮持久化的确定性系统收尾文本（无解析）；历史轮从 `ChatTurn.stop_reason === "step_budget"` 派生并显示「未完成」+ 收尾文本，不显示「继续」；「继续」只属于当前/最近停下的 `step_budget` 轮，复用现有 resume，不自动重跑；用户停止 / 正常轮末不显示。 |
 | `StepRow` | 自 #363 起主转录不再挂载（轮级 `TurnProcess` 取代）；文件与数据面保留，`StepRecord` / trace 仍可看原始步骤。 |
 | `ToolRow` | 槽底；工具名与参数 mono、可截断 + `title`；结果词只用**终态**三值：成功 / 失败 / 未执行（`success / failed / skipped`；`pending` 是进行中，不改结果词。原因写进 `error`；不新增 `blocked` 状态）。 |
 | `PlanAnchor` | 对话里一行入口：「计划 v3 · 状态」（版本 = `Task.plan_version`；状态词由 `Task.status` 派生，不是计划自己的字段）；点开切右栏计划页；不复制全文。 |
 | `AnswerSheet` | 平铺回答正文（#265 按 dsh 形态去掉纸面、阴影与 provenance 头部）；Markdown（标题 / 列表 / 代码 / 行内代码）；空回答显示「（空回答）」。每轮的过程与计数在上一行的 `TurnProcess`，回答本身不再重复。 |
 | `Composer` | 模式段 + 模型控件（原生 `<select>` + `<optgroup>` 按 Provider 分组，chip 形态、不新做浮层；`目录外模型…` 分支给 Provider + 裸模型 ID，切换走 `{provider, model}` 自动建 manual 条目）+ 输入 + 发送（蓝底 + `--text-on-signal` 字形，6.18:1；不用白字 3.20:1）；Enter 发送、Shift+Enter 换行，提示只出现一处；运行中输入可编辑（`/stop` 与下一轮草稿），发送禁用并说明原因；启动中 / 加载 / 加载失败禁用。 |
 | `FilePane` | 可折叠文件树：根展开、其余折叠；目录优先、名称自然排序；当前预览文件的祖先自动展开；按名称/路径过滤只留命中分支并展开祖先，清空恢复原展开；点文件名在第三栏开预览页签（同一路径复用页签），行保留大小与下载；>2000 条明示截断；`role=tree`/`treeitem` + 上下移动、左右折叠/展开、Enter 打开、Home/End，`aria-expanded` / `aria-level` / `aria-selected`；2s 轮询保留展开、滚动与当前文件，切任务重置。 |
-| `FilePreviewTab` | **结构**：每个打开文件一个页签（#266/#344），只读代码预览：头部面包屑（目录段 + 文件名；深路径从左侧折叠为 `…`，420px 不溢出）、大小与下载；正文是独立行号 gutter（`aria-hidden` + `select-none`，行号不进复制文本）加等宽代码，按扩展名用 Shiki 按需高亮（`ts/tsx/js/jsx/json/md/py/sh/css/html/yaml/toml`，未知扩展名回退纯文本），`tab-size: 2`，长行只在正文内横向滚动（gutter sticky）；最多渲染 2000 行，后端 200KB 截断与 2000 行上限各有提示，空文件给「空文件」空态；下载入口在所有状态都保留；同一路径复用页签；关闭页签回到相邻页签（优先左侧），无页签时回文件列表；预览首次被激活且右栏可见时才取数（隐藏页签不发请求）；**失败态**：失败按 HTTP 状态分行：415 二进制 / 400 路径越界 / 404 文件不存在 / 409 工作区不存在；文件列表面板保持挂载，切回时保留滚动位置；**焦点**：从文件列表打开后焦点落在新页签上 |
+| `FilePreviewTab` | **结构**：每个打开文件一个页签（#266/#344），只读代码预览：头部面包屑（目录段 + 文件名；深路径从左侧折叠为 `…`，420px 不溢出）、大小与下载；正文是独立行号 gutter（`aria-hidden` + `select-none`，行号不进复制文本）加等宽代码，按扩展名用 Shiki 按需高亮（`ts/tsx/js/jsx/json/md/py/sh/css/html/yaml/toml`，未知扩展名回退纯文本），`tab-size: 2`，长行只在正文内横向滚动（gutter sticky）；最多渲染 2000 行，后端 200KB 截断与 2000 行上限各有提示，空文件给「空文件」空态；下载入口在所有状态都保留；同一路径复用页签；关闭页签回到相邻页签（优先左侧），无页签时回文件列表；预览首次被激活且右栏可见时才取数（隐藏页签不发请求）；**失败态**：失败按 HTTP 状态分行：415 二进制 / 400 路径越界 / 404 文件不存在 / 409 工作区不存在；文件列表面板保持挂载，切回时保留滚动位置；**焦点**：从文件列表打开后焦点落在新页签上；**#396 预览增强**：Markdown（`.md`/`.markdown`）默认渲染视图，与「源码」切换（`aria-pressed` 按钮组，切文件 / 离开页签后回到默认渲染，同一文件重渲染保留当前选择），渲染复用 `lib/markdown` 的 `linkPolicy="strict"`（`skipHtml` 无原始 HTML；仅 `http(s)` / `mailto` 链接新标签打开 + `noopener noreferrer`，相对路径 / 锚点 / 其他 scheme 纯文本，图片仅 `http(s)`），源码仍走行号 + Shiki，200KB / 2000 行上限对两视图一致；图片（`png/jpg/jpeg/gif/webp/svg/bmp/ico/avif`）走现有认证 `/files/download` 转本地 object URL（切换 / 卸载 revoke），10MB 客户端上限（流式计数，无 `Content-Length` 也在超限时中止）；超限 / 解码失败 / 空文件与 `tif/tiff/heic/heif/psd` 给可读回退 + 下载；SVG 仅 `<img>` 呈现 |
 | `FileNavigator` | #346 浮动树（布局 C，不做硬分栏）：预览 header 的树 toggle 开关；420 行宽下浮在预览上（默认 260、最小 180、最大 `min(300, row-120)`），预览保持整宽；≥560 行宽为贴边 raised panel，预览 body ≥320（树最大 `min(300, row-320)`）；行 <400 或视口 <768 在 header 下铺满，打开文件即收起；宽度可拖拽与 ←/→、Home/End 调整，按 task 记忆；树数据/展开/筛选/滚动沿用 #341，预览沿用 #344。打开焦点进入树，Esc 关闭并回 toggle；float/fill 覆盖预览时正文 `inert`，贴边时不 inert。 |
 | `ChangeCard` | 每轮对话尾部一张（#343），只在 round 结束且 API 报告有变更时出现；header 用「已编辑 N 个文件」或单文件路径；默认 4 行、超出展开 / 收起；hover / 键盘聚焦 500ms 才取该文件摘要，浮层限高 420px；header / 行点击打开该 `(task, round)` 的 review 页签；卡片不承载完整 diff。 |
 | `ChangesReviewTab` | 每个 `(task, round)` 一个页签（#343）：文件列表 + 每文件 reviewed checkbox + `N/M reviewed`、合并 / 并排（单侧变更只能合并）、换行、打开文件（复用 `FilePreviewTab`）、下载；binary / oversized 只给状态与下载；顶部固定说明「不是完整工作区 diff」；`reviewed` 只在内存中，切任务清空、换 round 用新 key；无 apply/reject。 |
@@ -93,7 +93,7 @@
 | `EventPane` | 时间 mono + 类型词 + 摘要；不做可点假象；注明事件只做旁证、状态以快照为准。心跳（`heartbeat`）不进用户可见账本：store 只追加 `isLedgerType` 事件（当前 = 除 heartbeat 外全部），EventPane 再按同一判定过滤；Trace 仍保留原始流。 |
 | `TraceFace` | 保留现役 `TraceTab` 能力（`GET /trace`，NDJSON 回放 / 导出）；入口在右栏事件页底部，打开时中栏临时全宽显示并带返回；本期不重构。 |
 | `SettingsDialog` | **结构**：原生 `<dialog>`；Provider 卡片列表（名称 / ID / 地址 / 协议 / Key 状态 / 设为默认 / 编辑 / 删除二次确认）+「添加模型提供商」（第三方预设 / 自定义两页签；预设来自后端 `preset` 卡片 + 内置 OpenCode Go 模板（只预填字段、不写存储），后端没有预设卡片时不虚构；自定义页签含草稿模型目录：可搜索 / 勾选 / 全选 / 手动添加，保存时随 Provider 原子创建）；每卡模型目录（获取可用模型 = 预览勾选后加入、手动添加、逐条测试 / 删除）；另有「运行」区（#364b / #362b，见下一行）；**参数编辑与 Key**：条目级参数编辑（#267 / D-36：temperature / max_tokens / thinking / reasoning_effort，显式清空 = 传 null 回到继承，未改字段省略；#376 / #378：可选「上下文窗口（tokens）」，留空 = 未知，已知值参与自动预算推导）；Key 只写不读，编辑时可清除粘贴 Key；**焦点**：焦点圈定 / Esc / 归还焦点（原生 `<dialog>`） |
-| `RuntimeSection` | #364b / #362b：设置 →「运行」区做全局 `max_steps` 与上下文预算 override。`max_steps` 输入 `>=1` 的整数（无额外业务硬顶、无无限模式），显示生效值与来源；预算输入框只代表 file override，留空 = 不设置、已有 override 清空后保存 = 清除，env 生效时**保持为空**并显示「生效 N（环境变量）」，默认显示「生效 32000（默认）」，不把 env 值预填。保存只发变化字段（省略 = 不改），成功后提示「下一轮生效」；保存中禁用、失败保留旧快照并给原因（可再次保存）；运行中的轮（含该轮子代理）不变，重启保留。 |
+| `RuntimeSection` | #364b / #362b / #394：设置 →「运行」区做全局 `max_steps`、上下文预算 override 与 `context_compress_strategy`（`truncate` / `summarize`，下拉带 label 与当前生效 / 来源）。`max_steps` 输入 `>=1` 的整数（无额外业务硬顶、无无限模式），显示生效值与来源；预算输入框只代表 file override，留空 = 不设置、已有 override 清空后保存 = 清除，env 生效时**保持为空**并显示「生效 N（环境变量）」，默认显示「生效 32000（默认）」，不把 env 值预填。保存只发变化字段（省略 = 不改），成功后提示「下一轮生效」；保存中禁用、失败保留旧快照并给原因（可再次保存）；运行中的轮（含该轮子代理）不变，重启保留。 |
 
 ### 现役组件 → 目标组件（实施对照）
 
@@ -132,14 +132,14 @@
 
 - **计划**：对话一行入口 + 右栏计划页；展示 Markdown 与标题目录；**不做打勾清单**（无状态源）。编辑仅在停下 / 失败（B1 已放宽 `PUT /plan`，见 §9）；运行中点编辑给出原因而不是藏按钮。保存 = 整份 PUT；提示「下一条消息生效」；发现外部改动提示「载入新版 / 覆盖保存」。计划正常停下时提供「按计划执行」= 切到执行模式并发送固定用户消息「按计划开始执行」；失败 / 执行模式停下 / 无计划不显示；编辑中先保存。半成功（模式已切、消息未发）按钮变「重试发送」，只补发消息。
 - **模式 / 模型**：都在 composer（下一轮生效）；模型按 Provider → 模型分组，目录外模型 ID 经 `目录外模型…` 分支切换（现有任务走 `{provider, model}` 自动建 manual 条目，新建任务先加入目录再创建）；任务头只读显示模式词。不引入确认闸门（ADR 0008）。
-- **运行设置（#364b / #362b / #362c）**：设置 →「运行」区显示当前生效值与来源（文件 / 环境变量 / 模型窗口 / 默认）；只接受 `>=1` 的整数，不设额外业务硬顶、也没有无限模式；保存后下一轮生效，运行中的轮（含该轮派发的子代理）不变，重启保留。上下文预算输入框只写 file override：留空 = 按当前模型窗口自动，env 生效时保持为空并显示「生效 N（环境变量）」，模型窗口生效显示「生效 N（模型窗口）」，窗口未知时显示「生效 32000（默认）」与补填窗口提示，不得把 env 值预填；保存只发变化字段。file override 高于 `floor(window × 0.8)` 时**不 clamp**，输入框下方 `role=alert` 提示「可能超过安全预算」。坏 `data/runtime.json` 由后端启动 fail-fast 并给路径与修法，界面不提供静默重置；v1 文件可读，首次保存写 v2。
+- **运行设置（#364b / #362b / #362c / #394）**：设置 →「运行」区显示当前生效值与来源（文件 / 环境变量 / 模型窗口 / 默认）；只接受 `>=1` 的整数，不设额外业务硬顶、也没有无限模式；保存后下一轮生效，运行中的轮（含该轮派发的子代理）不变，重启保留。上下文预算输入框只写 file override：留空 = 按当前模型窗口自动，env 生效时保持为空并显示「生效 N（环境变量）」，模型窗口生效显示「生效 N（模型窗口）」，窗口未知时显示「生效 32000（默认）」与补填窗口提示，不得把 env 值预填。压缩策略下拉选择 `context_compress_strategy`（`truncate` / `summarize`，默认 `truncate`），旁边显示当前生效值与来源（文件 / 环境变量 / 默认）；只发变化字段。file override 高于 `floor(window × 0.8)` 时**不 clamp**，输入框下方 `role=alert` 提示「可能超过安全预算」。坏 `data/runtime.json` 由后端启动 fail-fast 并给路径与修法，界面不提供静默重置；v1 / v2 文件可读且不改写，首次保存写 v3。
 - **压缩标记（#362b / #362c）**：`context_compressed` 标记显示「预算 X（来源） · 压缩后估算 Y」（有预算时），来源四值 `文件 / 环境变量 / 模型窗口 / 默认`；file override 超出窗口安全线时追加「可能超过安全预算」。旧事件无 `budget` 只显示压缩后估算；不再写「剩余」。
-- **停止 / 续说**：停止在任务头或 `/stop`；运行中可继续输入（`/stop` 与下一轮草稿），但发送禁用、Enter 不发消息。默认不设独立「继续」按钮：发下一条消息即续说；唯一窄例外是 #364a 的当前/最近 `step_budget` 轮：`IncompleteNotice` 提供「继续」，复用现有 resume，不自动重跑；用户停止 / 正常轮末不改变这条默认。placeholder 与状态词承接语义。
-- **文件**：不承诺目录懒加载、mtime、新旧标记（后端没有）；只承诺可折叠文件树（根展开、过滤按名称/路径）+ 页签式文本预览 + 下载 + 截断提示。预览 header 的树 toggle 打开 #346 navigator（420 浮动 / ≥560 贴边 / 窄屏铺满），复用同一棵树与同一轮询，不写第二棵树。预览失败按 HTTP 状态给原因与下一步（二进制 / 越界 / 不存在 / 工作区不存在），不合并成一句「无法预览」。
+- **停止 / 续说**：停止在任务头或 `/stop`；运行中可继续输入（`/stop` 与下一轮草稿），但发送禁用、Enter 不发消息。默认不设独立「继续」按钮：发下一条消息即续说；唯一窄例外是 #364a 的当前/最近 `step_budget` 轮：`IncompleteNotice` 提供「继续」，复用现有 resume，不自动重跑；#395 起历史 `step_budget` 轮只显示「未完成」+ 该轮持久化收尾文本（无「继续」）；用户停止 / 正常轮末不改变这条默认。placeholder 与状态词承接语义。
+- **文件**：不承诺目录懒加载、mtime、新旧标记（后端没有）；只承诺可折叠文件树（根展开、过滤按名称/路径）+ 页签式预览 + 下载 + 截断提示。预览 header 的树 toggle 打开 #346 navigator（420 浮动 / ≥560 贴边 / 窄屏铺满），复用同一棵树与同一轮询，不写第二棵树。预览失败按 HTTP 状态给原因与下一步（二进制 / 越界 / 不存在 / 工作区不存在），不合并成一句「无法预览」。Markdown 文件默认渲染并可切源码，常见图片格式直接预览（10MB 上限 / 不支持格式回退）；PDF / Office、编辑、Monaco 不做（见 §4 `FilePreviewTab`）。
 - **变更（#343）**：每轮尾部卡是摘要，review 页签才是 diff；变更集只含 `write`/`edit` 成功触达的文件，不列纯 shell 写入，也不代表完整工作区。`reviewed` 是会话内标记，不持久化、不上传；单侧变更自动合并视图；当前文件工具不产生删除（`deleted` 只在 shell 删除已被捕获文件时出现）。
 - **历史**：默认当前目录；「全部」按目录分组、行上标目录名；行显示状态词 + 相对时间；交接提示本期不做（无后台身份数据）。删除（#241）：行内二次确认逐条删、目录分组对话框整批删；只删历史（任务后台进程一并终止），运行中拒绝。
 - **工作区**：左栏 footer 显示当前目录 basename，点开原生 `<dialog>` 输入已存在目录或选最近目录（#242）；只切换历史与新建任务落点、不重启后台，`?dir=` 深链保持；不做服务端目录浏览器。
-- **多轮**：对话连续排布，**不渲染「第 N 轮」标签**；每轮的用户气泡后是一条 `TurnProcess` 折叠行（已完成 / 执行中 / 处理失败；#364a 当前/最近 `step_budget` 的「未完成」、`user_stop` 与无回答旧轮的「已停下」；#363 轮级摘要 = 思考首行 + `思考 N 字 · N 次工具调用`），展开只显示本轮的一个轮级「思考」块与全部工具调用（按 `StepRecord.round` 归属，#265 必填），**不逐步渲染 `Step N` 行**；回答平铺在过程行之后；计划入口行固定在全部轮次之后。`Task.stop_reason` 只解释当前/最近停下轮，续跑后旧轮不反推结构化原因（latest-only）；没有 `round` 的旧记录不进前端（后端按旧格式拒绝加载，ADR 0013 决策 1）。
+- **多轮**：对话连续排布，**不渲染「第 N 轮」标签**；每轮的用户气泡后是一条 `TurnProcess` 折叠行（已完成 / 执行中 / 处理失败；`step_budget` 的「未完成」、`user_stop` 与无回答旧轮的「已停下」；#363 轮级摘要 = 思考首行 + `思考 N 字 · N 次工具调用`），展开只显示本轮的一个轮级「思考」块与全部工具调用（按 `StepRecord.round` 归属，#265 必填），**不逐步渲染 `Step N` 行**；回答平铺在过程行之后；计划入口行固定在全部轮次之后。逐轮停因来自 REST 快照的 `ChatTurn.stop_reason`（#395；轮首 user turn 锚定，历史轮不解析文本前缀、只看逐轮字段）；最新轮 `FAILED` 恒无停因、`INTERRUPTED` 优先用非空 `Task.stop_reason`（任务级为空才回落逐轮字段），续跑认领与异常兜底会清掉本轮旧逐轮停因，SSE 不反写会话轮。没有 `round` 的旧记录不进前端（后端按旧格式拒绝加载，ADR 0013 决策 1）。
 - **快捷键**：Enter 发送 / Shift+Enter 换行；提示只出现一处。
 - **命令（#342）**：输入框的 `/` 只在开头 / 空白后 / 标点后触发，且只认光标所在 token；URL、文件路径、词中 `/` 不触发。菜单在上方、分组「命令」，按 `/` 后的前缀过滤；↑/↓ 高亮，Enter/Tab 执行，Esc 关闭并保留草稿，点击执行；焦点留在输入框，`aria-activedescendant` 指向高亮项。执行只删除 `/token`、不发送消息。无匹配显示「没有匹配的命令或技能」，Enter 仍按普通文本发送；不可用项灰显并给原因。技能组见 #345，本组件不取技能目录。
 
@@ -332,6 +332,22 @@
 - [ ] 同一文件不重复开页签；关闭/切换页签与焦点行为不变；页签标题带文件图标；预览全程只读。
 - [ ] 键盘 / 读屏：Tab 可到页签、下载与正文滚动区；正文滚动区为 `role=region` + `aria-label`，聚焦有 2px 信号环，方向键可横向滚动；加载 / 截断提示可被读屏播报。
 
+### 文件预览增强手测清单（#396 A2a）
+
+机械面由 `lib/preview.test.ts` 覆盖（路径分类：Markdown / 支持图片 / 不支持图片 / 文本回退；支持格式 mime 映射；10MB 边界与回退文案；严格链接 / 图片 URL 策略）；下列为组件接线与真实浏览器走查项（D-24：不引 jsdom）。证据状态：实施侧仅跑纯函数断言与构建门禁，下列浏览器手测未运行。
+
+- [ ] 打开 `.md` / `.markdown` 文件默认显示渲染视图（标题从 h2 起，GFM 表格 / 列表 / 代码块正常）；点「源码」切到行号 + Shiki markdown 高亮，再点「预览」切回；按钮有 `aria-pressed`，键盘 Tab / Enter / Space 可操作；切到其他文件再回来默认回到渲染视图；同一文件内轮询 / 重渲染不重置当前视图。
+- [ ] Markdown 原文写 `<script>alert(1)</script>`、`<img src=x onerror=alert(1)>`、`[x](javascript:alert(1))`、`[x](data:text/html,...)`：渲染视图不执行脚本、不生成可点击的 `javascript:` / `data:` 链接，原文 HTML 不出现为 DOM；无控制台报错。
+- [ ] Markdown 链接口径：`https://...` / `http://...` / `mailto:` 渲染为链接，点开在新标签页且 `rel` 含 `noopener noreferrer`；`./other.md`、`#anchor`、`//evil.example`、`file://...` 渲染为纯文本；`![alt](https://...)` 显示图片且 `referrerpolicy="no-referrer"`，`![alt](data:...)` / 相对 src 只显示 alt 文本。
+- [ ] 超过 200KB / 2000 行的 Markdown：截断提示出现，渲染与源码视图都只展示前 2000 行 / 前 200KB，提示「完整内容请下载」；空 `.md` 文件显示「空文件」且不出现视图切换。
+- [ ] 打开 `png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`：图片在预览区居中显示，头部显示大小与下载；切换页签 / 关闭页签 / 切换任务后无残留 object URL、控制台无报错；SVG 内含 `<script>` 时不执行脚本。
+- [ ] 图片大小上限：放一个 >10MB 的图片，显示「图片过大，未预览」且下载可用；无 `Content-Length` 时分块读取累计计数，超过 10MB 即中止并回退；不加载成破图。
+- [ ] 损坏的 `.png`（非图片字节）或 0 字节图片：显示「图片无法显示」+ 下载，不白屏、控制台无未捕获异常。
+- [ ] 打开 `tif / tiff / heic / heif / psd`：显示「该图片格式暂不支持预览」+ 下载，不发文本预览请求（Network 无 `/files/preview`）。
+- [ ] 图片接口失败（401 / 404 文件 / 404 任务 / 409 工作区 / 500 / 断网）：各显示对应原因 + 下载；图片页签在隐藏或窄屏抽屉关闭时不发 `/files/download` 请求。
+- [ ] 其余类型保持现状：`.ts` 高亮行号、纯文本无高亮、415 二进制回退；420px 下面包屑 / 切换按钮 / 图片 / 表格无整页横向滚动。
+- [ ] 键盘 / 读屏：Markdown 渲染区与图片区为 `role=region` + `aria-label`，可 Tab 聚焦；切换按钮组有名称；加载 / 回退提示可被读屏感知。
+
 ### Files 浮动树手测清单（#346，布局 C）
 
 机械面由 `lib/navigatorLayout.test.ts`（行宽 399/400/420/559/560 与视口 767/768 的模式、默认/最小/最大宽度、clamp、键盘步进）与 `lib/navigatorState.test.ts`（按 task 隔离）覆盖；下列为组件接线与真实浏览器走查项（D-23/D-24：不引 jsdom）。
@@ -422,7 +438,17 @@
 - [x] 刷新 / 重选任务：历史轮仍按快照渲染，不反推结构化停因；切任务后思考块回到折叠。
 - [x] 活轮 reasoning 更新：同一任务 / 轮次内思考落盘不折叠用户已展开的思考；只有切任务或切轮次才重置折叠（临时 Vite harness 走查）。
 
-### 运行时设置手测清单（#364b，2026-12-03 已执行；文件 schema 自 #377 起为 v2，见下一节）
+### 逐轮停因手测清单（#395）
+
+机械面由 `lib/stopReason.test.ts`（`turnStopReason` / `roundTurnStopReason` / `resolveRoundStopReason` / 历史 `step_budget` 收尾文本与回退）、`store/reduceTask.test.ts`（`task_interrupted` 带/不带字段、`task_resumed` / `task_failed`、REST 快照权威与迟到快照不回退、会话逐轮字段不被 SSE 反写）与后端 `test_s5_agent_modes.py` / `test_persistence.py` / `test_resume.py`（三种 `stop_reason` 写入与还原、旧记录缺字段兼容且不改写）覆盖；下列为浏览器走查项（未执行时保持未勾选，D-24 不引 jsdom）：
+
+- [ ] 历史 `step_budget` 轮：任务继续跑出后续轮后，旧轮仍显示「未完成」+ 该轮持久化收尾文本，不显示「继续」；当前/最近 `step_budget` 轮仍显示「继续」。
+- [ ] 历史 `user_stop` 轮（无回答）：旧轮显示「已停下」，不显示「未完成」或「继续」。
+- [ ] 历史 `round_end` 轮：旧轮显示「已完成」，回答正文正常；不解析「未完成：」文本前缀。
+- [ ] 旧任务（会话 turn 无 `stop_reason`）：当前/最近轮仍按 `Task.stop_reason` 回退，历史旧轮有回答 = 已完成 / 无回答 = 已停下，不清空或误判。
+- [ ] 刷新 / 重选 / 多标签页：逐轮停因来自 REST 快照；`task_interrupted` / `task_resumed` 回放不反写会话轮元数据。
+
+### 运行时设置手测清单（#364b，2026-12-03 已执行；历史记录于 v1 / v2 时期，现行 schema v3 见 §5「运行设置」与 #394）
 
 机械面由 `lib/runtimeSettings.test.ts` 与 `store/runtimeSettingsStore.test.ts` 覆盖；下列为浏览器 / 真机走查项。2026-12-03 在合并后 `26036cb` 执行 10 组通过；证据 [`364b-verification.md`](assets/verification/2026-12-03/364b-verification.md)。限制：子代理下一轮派发未再单独触发、运行中任务硬中断对账未单独触发、recursion limit 未单独抓日志、真实模型 `user_stop` 未运行；保存失败重复前缀已由 #371 修复（前端 store 幂等去重，服务端 detail 不变）。
 
@@ -438,6 +464,15 @@
 - [ ] 重启：保存后重启后台，页面仍显示文件值与来源「文件」；重启对运行中任务的既有中断 / 对账语义不变（重启持久化已验：9/file；运行中任务硬中断对账未单独触发）。
 - [x] 坏文件：手写坏 JSON / 缺 `schema_version` / `max_steps=0` 后重启 → 启动有带路径与修法的可读错误，文件不被改写；删掉或改成合法 v1 后可启动，回到 env / 默认或文件值。
 - [x] 键盘 / 读屏：Tab 可达输入框与保存；输入框有 label；非法值 `aria-invalid` + `role=alert`；保存成功 `role=status`；错误不抢焦点；焦点环可见；命中目标 ≥24×24；来源不只靠颜色区分。
+
+### 压缩策略运行设置手测清单（#394）
+
+机械面由 `lib/runtimeSettings.test.ts`（`buildRuntimeSettingsPatch` 只发变化字段）、`store/runtimeSettingsStore.test.ts` 与后端 `backend/tests/test_runtime_settings.py`（v3 读写、来源与策略固化语义）覆盖；下列为浏览器走查项，**实施侧未运行浏览器手测**，全部保持未勾选：
+
+- [ ] 切换并保存：设置 →「运行」把压缩策略切到 `summarize` 保存 → 当前生效显示 `summarize`、来源「文件」；PUT 载荷只带 `context_compress_strategy`（不带未改动的 `max_steps` / override）；成功提示下一轮生效。
+- [ ] 重启保留：保存后重启后台并刷新页面 → 策略仍为 `summarize`，来源仍为「文件」。
+- [ ] env 来源与只改其他字段：无文件（或 v2 文件）且 env `CONTEXT_COMPRESS_STRATEGY=summarize` 生效时，下拉显示 `summarize`、来源「环境变量」；不改下拉、只改 `max_steps` 保存 → PUT 载荷只含 `max_steps`（不误发 `context_compress_strategy`）；按 v3 必填字段语义保存后策略写入文件、来源变为「文件」而数值仍为 `summarize`。
+- [ ] 键盘与 label：Tab 可达策略下拉框与保存按钮；`label`（「上下文压缩策略」）点击聚焦对应下拉；焦点环可见、下拉提示与 label / hint 关联正确。
 
 ### 运行时设置保存失败前缀手测清单（#371，2026-12-04）
 
@@ -557,3 +592,6 @@
 - 2026-12-04（#376 / 362a 模型窗口数据面）：模型条目新增可选 `context_window`（真实窗口 tokens）——设置页参数表单增加「上下文窗口（tokens）」输入，留空 = 未知、正整数、清空保存为 `null`、未改字段不出现在 PUT body；`GET /providers/{id}/models` 与条目写面透传该字段，旧 v2 `models.json` 缺键加载为 `None`；`lib/modelParams` 的 draft / diff / 校验同步。本版只存不用（不接压缩预算、不改 `runtime.json` / 压缩行为），§4 组件表与 §6 增 #376 手测清单。
 - 2026-12-05（#377 / 362b 手动上下文预算 override）：`data/runtime.json` 升 v2（`max_steps` + 可选 `context_token_budget_override`），v1 可读且读取不改写、首次显式保存写 v2；`GET/PUT /api/runtime-settings` 增加生效预算 / file override / 来源，PUT 支持省略不改、override null 清除、`max_steps:null` 与两字段都省略 422、override<1 走 store 400；`AgentRuntime.context_budget` 轮首冻结并被子代理继承，`_build_messages` 改读 runtime 值；`context_compressed` 增加 `budget` / `budget_source`；设置页「运行」区增加预算 override 输入（env 生效时留空、显示「生效 N（环境变量）」），`CompressMarker` 改为「预算 X · 压缩后估算 Y」并删除「剩余」；旧事件无 `budget` 时只显示压缩后估算。本版不做模型自动推导 / CJK 校准 / 200k 承诺（362c）。§4 组件表、§5 运行设置与压缩标记规则、§6 #377 手测清单同步。
 - 2026-12-05（#378 / 362c 自动预算推导 + CJK 校准）：生效链加入 `model`（`floor(window × 0.8)`），优先级 file > env > model > default；估算器改为无依赖校准（ASCII 4 字符/token，非 ASCII ≥1 token/字），`context_compressed` / GET 增加 `context_window`（已知时）与 `model` 来源；`CompressMarker` 显示来源并在高 override 时提示「可能超过安全预算」；设置页留空提示改为「按当前模型窗口自动」并显示窗口未知回退说明。≥200k 模型自动 160000、不再固定 32k；不承诺 200k 真实 token。§4 组件表、§5 运行设置 / 压缩标记规则、§6 #378 手测清单同步。
+- 2026-12-21（#395 逐轮停因）：`ChatTurn` 增加 `stop_reason`（`round_end` / `user_stop` / `step_budget`，旧记录 / FAILED / 非收尾轮为空）；历史轮由 `lib/stopReason` 的 `resolveRoundStopReason` 从结构化字段解释停因（不解析文本前缀），历史 `step_budget` 显示「未完成」+ 该轮收尾文本、无「继续」；最新轮 `INTERRUPTED` 优先用非空 `Task.stop_reason`、任务级为空才回落逐轮字段，`FAILED` 不显示逐轮停因；REST 快照权威、SSE 不反写会话轮。§4 组件表、§5 多轮规则、§6 #395 手测清单同步。
+- 2026-12-21（#394 压缩策略运行设置）：`data/runtime.json` 升 v3（`max_steps` + 可选 `context_token_budget_override` + `context_compress_strategy`），v1 / v2 可读且不改写、首次保存写 v3；`GET/PUT /api/runtime-settings` 支持 `context_compress_strategy`（`truncate` / `summarize`，默认仍 `truncate`）与 `context_compress_strategy_source`（`file` / `env` / `default`），PUT 省略不改、不可为 null；轮首冻结并被子代理继承。设置页「运行」区增加策略下拉与当前生效值 / 来源显示；`docs/usage.md` 与 `README.md`「能力」节同步。
+- 2026-12-21（#396 A2a Markdown 与图片预览）：`FilePreviewTab` 增加 Markdown 渲染 / 源码切换（复用 `lib/markdown`，严格链接与图片 URL 口径，源码保留行号 + Shiki）与图片预览（`png/jpg/jpeg/gif/webp/svg/bmp/ico/avif` 经现有认证 `/files/download` 转本地 object URL，10MB 上限；超限 / 解码失败 / 不支持图片格式给可读回退 + 下载）；`lib/preview.ts` 收敛路径分类、图片 mime / 上限与安全 URL 纯函数，`lib/preview.test.ts` 覆盖；切换文件 / 离开页签后回到默认渲染，同一文件重渲染保留选择；图片读取无 `Content-Length` 时流式计数并在超限时中止；不新增依赖、不改后端 API、不做 PDF/Office / 编辑 / Monaco；§4 `FilePreviewTab`、§5 文件规则与 §6 #396 手测清单同步。

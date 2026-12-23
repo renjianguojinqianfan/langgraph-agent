@@ -124,6 +124,17 @@ class TestBlackBoxResume:
         parked = _wait(tm, task_id)
         assert parked.status.value == "INTERRUPTED"
         assert parked.stop_reason == "user_stop"
+        # #395: a user stop with no answer anchors the cause on the user turn.
+        # stop() flips the status before the worker finalizes; wait for it.
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            parked = tm.get_task(task_id)
+            if parked and parked.conversation[-1].stop_reason == "user_stop":
+                break
+            time.sleep(0.05)
+        assert parked is not None
+        assert parked.conversation[-1].role == "user"
+        assert parked.conversation[-1].stop_reason == "user_stop"
         interrupts = [
             event
             for event in bus.replay(task_id)

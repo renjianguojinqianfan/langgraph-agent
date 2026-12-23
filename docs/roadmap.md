@@ -1,0 +1,42 @@
+# Roadmap（当前发展路线）
+
+> 本文件是**方向与优先级**的入口，不是契约权威：状态机、接口、配置与验收以 ADR、spec、`README.md` 与 `AGENTS.md` 为准。
+> 更新规则：某项交付并合入后在状态列标 `已交付`（带 PR 号）；延期项只在触发条件成立时另开票。
+> 不在本文件维护：教学线（`lessons/`、`NOTES.md`）按自己的节奏推进。
+
+## 约束
+
+- **目标**：优先提升「每天真用」的闭环质量（`PRODUCT.md` 成功判据）；面试叙事服务于它，不反过来。
+- **边界**：仅本机、单用户；不做分发 / 远程 / 沙箱 / TUI；不扩内置工具（新能力优先 MCP）。边界类只在 ADR 0012/0013 或触发条件成立时立项。
+- **验收门槛**：每张功能票 = 契约（spec / 权威文档补节）+ 自动化测试 + PR；涉及 UI 或真实模型才做手测，验证四态如实记录（通过 / 跳过 / 未运行 / 产物验收）。
+- **交付方式**：小步滚动交付，不设阶段硬门槛；一次一张票或 Tower 并行 mission，最后经 PR + CI + 评审合入 master。
+
+## 阶段 1：日常自用质量（当前）
+
+| 项 | 内容 | 权威 / 参考 | 状态 |
+|---|---|---|---|
+| A1 | 上下文压缩策略暴露到运行设置与设置页（`truncate \| summarize`，默认仍 `truncate`，下一轮生效） | `docs/specs/context-window-budget.md` §10；[#394](https://github.com/renjianguojinqianfan/langgraph-agent/issues/394) | PR #397（待合并） |
+| A3 | 历史轮停因（每轮 `ChatTurn.stop_reason`） | `docs/specs/step-budget-interrupt-contract.md` §3.1；[#395](https://github.com/renjianguojinqianfan/langgraph-agent/issues/395) | PR #397（待合并） |
+| A2a | 文件预览增强：Markdown 渲染预览与图片预览 | `docs/specs/workspace-files-changes-ui.md:40`；[#396](https://github.com/renjianguojinqianfan/langgraph-agent/issues/396) | PR #397（待合并） |
+| A2b | shell 写入进 Changes；技能 Phase 2 强制注入 | `docs/specs/workspace-files-changes-ui.md:49,92` | 待定（A2a 交付后评估） |
+| A4 | Anthropic thinking / reasoning 签名保留 → 流式 → 模型目录发现（各自独立票） | `docs/adr/0011-model-config-two-protocols.md:33-39,64` | 后续（有重开条件） |
+
+## 阶段 2：发布前真机验收
+
+- 按 `docs/manual-verification.md` 的 10 个场景补跑未运行项（Anthropic 真机、显式 Git Bash、子代理 / 压缩 `llm_call`、关包真机、完整自用链）。
+- `docs/opencode-go.md` §10 的真机验收清单补齐证据。
+- 触发时机：下一轮发布前统一跑；现在只登记缺口，不单独开票。
+
+## 阶段 3：非目标与触发条件（暂不主动做）
+
+| 项 | 触发条件 | 参考 |
+|---|---|---|
+| 分发 / 远程访问 / 多用户 / 沙箱 | 出现外部用户或远程使用需求（当前无） | `PRODUCT.md` 硬约束；`docs/adr/0013-kernel-simplification.md:41,67` |
+| TUI / 第三 Shell / 云端 trace | 专用产品线或外部协议需求出现 | `docs/adr/0013-kernel-simplification.md:87,115,140` |
+| 每任务预设 / 第三方插件市场 / 热重载 / `custom` 预设 | G-2 状态矩阵重设计或外部插件需求 | `docs/adr/0012-plugin-packages-and-presets.md:124-136` |
+| 任务级上下文 override / Provider 默认窗口 / 严格 token 计量 / 自动发现 / `models.json` v3 | 多项模型需不同预算或出现超窗证据 | `docs/specs/context-window-budget.md` §10 |
+| 指令 / skill 消融实验 | 有新 preregistration 与预算授权 | `docs/specs/` 与归档 retro（旧结论 withheld，不用于裁剪） |
+
+## 交付记录
+
+- 2026-12-21：#391 仓库治理门禁（归档 `f3914c0` 恢复）；#392 文档对账与 11-20 retro 规则入库；OpenCode 配置路由与静态检查修复（工作区外）。
