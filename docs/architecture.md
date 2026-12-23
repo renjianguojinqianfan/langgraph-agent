@@ -116,7 +116,7 @@ data/（运行态，不入库）   tasks.json · models.json · runtime.json · 
 | `ToolCallRecord` | `id` / `tool_name` / `input`（**只存对象**：Provider 适配器在写面把非对象 JSON 折成 `{}`；读面不再包 `{"value": ...}`，非对象输入属旧格式、拒绝加载，ADR 0013 决策 1）/ `output` / `status`（`pending \| success \| failed \| skipped`）/ `error` |
 | `StepRecord` | `index` / `round`（**必填**，1 起的对话轮次；缺省或 `0` 属 #265 前的旧记录，拒绝加载）/ `thought` / `reasoning`（D-38：脱敏 + 单步 ≤8000 字符后落库；原始 trace 只留在 checkpoint 的 `messages` 里供下一轮协议回传）/ `tool_calls[]` / `status`（`pending \| running \| done \| failed`） |
 | `SubTask` | `subtask_id` / `name` / `status`（`pending \| running \| completed \| failed`）/ `summary` / `artifacts[]` / `error`。`artifacts` 是**现役字段**（子任务回传用，父任务无产物账本） |
-| `ChatTurn` | `role`（user \| assistant）/ `content` / `stop_reason`（#395 逐轮停因：`round_end` / `user_stop` / `step_budget`，空串 = 旧记录 / FAILED / 非收尾轮；轮首 user turn 锚定轮级值，收尾 assistant turn 写入时同值）；只存人读的对话，工具流量在 `Task.steps` |
+| `ChatTurn` | `role`（user \| assistant）/ `content` / `stop_reason`（#395 逐轮停因：`round_end` / `user_stop` / `step_budget`，空串 = 旧记录 / FAILED / 非收尾轮 / 续跑认领清空后本轮尚未收尾写入（含被 `stop()` 抢先早退或被启动对账收尾的孤儿轮）；轮首 user turn 锚定轮级值，收尾 assistant turn 写入时同值）；只存人读的对话，工具流量在 `Task.steps` |
 | `Task` | `id` / `title` / `user_input` / `workspace`（**必填**，绝对路径，规范化后比较；旧记录不回填 `data/artifacts`）/ `model`（档案 id，空 = 全局默认）/ `status` / `mode` / `steps[]` / `plan_version` / `plan_hash` / `conversation[]`（**必填**，从用户第一轮开始；旧记录的"读取时重建"删除）/ `final_answer` / `stop_reason`（最近一次停下原因：`round_end` / `user_stop` / `step_budget`；空串 = 旧记录或未知）/ `error` / `created_at` / `updated_at` / `subtasks[]` |
 | `McpServerInfo` | `name` / `transport` / `status` / `tools_count` / `error` |
 | `ApiResponse` | 统一信封 `{code, data, message}`（例外见 §3.5） |

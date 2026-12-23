@@ -38,6 +38,27 @@ describe("#364 步数预算停因", () => {
     expect(answersWithoutSystemClosing(answers, "另一条回答")).toBe(answers);
   });
 
+  it("roundIncompleteMessage uses the round closing and falls back when empty", () => {
+    const parked = { stop_reason: "step_budget" as const, final_answer: "" };
+    expect(
+      roundIncompleteMessage(
+        { answers: [{ role: "assistant", content: closing }] },
+        parked,
+        false
+      )
+    ).toBe(closing);
+    expect(
+      roundIncompleteMessage(
+        { answers: [{ role: "assistant", content: closing }] },
+        { stop_reason: "step_budget", final_answer: closing },
+        true
+      )
+    ).toBe(closing);
+    expect(roundIncompleteMessage({ answers: [] }, parked, false)).toContain(
+      "步数上限"
+    );
+  });
+
   it("legacy parks with no cause and no answer say 已停下, but failed steps stay 处理失败", () => {
     expect(
       isLegacyParked({

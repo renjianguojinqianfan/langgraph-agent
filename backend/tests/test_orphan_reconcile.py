@@ -61,6 +61,68 @@ class TestOrphanReconciliation:
         assert task is not None
         assert task.status == TaskStatus.INTERRUPTED
 
+    def test_orphan_reconcile_clears_stale_round_stop_reason_only_on_current_round(
+        self, tmp_path
+    ):
+        """A pre-fix resume attempt can persist RUNNING with the old step_budget
+        turn label still attached; startup reconciliation must land INTERRUPTED
+        with unknown cause on this round while keeping earlier rounds intact."""
+        settings = make_settings(tmp_path)
+        now = datetime.now(timezone.utc).isoformat()
+        persistence = Persistence(settings)
+        persistence.save_task(
+            Task(
+                id="t-stale-label",
+                title="orphan stale turn cause",
+                user_input="second",
+                workspace=str(settings.artifacts_path),
+                status=TaskStatus.RUNNING,
+                stop_reason="",
+                created_at=now,
+                updated_at=now,
+                conversation=[
+                    ChatTurn(
+                        role="user", content="first", stop_reason="step_budget"
+                    ),
+                    ChatTurn(
+                        role="assistant",
+                        content="未完成：第一轮收尾",
+                        stop_reason="step_budget",
+                    ),
+                    ChatTurn(
+                        role="user", content="second", stop_reason="step_budget"
+                    ),
+                    ChatTurn(
+                        role="assistant",
+                        content="未完成：残留收尾",
+                        stop_reason="step_budget",
+                    ),
+                ],
+            )
+        )
+
+        rebuilt = make_manager(settings, MockLLMClient())
+        task = rebuilt.get_task("t-stale-label")
+        assert task is not None
+        assert task.status == TaskStatus.INTERRUPTED
+        assert task.stop_reason == ""
+        assert [turn.stop_reason for turn in task.conversation] == [
+            "step_budget",
+            "step_budget",
+            "",
+            "",
+        ]
+        assert_no_in_flight(task)
+
+        disk = Persistence(settings).load_task("t-stale-label")
+        assert disk is not None
+        assert [turn.stop_reason for turn in disk.conversation] == [
+            "step_budget",
+            "step_budget",
+            "",
+            "",
+        ]
+
     def test_running_step_and_pending_call_are_settled(self, tmp_path):
         """A hard kill leaves the last step `running` and its call `pending`;
         the dead process can no longer run `finish()`, so startup settles them.

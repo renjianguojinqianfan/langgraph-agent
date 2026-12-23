@@ -66,10 +66,10 @@ export function Conversation({
           const roundMarkers = roundSteps.flatMap((step) => byStep.get(step.index) ?? []);
           const last = i === rounds.length - 1;
           const live = running && last;
-          // #395: structured per-turn metadata explains every historical
-          // round; only the latest round falls back to the latest-only
-          // Task.stop_reason (legacy snapshots / live SSE park). Never infer
-          // from the "未完成：" text prefix.
+          // #395: historical rounds read only their turns. The latest round is
+          // empty when FAILED; when INTERRUPTED it prefers a non-empty
+          // Task.stop_reason and falls back to turns only when the task field
+          // is empty. Never infer from the "未完成：" text prefix.
           const stopReason = resolveRoundStopReason(round, last, task);
           const incomplete = !live && stopReason === "step_budget";
           const resumable = incomplete && last && isStepBudgetParked(task);
