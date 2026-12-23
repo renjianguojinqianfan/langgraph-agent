@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-23",
+  "verified_commit": "5a25fdb",
+  "includes_pr_merges": ["7667589 (PR #397)", "5a25fdb (PR #398)"],
+  "issues": [394, 395, 396],
+  "browser": "Kimi Code built-in browser, background tabs only (visible=false, panelVisible=false throughout, all test tabs closed at end)",
+  "screenshots": "not captured (hidden background tabs do not composite; user requested not to show panel)",
+  "llm_mode": "MockLLMClient via USE_MOCK_LLM=true and MOCK_LLM_SCRIPT_PATH (mock does not impersonate real model; real model verification NOT run)",
+  "request_inspection": "transparent HTTP logging proxy between browser and isolated backend recorded PUT bodies, paths and statuses without altering payloads",
+  "checked_policy": "Only bullets with all clauses directly evidenced are checked; partial sub-clause passes keep [ ] and record details",
+  "summary": {
+    "396": {"passed_checked": 4, "partial_unchecked": 5, "not_run_unchecked": 2, "total": 11},
+    "395": {"passed_checked": 7, "partial_unchecked": 0, "not_run_unchecked": 0, "total": 7},
+    "394": {"passed_checked": 3, "partial_unchecked": 1, "not_run_unchecked": 0, "total": 4},
+    "total_passed_checked": 14
+  },
+  "main_repo_data_untouched": true,
+  "cleanup": {
+    "backend_stopped_lock_released": true,
+    "proxy_stopped_ports_closed": true,
+    "temp_dir_removed": true,
+    "test_browser_tabs_remaining": 0
+  },
+  "checklists": {
+    "396": [
+      {"index": 1, "checked": true, "status": "passed", "evidence": ["default rendered headings/list/table/code", "source view line numbers 1-19", "click, Enter, Space, Tab->Space behavior chain switches views", "group name Markdown 视图 and aria-pressed bound in source lines 453/461", "switch to other.md and back resets to rendered", "open tree and SSE-triggering new task re-renders kept source view"]},
+      {"index": 2, "checked": false, "status": "partial", "evidence": ["script/onerror HTML absent from rendered DOM text", "zero javascript:/data: links", "no alert dialog fired"], "unchecked_reason": "console errors not readable by browser tool"},
+      {"index": 3, "checked": false, "status": "partial", "evidence": ["3 links (https, http, mailto) rendered, relative/anchor///evil/file:// rendered as plain text", "http(s) image node vs data:/relative alt text"], "unchecked_reason": "built-in host navigated same tab for target=_blank click; rel/referrerpolicy verified in source not live DOM"},
+      {"index": 4, "checked": true, "status": "passed", "evidence": ["line 2000 present and line 2001 absent in rendered view", "notice strings exact for 2000 lines and >200KB", "source view shows truncation notice and shared model.lines", "empty.md shows 空文件 with no visible Markdown 视图 group"]},
+      {"index": 5, "checked": false, "status": "partial", "evidence": ["8 formats png/jpg/gif/webp/bmp/ico/avif/svg mounted image region with size and download", "svg script string absent from DOM and no script execution dialog"], "unchecked_reason": ".jpeg extension not separately opened; object URL internal state, centering pixels and console errors not observed"},
+      {"index": 6, "checked": true, "status": "passed", "evidence": ["proxy omitted Content-Length and streamed 18232846-byte PNG", "UI showed 图片过大，未预览 and 下载 huge.png with no image region", "client aborted stream at 10616832 bytes with ConnectionAbortedError before full body"]},
+      {"index": 7, "checked": false, "status": "partial", "evidence": ["broken.png and zero.png both showed 图片无法显示 and download link", "page stayed interactive without white screen"], "unchecked_reason": "console uncaught exception log not readable by tool"},
+      {"index": 8, "checked": true, "status": "passed", "evidence": ["tif/tiff/psd/heic/heif all showed 该图片格式暂不支持预览 and download", "proxy recorded 0 requests to those 5 files (no /files/preview)"]},
+      {"index": 9, "checked": false, "status": "not_run", "unchecked_reason": "failure status matrix and hidden tab request suppression not executed"},
+      {"index": 10, "checked": false, "status": "not_run", "unchecked_reason": "other file types and 420px horizontal scroll check not executed"},
+      {"index": 11, "checked": false, "status": "partial", "evidence": ["region role with aria-label and group name Markdown 视图 observed"], "unchecked_reason": "Tab focus on region not behaviorally asserted and screen reader not run"}
+    ],
+    "395": [
+      {"index": 1, "checked": true, "status": "passed", "evidence": ["initial step_budget round showed 未完成 plus closing and 继续 button", "after send_message round 2 round_end, round 1 kept 未完成 and closing text with total 继续 buttons = 0"]},
+      {"index": 2, "checked": true, "status": "passed", "evidence": ["real user_stop round from stop API on 12s shell had only user turn and no answer; after two more rounds UI showed 已停下 本轮已停下 1 次工具调用 for round 1 and 0 继续 buttons"]},
+      {"index": 3, "checked": true, "status": "passed", "evidence": ["historical round_end round with answer text starting with 未完成： rendered label 已完成 and full body text"]},
+      {"index": 4, "checked": true, "status": "passed", "evidence": ["legacy user_stop record without turn fields showed 已完成 for historical with answer, 已停下 for no answer and 已停下 for latest", "legacy step_budget record kept historical with answer as 已完成 while latest fell back to 未完成 plus closing and 继续", "disk legacy turns still lack stop_reason key after load"]},
+      {"index": 5, "checked": true, "status": "passed", "evidence": ["INTERRUPTED + user_stop with done steps: both empty per-turn fields and stale step_budget turn residue showed 已停下 and IncompleteNotice count 0"]},
+      {"index": 6, "checked": true, "status": "passed", "evidence": ["FAILED latest with stale step_budget turns showed 处理失败 with no IncompleteNotice (count 0) while historical round kept 未完成 and its closing text"]},
+      {"index": 7, "checked": true, "status": "passed", "evidence": ["full page refresh and reselect restored per-round faces from REST", "second background tab initial SSE replay and subsequent live SSE third round produced identical per-round faces in both tabs without replay overwrite"]}
+    ],
+    "394": [
+      {"index": 1, "checked": true, "status": "passed", "evidence": ["PUT count = 1, status 200, body strictly {context_compress_strategy: summarize}", "UI showed 当前生效：summarize · 来源：文件（data/runtime.json） and success status 运行设置已保存；下一轮生效。", "disk runtime.json schema_version 3 with strategy summarize"]},
+      {"index": 2, "checked": true, "status": "passed", "evidence": ["backend process tree killed via lock PID and restarted cleanly", "after restart API and refreshed page UI showed summarize and source file"]},
+      {"index": 3, "checked": true, "status": "passed", "evidence": ["env CONTEXT_COMPRESS_STRATEGY=summarize gave summarize and 环境变量 / Settings source without creating runtime.json", "saving only max_steps=19 sent PUT body strictly {max_steps: 19} without strategy", "v3 runtime.json persisted strategy summarize and source became file"]},
+      {"index": 4, "checked": false, "status": "partial", "evidence": ["Tab then Enter from focused select saved via keyboard (PUT body {context_compress_strategy: truncate})", "label htmlFor/id and aria-describedby/hint id match in source; combobox accessible name equals label text"], "unchecked_reason": "label text node itself not clicked directly and focus ring pixels not visually inspected without screenshot"}
+    ]
+  }
+}

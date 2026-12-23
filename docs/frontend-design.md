@@ -334,16 +334,16 @@
 
 ### 文件预览增强手测清单（#396 A2a）
 
-机械面由 `lib/preview.test.ts` 覆盖（路径分类：Markdown / 支持图片 / 不支持图片 / 文本回退；支持格式 mime 映射；10MB 边界与回退文案；严格链接 / 图片 URL 策略）；下列为组件接线与真实浏览器走查项（D-24：不引 jsdom）。证据状态：实施侧仅跑纯函数断言与构建门禁，下列浏览器手测未运行。
+机械面由 `lib/preview.test.ts` 覆盖（路径分类：Markdown / 支持图片 / 不支持图片 / 文本回退；支持格式 mime 映射；10MB 边界与回退文案；严格链接 / 图片 URL 策略）；下列为组件接线与真实浏览器走查项（D-24：不引 jsdom）。证据状态：2026-12-23 在合并后 `5a25fdb` 用内置浏览器后台标签 + Mock LLM 走查，第 1、4、6、8 条全子句通过勾选（4/11）；其余 7 条中 5 条为部分子项通过但未勾、2 条未运行，逐条证据与未勾原因见 [`phase1-browser-verification.md`](assets/verification/2026-12-23/phase1-browser-verification.md)。真实模型未运行。
 
-- [ ] 打开 `.md` / `.markdown` 文件默认显示渲染视图（标题从 h2 起，GFM 表格 / 列表 / 代码块正常）；点「源码」切到行号 + Shiki markdown 高亮，再点「预览」切回；按钮有 `aria-pressed`，键盘 Tab / Enter / Space 可操作；切到其他文件再回来默认回到渲染视图；同一文件内轮询 / 重渲染不重置当前视图。
-- [ ] Markdown 原文写 `<script>alert(1)</script>`、`<img src=x onerror=alert(1)>`、`[x](javascript:alert(1))`、`[x](data:text/html,...)`：渲染视图不执行脚本、不生成可点击的 `javascript:` / `data:` 链接，原文 HTML 不出现为 DOM；无控制台报错。
-- [ ] Markdown 链接口径：`https://...` / `http://...` / `mailto:` 渲染为链接，点开在新标签页且 `rel` 含 `noopener noreferrer`；`./other.md`、`#anchor`、`//evil.example`、`file://...` 渲染为纯文本；`![alt](https://...)` 显示图片且 `referrerpolicy="no-referrer"`，`![alt](data:...)` / 相对 src 只显示 alt 文本。
-- [ ] 超过 200KB / 2000 行的 Markdown：截断提示出现，渲染与源码视图都只展示前 2000 行 / 前 200KB，提示「完整内容请下载」；空 `.md` 文件显示「空文件」且不出现视图切换。
-- [ ] 打开 `png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`：图片在预览区居中显示，头部显示大小与下载；切换页签 / 关闭页签 / 切换任务后无残留 object URL、控制台无报错；SVG 内含 `<script>` 时不执行脚本。
-- [ ] 图片大小上限：放一个 >10MB 的图片，显示「图片过大，未预览」且下载可用；无 `Content-Length` 时分块读取累计计数，超过 10MB 即中止并回退；不加载成破图。
-- [ ] 损坏的 `.png`（非图片字节）或 0 字节图片：显示「图片无法显示」+ 下载，不白屏、控制台无未捕获异常。
-- [ ] 打开 `tif / tiff / heic / heif / psd`：显示「该图片格式暂不支持预览」+ 下载，不发文本预览请求（Network 无 `/files/preview`）。
+- [x] 打开 `.md` / `.markdown` 文件默认显示渲染视图（标题从 h2 起，GFM 表格 / 列表 / 代码块正常）；点「源码」切到行号 + Shiki markdown 高亮，再点「预览」切回；按钮有 `aria-pressed`，键盘 Tab / Enter / Space 可操作；切到其他文件再回来默认回到渲染视图；同一文件内轮询 / 重渲染不重置当前视图。
+- [ ] Markdown 原文写 `<script>alert(1)</script>`、`<img src=x onerror=alert(1)>`、`[x](javascript:alert(1))`、`[x](data:text/html,...)`：渲染视图不执行脚本、不生成可点击的 `javascript:` / `data:` 链接，原文 HTML 不出现为 DOM；无控制台报错。（部分通过未勾：DOM/危险链接/脚本不执行已验，控制台报错未读）
+- [ ] Markdown 链接口径：`https://...` / `http://...` / `mailto:` 渲染为链接，点开在新标签页且 `rel` 含 `noopener noreferrer`；`./other.md`、`#anchor`、`//evil.example`、`file://...` 渲染为纯文本；`![alt](https://...)` 显示图片且 `referrerpolicy="no-referrer"`，`![alt](data:...)` / 相对 src 只显示 alt 文本。（部分通过未勾：链接与图片节点口径已验；内置宿主接管 target=_blank 为当前页打开，属性值未从实时 DOM 读出）
+- [x] 超过 200KB / 2000 行的 Markdown：截断提示出现，渲染与源码视图都只展示前 2000 行 / 前 200KB，提示「完整内容请下载」；空 `.md` 文件显示「空文件」且不出现视图切换。
+- [ ] 打开 `png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`：图片在预览区居中显示，头部显示大小与下载；切换页签 / 关闭页签 / 切换任务后无残留 object URL、控制台无报错；SVG 内含 `<script>` 时不执行脚本。（部分通过未勾：8 种含 .jpg 等图片区与下载、SVG 脚本不执行已验；.jpeg 扩展名未单独点、object URL 内部回收与居中视觉/console 未观测）
+- [x] 图片大小上限：放一个 >10MB 的图片，显示「图片过大，未预览」且下载可用；无 `Content-Length` 时分块读取累计计数，超过 10MB 即中止并回退；不加载成破图。
+- [ ] 损坏的 `.png`（非图片字节）或 0 字节图片：显示「图片无法显示」+ 下载，不白屏、控制台无未捕获异常。（部分通过未勾：回退文案/下载/不白屏已验，控制台未读）
+- [x] 打开 `tif / tiff / heic / heif / psd`：显示「该图片格式暂不支持预览」+ 下载，不发文本预览请求（Network 无 `/files/preview`）。
 - [ ] 图片接口失败（401 / 404 文件 / 404 任务 / 409 工作区 / 500 / 断网）：各显示对应原因 + 下载；图片页签在隐藏或窄屏抽屉关闭时不发 `/files/download` 请求。
 - [ ] 其余类型保持现状：`.ts` 高亮行号、纯文本无高亮、415 二进制回退；420px 下面包屑 / 切换按钮 / 图片 / 表格无整页横向滚动。
 - [ ] 键盘 / 读屏：Markdown 渲染区与图片区为 `role=region` + `aria-label`，可 Tab 聚焦；切换按钮组有名称；加载 / 回退提示可被读屏感知。
@@ -440,15 +440,15 @@
 
 ### 逐轮停因手测清单（#395）
 
-机械面由 `lib/stopReason.test.ts`（`turnStopReason` / `roundTurnStopReason` / `resolveRoundStopReason` / 历史 `step_budget` 收尾文本与回退）、`store/reduceTask.test.ts`（`task_interrupted` 带/不带字段、`task_resumed` / `task_failed`、REST 快照权威与迟到快照不回退、会话逐轮字段不被 SSE 反写）与后端 `test_s5_agent_modes.py` / `test_persistence.py` / `test_resume.py`（三种 `stop_reason` 写入与还原、旧记录缺字段兼容且不改写）覆盖；下列为浏览器走查项（未执行时保持未勾选，D-24 不引 jsdom）：
+机械面由 `lib/stopReason.test.ts`（`turnStopReason` / `roundTurnStopReason` / `resolveRoundStopReason` / 历史 `step_budget` 收尾文本与回退）、`store/reduceTask.test.ts`（`task_interrupted` 带/不带字段、`task_resumed` / `task_failed`、REST 快照权威与迟到快照不回退、会话逐轮字段不被 SSE 反写）与后端 `test_s5_agent_modes.py` / `test_persistence.py` / `test_resume.py`（三种 `stop_reason` 写入与还原、旧记录缺字段兼容且不改写）覆盖；下列为浏览器走查项（未执行时保持未勾选，D-24 不引 jsdom）。2026-12-23 在合并后 `5a25fdb` 用内置浏览器后台标签走查 7/7 通过（停因轮由 Mock LLM 真实 loop / 官方停止 API 产生，旧记录与脏快照场景用落盘兼容快照验证；真实模型未运行），证据见 [`phase1-browser-verification.md`](assets/verification/2026-12-23/phase1-browser-verification.md)：
 
-- [ ] 历史 `step_budget` 轮：任务继续跑出后续轮后，旧轮仍显示「未完成」+ 该轮持久化收尾文本，不显示「继续」；当前/最近 `step_budget` 轮仍显示「继续」。
-- [ ] 历史 `user_stop` 轮（无回答）：旧轮显示「已停下」，不显示「未完成」或「继续」。
-- [ ] 历史 `round_end` 轮：旧轮显示「已完成」，回答正文正常；不解析「未完成：」文本前缀。
-- [ ] 旧任务（会话 turn 无 `stop_reason`）：当前/最近轮仍按 `Task.stop_reason` 回退，历史旧轮有回答 = 已完成 / 无回答 = 已停下，不清空或误判。
-- [ ] 续跑后停被抢先（`INTERRUPTED` + `Task.stop_reason="user_stop"`，当前轮逐轮字段为空或与任务级不一致）：最新轮显示「已停下」，不出现旧 `step_budget` 的「未完成」提示与 `IncompleteNotice`。
-- [ ] 最新轮 `FAILED` 但会话 turn 仍残留 `step_budget`（如旧快照或未走正常收尾）：最新轮不显示旧停因与「未完成」提示；更早的历史 `step_budget` 轮仍保留各自「未完成」与收尾文本。
-- [ ] 刷新 / 重选 / 多标签页：逐轮停因来自 REST 快照；`task_interrupted` / `task_resumed` 回放不反写会话轮元数据。
+- [x] 历史 `step_budget` 轮：任务继续跑出后续轮后，旧轮仍显示「未完成」+ 该轮持久化收尾文本，不显示「继续」；当前/最近 `step_budget` 轮仍显示「继续」。
+- [x] 历史 `user_stop` 轮（无回答）：旧轮显示「已停下」，不显示「未完成」或「继续」。
+- [x] 历史 `round_end` 轮：旧轮显示「已完成」，回答正文正常；不解析「未完成：」文本前缀。
+- [x] 旧任务（会话 turn 无 `stop_reason`）：当前/最近轮仍按 `Task.stop_reason` 回退，历史旧轮有回答 = 已完成 / 无回答 = 已停下，不清空或误判。
+- [x] 续跑后停被抢先（`INTERRUPTED` + `Task.stop_reason="user_stop"`，当前轮逐轮字段为空或与任务级不一致）：最新轮显示「已停下」，不出现旧 `step_budget` 的「未完成」提示与 `IncompleteNotice`。
+- [x] 最新轮 `FAILED` 但会话 turn 仍残留 `step_budget`（如旧快照或未走正常收尾）：最新轮不显示旧停因与「未完成」提示；更早的历史 `step_budget` 轮仍保留各自「未完成」与收尾文本。
+- [x] 刷新 / 重选 / 多标签页：逐轮停因来自 REST 快照；`task_interrupted` / `task_resumed` 回放不反写会话轮元数据。
 
 ### 运行时设置手测清单（#364b，2026-12-03 已执行；历史记录于 v1 / v2 时期，现行 schema v3 见 §5「运行设置」与 #394）
 
@@ -469,12 +469,12 @@
 
 ### 压缩策略运行设置手测清单（#394）
 
-机械面由 `lib/runtimeSettings.test.ts`（`buildRuntimeSettingsPatch` 只发变化字段）、`store/runtimeSettingsStore.test.ts` 与后端 `backend/tests/test_runtime_settings.py`（v3 读写、来源与策略固化语义）覆盖；下列为浏览器走查项，**实施侧未运行浏览器手测**，全部保持未勾选：
+机械面由 `lib/runtimeSettings.test.ts`（`buildRuntimeSettingsPatch` 只发变化字段）、`store/runtimeSettingsStore.test.ts` 与后端 `backend/tests/test_runtime_settings.py`（v3 读写、来源与策略固化语义）覆盖；下列为浏览器走查项。2026-12-23 在内置浏览器后台标签 + 隔离数据目录 + 请求体记录代理下走查：前 3 条全子句通过勾选（3/4），第 4 条 Tab/Enter 保存与 label/hint 关联已验、但 label 点击与焦点环像素未目视而保持未勾；证据见 [`phase1-browser-verification.md`](assets/verification/2026-12-23/phase1-browser-verification.md)。
 
-- [ ] 切换并保存：设置 →「运行」把压缩策略切到 `summarize` 保存 → 当前生效显示 `summarize`、来源「文件」；PUT 载荷只带 `context_compress_strategy`（不带未改动的 `max_steps` / override）；成功提示下一轮生效。
-- [ ] 重启保留：保存后重启后台并刷新页面 → 策略仍为 `summarize`，来源仍为「文件」。
-- [ ] env 来源与只改其他字段：无文件（或 v2 文件）且 env `CONTEXT_COMPRESS_STRATEGY=summarize` 生效时，下拉显示 `summarize`、来源「环境变量」；不改下拉、只改 `max_steps` 保存 → PUT 载荷只含 `max_steps`（不误发 `context_compress_strategy`）；按 v3 必填字段语义保存后策略写入文件、来源变为「文件」而数值仍为 `summarize`。
-- [ ] 键盘与 label：Tab 可达策略下拉框与保存按钮；`label`（「上下文压缩策略」）点击聚焦对应下拉；焦点环可见、下拉提示与 label / hint 关联正确。
+- [x] 切换并保存：设置 →「运行」把压缩策略切到 `summarize` 保存 → 当前生效显示 `summarize`、来源「文件」；PUT 载荷只带 `context_compress_strategy`（不带未改动的 `max_steps` / override）；成功提示下一轮生效。
+- [x] 重启保留：保存后重启后台并刷新页面 → 策略仍为 `summarize`，来源仍为「文件」。
+- [x] env 来源与只改其他字段：无文件（或 v2 文件）且 env `CONTEXT_COMPRESS_STRATEGY=summarize` 生效时，下拉显示 `summarize`、来源「环境变量」；不改下拉、只改 `max_steps` 保存 → PUT 载荷只含 `max_steps`（不误发 `context_compress_strategy`）；按 v3 必填字段语义保存后策略写入文件、来源变为「文件」而数值仍为 `summarize`。
+- [ ] 键盘与 label：Tab 可达策略下拉框与保存按钮；`label`（「上下文压缩策略」）点击聚焦对应下拉；焦点环可见、下拉提示与 label / hint 关联正确。（部分通过未勾：Tab→Enter 键盘保存与 label/hint 属性关联已验，label 节点未直接点击且焦点环未目视截图）
 
 ### 运行时设置保存失败前缀手测清单（#371，2026-12-04）
 
@@ -597,3 +597,4 @@
 - 2026-12-21（#395 逐轮停因）：`ChatTurn` 增加 `stop_reason`（`round_end` / `user_stop` / `step_budget`，旧记录 / FAILED / 非收尾轮为空）；历史轮由 `lib/stopReason` 的 `resolveRoundStopReason` 从结构化字段解释停因（不解析文本前缀），历史 `step_budget` 显示「未完成」+ 该轮收尾文本、无「继续」；最新轮 `INTERRUPTED` 优先用非空 `Task.stop_reason`、任务级为空才回落逐轮字段，`FAILED` 不显示逐轮停因；REST 快照权威、SSE 不反写会话轮。§4 组件表、§5 多轮规则、§6 #395 手测清单同步。
 - 2026-12-21（#394 压缩策略运行设置）：`data/runtime.json` 升 v3（`max_steps` + 可选 `context_token_budget_override` + `context_compress_strategy`），v1 / v2 可读且不改写、首次保存写 v3；`GET/PUT /api/runtime-settings` 支持 `context_compress_strategy`（`truncate` / `summarize`，默认仍 `truncate`）与 `context_compress_strategy_source`（`file` / `env` / `default`），PUT 省略不改、不可为 null；轮首冻结并被子代理继承。设置页「运行」区增加策略下拉与当前生效值 / 来源显示；`docs/usage.md` 与 `README.md`「能力」节同步。
 - 2026-12-21（#396 A2a Markdown 与图片预览）：`FilePreviewTab` 增加 Markdown 渲染 / 源码切换（复用 `lib/markdown`，严格链接与图片 URL 口径，源码保留行号 + Shiki）与图片预览（`png/jpg/jpeg/gif/webp/svg/bmp/ico/avif` 经现有认证 `/files/download` 转本地 object URL，10MB 上限；超限 / 解码失败 / 不支持图片格式给可读回退 + 下载）；`lib/preview.ts` 收敛路径分类、图片 mime / 上限与安全 URL 纯函数，`lib/preview.test.ts` 覆盖；切换文件 / 离开页签后回到默认渲染，同一文件重渲染保留选择；图片读取无 `Content-Length` 时流式计数并在超限时中止；不新增依赖、不改后端 API、不做 PDF/Office / 编辑 / Monaco；§4 `FilePreviewTab`、§5 文件规则与 §6 #396 手测清单同步。
+- 2026-12-23（Phase 1 #396 / #395 / #394 浏览器手测补验）：在内置浏览器后台标签（不呼出面板）+ Mock LLM + 隔离数据目录 + 请求体记录代理下走查三份 §6 清单：#396 勾 4 条（1/4/6/8）、#395 勾 7 条（全部）、#394 勾 3 条（1/2/3），其余未勾项逐条在清单与证据文档注明已验子项与未覆盖原因（真实模型与截图未运行，不虚勾）；证据 [`phase1-browser-verification.md`](assets/verification/2026-12-23/phase1-browser-verification.md) 与 [`phase1-results.json`](assets/verification/2026-12-23/phase1-results.json)。
