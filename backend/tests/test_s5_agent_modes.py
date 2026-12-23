@@ -968,6 +968,61 @@ def test_chat_turn_stop_reason_failed_round_clears_stale_cause(tmp_path: Path) -
     assert [turn.stop_reason for turn in task.conversation] == ["", ""]
 
 
+def test_chat_turn_stop_reason_resume_superseded_clears_stale_step_budget(
+    tmp_path: Path,
+) -> None:
+    """#395 rework: claim clears the parked round's step_budget; a stop() that
+    wins before the worker entry leaves user_stop, not the old round label."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True, max_steps=2)
+    tm = make_manager(settings, _LoopingLLM())
+    task_id = tm.create_task(title="budget", user_input="loop")
+    parked = _wait_parked(tm, task_id)
+    assert parked is not None and parked.stop_reason == "step_budget"
+    assert [turn.stop_reason for turn in parked.conversation] == [
+        "step_budget",
+        "step_budget",
+    ]
+
+    # Deterministic race window: claim flips RUNNING and clears the round's
+    # cause, then stop() lands before _execute_round's require_running check.
+    tm._claim_restored_round(task_id, allow_failed=False)
+    tm.stop(task_id)
+    tm._resume_run(task_id)
+
+    settled = tm.get_task(task_id)
+    assert settled is not None
+    assert settled.status == TaskStatus.INTERRUPTED
+    assert settled.stop_reason == "user_stop"
+    assert [turn.stop_reason for turn in settled.conversation] == ["", ""]
+
+
+def test_chat_turn_stop_reason_resume_crash_clears_stale_step_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#395 rework: a resumed step_budget attempt that crashes outside
+    _finalize_terminal lands in FAILED without the stale per-turn label."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True, max_steps=2)
+    tm = make_manager(settings, _LoopingLLM())
+    task_id = tm.create_task(title="budget", user_input="loop")
+    parked = _wait_parked(tm, task_id)
+    assert parked is not None and parked.stop_reason == "step_budget"
+
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("checkpoint read failed")
+
+    monkeypatch.setattr(tm, "_read_restorable_state", _boom)
+    tm.resume(task_id)
+    failed = _wait_parked(tm, task_id)
+
+    assert failed is not None
+    assert failed.status == TaskStatus.FAILED
+    assert failed.stop_reason == ""
+    assert [turn.stop_reason for turn in failed.conversation] == ["", ""]
+    restored = Persistence(settings).load_task(task_id)
+    assert restored is not None
+    assert [turn.stop_reason for turn in restored.conversation] == ["", ""]
+
+
 def test_continuation_survives_a_process_restart(tmp_path: Path) -> None:
     """「停下后接着说能接着跑，含进程重启后」— on-disk record + checkpoint.
 

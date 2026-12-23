@@ -43,10 +43,12 @@ export function roundTurnStopReason(
 }
 
 /**
- * #395: the cause for one rendered round. Structured per-turn metadata wins
- * for every round (including historical ones); only the latest INTERRUPTED
- * round falls back to the latest-only `Task.stop_reason` so legacy snapshots
- * and a live SSE park keep their existing face.
+ * #395: the cause for one rendered round. Historical rounds read their own
+ * turns. The latest round prefers the task-level state when it is decisive:
+ * FAILED always has no structured cause, and an INTERRUPTED with a non-empty
+ * Task.stop_reason uses that cause (so a stale per-turn label from a previous
+ * attempt never masks user_stop / step_budget). Only when task.stop_reason is
+ * empty does the latest INTERRUPTED round fall back to its turn fields.
  */
 export function resolveRoundStopReason(
   round: Pick<Round, "user" | "answers">,
@@ -54,9 +56,12 @@ export function resolveRoundStopReason(
   task: Pick<Task, "status" | "stop_reason">
 ): StopReason {
   const fromTurns = roundTurnStopReason(round);
-  if (fromTurns) return fromTurns;
-  if (!latest || task.status !== "INTERRUPTED") return "";
-  return asStopReason(task.stop_reason);
+  if (!latest) return fromTurns;
+  if (task.status === "FAILED") return "";
+  if (task.status === "INTERRUPTED") {
+    return asStopReason(task.stop_reason) || fromTurns;
+  }
+  return fromTurns;
 }
 
 /**
@@ -97,11 +102,6 @@ export function isStepBudgetParked(
     task.status === "INTERRUPTED" &&
     task.stop_reason === STEP_BUDGET_STOP_REASON
   );
-}
-
-/** The persisted system closing is the notice body; no parsing / no fallback inference. */
-export function stepBudgetMessage(task: Pick<Task, "final_answer">): string {
-  return task.final_answer.trim() || "本轮步数上限已用尽，未完成。";
 }
 
 /**

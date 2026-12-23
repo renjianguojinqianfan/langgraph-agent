@@ -1544,6 +1544,11 @@ class TaskManager:
                     changes={
                         "status": TaskStatus.FAILED,
                         "error": message,
+                        # #395 rework: FAILED / unknown has no structured cause;
+                        # clear any stale per-turn label on the current round.
+                        "conversation": self._stamp_round_stop_reason(
+                            list(task.conversation), ""
+                        ),
                         "updated_at": _now(),
                     },
                     strict=False,
@@ -2207,21 +2212,23 @@ class TaskManager:
             # Open the trace BEFORE flipping the record: a trace-file failure
             # must leave the task parked, never RUNNING without a worker.
             self._attach_trace(task_id, strict=True)
+            conversation = list(task.conversation)
+            if user_text is not None:
+                conversation.append(ChatTurn(role="user", content=user_text))
             changes: Dict[str, Any] = {
                 "status": TaskStatus.RUNNING,
                 # #364a: the new round starts without the previous park's cause.
                 "stop_reason": "",
+                # #395 rework: a new attempt re-stamps its own cause on settle;
+                # clear the current round's stale per-turn cause now so an early
+                # exit (superseded / stop) or crash cannot keep the old label.
+                "conversation": self._stamp_round_stop_reason(conversation, ""),
                 "updated_at": _now(),
             }
             if allow_failed:
                 # B1 (#219): a new round starts clean; the previous failure
                 # reason must not linger on a task that is running again.
                 changes["error"] = None
-            if user_text is not None:
-                changes["conversation"] = [
-                    *task.conversation,
-                    ChatTurn(role="user", content=user_text),
-                ]
             try:
                 self._mutate_task(task, changes=changes, strict=True)
             except PersistenceError:

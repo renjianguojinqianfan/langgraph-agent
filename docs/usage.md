@@ -124,7 +124,8 @@ qianfan repl
   `context_window`，压缩标记显示「预算 X（来源） · 压缩后估算 Y」，不再写「剩余」。显式 override
   高于安全值时**不截断**，原值生效（source=`file`）并在设置页 / 压缩标记提示「可能超过安全预算」。
 - **压缩策略**：设置页「运行」区可选择 `context_compress_strategy`：`truncate`（默认，零额外
-  模型调用）或 `summarize`（由当前模型生成摘要，失败时回退 `truncate`）。生效优先级为
+  模型调用）或 `summarize`（由当前模型生成摘要；模型调用失败或返回空时用占位说明替代摘要，
+  不阻塞本轮、不重试 `truncate`）。生效优先级为
   **文件 `data/runtime.json` > `.env` 的 `context_compress_strategy` > 默认 `truncate`**，
   旁边显示当前生效值与来源；保存只影响**下一轮**（轮首快照，运行中的轮及其子代理保持原值），
   重启后保留。`context_compress_strategy` 的环境变量默认值仍是 `truncate`，不会因为本设置改成

@@ -9,7 +9,6 @@ import {
   roundIncompleteMessage,
   roundSystemClosing,
   roundTurnStopReason,
-  stepBudgetMessage,
   turnStopReason,
 } from "./stopReason";
 
@@ -27,11 +26,6 @@ describe("#364 步数预算停因", () => {
       isStepBudgetParked({ status: "INTERRUPTED", stop_reason: "user_stop" })
     ).toBe(false);
     expect(isStepBudgetParked({ status: "INTERRUPTED" })).toBe(false);
-  });
-
-  it("uses the persisted system closing as the notice body, with a fallback", () => {
-    expect(stepBudgetMessage({ final_answer: closing })).toBe(closing);
-    expect(stepBudgetMessage({ final_answer: "" })).toContain("步数上限");
   });
 
   it("hides only the current round's synthetic closing from the answer sheet", () => {
@@ -130,7 +124,7 @@ describe("#395 ChatTurn 逐轮停因", () => {
     ).toBe("");
   });
 
-  it("only the latest INTERRUPTED round falls back to legacy Task.stop_reason", () => {
+  it("latest INTERRUPTED prefers a non-empty Task.stop_reason and falls back to turns when empty", () => {
     const legacyRound = {
       user: { role: "user" as const, content: "问" },
       answers: [],
@@ -148,13 +142,50 @@ describe("#395 ChatTurn 逐轮停因", () => {
     expect(
       resolveRoundStopReason(
         {
-          user: { role: "user", content: "问", stop_reason: "user_stop" },
+          user: { role: "user", content: "问", stop_reason: "step_budget" },
           answers: [],
         },
         true,
-        task({ stop_reason: "round_end" })
+        task({ status: "INTERRUPTED", stop_reason: "user_stop" })
       )
     ).toBe("user_stop");
+    expect(
+      resolveRoundStopReason(
+        {
+          user: { role: "user", content: "问", stop_reason: "step_budget" },
+          answers: [],
+        },
+        true,
+        task({ status: "INTERRUPTED", stop_reason: "" })
+      )
+    ).toBe("step_budget");
+  });
+
+  it("latest FAILED round never shows a stale turn cause; historical rounds keep theirs", () => {
+    const staleRound = {
+      user: { role: "user" as const, content: "问", stop_reason: "step_budget" as const },
+      answers: [
+        {
+          role: "assistant" as const,
+          content: "旧收尾",
+          stop_reason: "step_budget" as const,
+        },
+      ],
+    };
+    expect(
+      resolveRoundStopReason(
+        staleRound,
+        true,
+        task({ status: "FAILED", stop_reason: "" })
+      )
+    ).toBe("");
+    expect(
+      resolveRoundStopReason(
+        staleRound,
+        false,
+        task({ status: "FAILED", stop_reason: "" })
+      )
+    ).toBe("step_budget");
   });
 
   it("historical step_budget uses its own closing text and hides it from answers", () => {

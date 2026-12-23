@@ -447,6 +447,44 @@ def test_v2_file_reads_without_rewriting_and_uses_env_strategy(tmp_path):
     assert path.stat().st_mtime_ns == before_mtime
 
 
+@pytest.mark.parametrize("legacy_schema", [None, 2])
+def test_saving_max_steps_only_materializes_env_strategy_as_required_v3_field(
+    tmp_path, legacy_schema
+):
+    """#394: strategy is a required v3 field, so a max_steps-only save writes
+    the effective env strategy into v3 and flips its source env -> file."""
+    settings = make_settings(tmp_path, context_compress_strategy="summarize")
+    if legacy_schema == 2:
+        _write(
+            settings,
+            {
+                "schema_version": 2,
+                "max_steps": 15,
+                "context_token_budget_override": None,
+            },
+        )
+    store = RuntimeSettingsStore(settings)
+    before = store.snapshot()
+    assert before.context_compress_strategy == "summarize"
+    assert before.context_compress_strategy_source == "env"
+
+    saved = store.save(23)
+
+    assert saved.max_steps == 23
+    assert saved.context_compress_strategy == "summarize"
+    assert saved.context_compress_strategy_source == "file"
+    payload = json.loads(_path(settings).read_text(encoding="utf-8"))
+    assert payload == {
+        "schema_version": 3,
+        "max_steps": 23,
+        "context_token_budget_override": None,
+        "context_compress_strategy": "summarize",
+    }
+    reloaded = RuntimeSettingsStore(settings).snapshot()
+    assert reloaded.context_compress_strategy == "summarize"
+    assert reloaded.context_compress_strategy_source == "file"
+
+
 def test_partial_saves_preserve_the_other_stored_field(tmp_path):
     """362b-AC5 / #394: max_steps, override and strategy survive each other."""
     settings = make_settings(tmp_path, max_steps=50, context_token_budget=64000)

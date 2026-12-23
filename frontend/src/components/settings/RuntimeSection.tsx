@@ -249,7 +249,7 @@ export function RuntimeSection() {
             </span>
           </div>
           <p className="max-w-[56ch] text-meta text-tertiary">
-            默认 truncate（不额外调用模型）；summarize 由当前模型生成摘要，失败时回退 truncate。
+            默认 truncate（不额外调用模型）；summarize 由当前模型生成摘要，失败时用占位说明替代（不重试 truncate）。
             文件设置优先于环境变量 / 默认值，保存后下一轮生效。
           </p>
 
