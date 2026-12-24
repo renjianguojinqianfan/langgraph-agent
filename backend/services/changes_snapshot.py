@@ -67,8 +67,8 @@ def _collect_shell_files(root: Path) -> tuple[Dict[str, Path], bool]:
     ):
         try:
             current = Path(dirpath).resolve()
-        except OSError:
-            incomplete.append(OSError("directory resolve failed"))
+        except OSError as exc:
+            incomplete.append(exc)
             dirnames[:] = []
             continue
         if current != base and base not in current.parents:
@@ -86,8 +86,8 @@ def _collect_shell_files(root: Path) -> tuple[Dict[str, Path], bool]:
                 continue
             try:
                 candidate = (current / name).resolve()
-            except OSError:
-                incomplete.append(OSError("child directory resolve failed"))
+            except OSError as exc:
+                incomplete.append(exc)
                 continue
             if candidate != base and base not in candidate.parents:
                 continue
@@ -118,8 +118,8 @@ def _collect_shell_files(root: Path) -> tuple[Dict[str, Path], bool]:
                 continue
             except ValueError:
                 continue
-            except OSError:
-                incomplete.append(OSError("file stat failed"))
+            except OSError as exc:
+                incomplete.append(exc)
                 continue
             if is_ignored_shell_rel(rel):
                 continue
