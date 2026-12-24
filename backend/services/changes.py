@@ -1,15 +1,17 @@
-"""Round changes: capture successful ``write`` / ``edit`` calls (#343).
+"""Round changes: capture ``write`` / ``edit`` and ``shell`` calls (#343, #400).
 
 Contract: ``docs/specs/workspace-files-changes-ui.md`` §5.1–5.3.
 
 Capture is a hook around a tool execution, not a change to the tool:
 
-* :class:`ChangesRecorder` reads a touched file's content *before* dispatch;
-* after a **successful** result it hands both bytes to :class:`ChangesStore`,
-  which keeps the first-touch ``before`` and the latest ``after`` for the
-  ``(task, round, path)`` triple;
-* at round end :meth:`ChangesStore.finalize_round` re-reads the current file so
-  later shell writes inside the same round are reflected in ``after``.
+* for ``write`` / ``edit``, :class:`ChangesRecorder` reads the touched file's
+  content *before* dispatch and commits after a **successful** result;
+* for ``shell`` (entered execution, any exit verdict), it compares bounded
+  pre/post snapshots of one shell call and commits every path that changed in
+  that window (``oversized`` when prior bytes were unavailable);
+* :class:`ChangesStore` keeps the first-touch ``before`` and latest ``after``
+  for ``(task, round, path)``; at round end :meth:`ChangesStore.finalize_round`
+  re-reads the current file to settle ``after``.
 
 Storage (``<changes_dir>/<task_id>/<round>/<index>/{meta.json,before,after}``)
 never leaves this module's directory through an API: callers only ever see the
@@ -31,6 +33,11 @@ from ..core.runtime_context import reject_non_local_path
 from ..core.workspace_files import resolve_in_workspace
 from ..utils.logging import get_logger
 from .changes_diff import _decode, _hunks, _line_count, _stats, _trim_hunks
+from .changes_snapshot import (
+    ShellSnapshot,
+    post_file_bytes,
+    snapshot_shell_workspace,
+)
 
 logger = get_logger("changes")
 
@@ -107,6 +114,15 @@ class PendingCapture:
     existed: bool
     before: Optional[bytes]
     before_oversized: bool = False
+
+
+@dataclass(frozen=True)
+class PendingShellCapture:
+    """The pre-shell snapshot for one in-flight shell call (#400)."""
+
+    round_no: int
+    tool_call_id: str
+    snapshot: ShellSnapshot
 
 
 class ChangesStore:
@@ -263,7 +279,7 @@ class ChangesStore:
     ) -> Dict[str, Any]:
         """The one sidecar settlement both write paths share.
 
-        ``record`` settles a successful ``write`` / ``edit``; ``finalize_round``
+        ``record`` settles one captured write/edit/shell change; ``finalize_round``
         re-reads the same path at round end. Decoding, the binary/oversized
         merge, size bookkeeping and diff arithmetic must agree between them, so
         they live here instead of in two copies.
@@ -320,7 +336,7 @@ class ChangesStore:
         before_oversized: bool = False,
         after_oversized: bool = False,
     ) -> None:
-        """Persist one successful write/edit; first touch keeps its ``before``."""
+        """Persist one captured write/edit/shell change; first touch keeps ``before``."""
         round_dir = self._round_dir(task_id, round_no)
         if round_dir is None:
             return
@@ -356,8 +372,12 @@ class ChangesStore:
             if record_dir.is_symlink():
                 return
 
+            if after is None and not after_oversized:
+                status = "deleted"
+            else:
+                status = "modified" if before_existed else "added"
             settled = self._settle_meta(
-                status="modified" if before_existed else "added",
+                status=status,
                 before=before,
                 after=after,
                 binary=binary,
@@ -653,7 +673,7 @@ class ChangesStore:
 
 
 class ChangesRecorder:
-    """One task's capture seam around successful ``write`` / ``edit`` calls."""
+    """One task's capture seam around ``write`` / ``edit`` and ``shell`` calls."""
 
     def __init__(
         self,
@@ -677,11 +697,26 @@ class ChangesRecorder:
         tool_name: str,
         tool_input: Mapping[str, Any],
         tool_call_id: str,
-    ) -> Optional[PendingCapture]:
-        if tool_name not in ("write", "edit"):
-            return None
+    ) -> Optional[PendingCapture | PendingShellCapture]:
         if self.fixed_round is not None:
             round_no = self.fixed_round
+        if tool_name == "shell":
+            try:
+                snapshot = snapshot_shell_workspace(
+                    self.workspace,
+                    max_file_bytes=self.store.max_file_bytes,
+                    byte_budget=self.store.max_round_bytes,
+                )
+            except Exception:
+                logger.warning("shell before-snapshot failed", exc_info=True)
+                return None
+            return PendingShellCapture(
+                round_no=round_no,
+                tool_call_id=tool_call_id,
+                snapshot=snapshot,
+            )
+        if tool_name not in ("write", "edit"):
+            return None
         raw_path = tool_input.get("path")
         if not isinstance(raw_path, str) or not raw_path:
             return None
@@ -712,7 +747,10 @@ class ChangesRecorder:
             before_oversized=before_oversized,
         )
 
-    def commit(self, pending: PendingCapture) -> None:
+    def commit(self, pending: PendingCapture | PendingShellCapture) -> None:
+        if isinstance(pending, PendingShellCapture):
+            self._commit_shell(pending)
+            return
         target = resolve_in_workspace(self.workspace, pending.path)
         if target is None or not target.is_file():
             return
@@ -737,3 +775,56 @@ class ChangesRecorder:
         except Exception:
             # Capture must never turn a successful tool call into a failure.
             logger.warning("change capture failed for %s", pending.path, exc_info=True)
+
+    def _commit_shell(self, pending: PendingShellCapture) -> None:
+        """Compare the pre-shell snapshot with post-exit disk state and record.
+
+        Runs for every shell that actually executed (exit 0, non-zero, timeout
+        or stop): disk may already have changed. Never raises into ``tool_node``.
+        """
+        try:
+            post = snapshot_shell_workspace(
+                self.workspace,
+                max_file_bytes=self.store.max_file_bytes,
+                byte_budget=0,
+                capture_bytes=False,
+            )
+        except Exception:
+            logger.warning("shell after-snapshot failed", exc_info=True)
+            return
+
+        pre_sigs = pending.snapshot.signatures
+        post_sigs = post.signatures
+        for rel in sorted(set(pre_sigs) | set(post_sigs)):
+            if pre_sigs.get(rel) == post_sigs.get(rel):
+                continue
+            if not _is_safe_rel_path(rel):
+                continue
+            before_existed = rel in pre_sigs
+            before = pending.snapshot.before_bytes.get(rel)
+            before_oversized = before_existed and before is None
+            if rel in post_sigs:
+                after, after_oversized = post_file_bytes(
+                    resolve_in_workspace(self.workspace, rel),
+                    self.store.max_file_bytes,
+                )
+                if after is None and not after_oversized:
+                    # Vanished between the post snapshot and the byte read.
+                    if not before_existed:
+                        continue
+            else:
+                after, after_oversized = None, False
+            try:
+                self.store.record(
+                    self.task_id,
+                    pending.round_no,
+                    rel,
+                    before_existed=before_existed,
+                    before=before,
+                    after=after,
+                    tool_call_id=pending.tool_call_id,
+                    before_oversized=before_oversized,
+                    after_oversized=after_oversized,
+                )
+            except Exception:
+                logger.warning("shell change record failed for %s", rel, exc_info=True)
