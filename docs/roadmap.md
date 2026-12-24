@@ -18,7 +18,7 @@
 | A1 | 上下文压缩策略暴露到运行设置与设置页（`truncate \| summarize`，默认仍 `truncate`，下一轮生效） | `docs/specs/context-window-budget.md` §10；[#394](https://github.com/renjianguojinqianfan/langgraph-agent/issues/394) | 已交付（PR #397） |
 | A3 | 历史轮停因（每轮 `ChatTurn.stop_reason`） | `docs/specs/step-budget-interrupt-contract.md` §3.1；[#395](https://github.com/renjianguojinqianfan/langgraph-agent/issues/395) | 已交付（PR #397） |
 | A2a | 文件预览增强：Markdown 渲染预览与图片预览 | `docs/specs/workspace-files-changes-ui.md:40`；[#396](https://github.com/renjianguojinqianfan/langgraph-agent/issues/396) | 已交付（PR #397） |
-| A2b-shell | shell 写入进 Changes（单次调用快照比对 + 忽略集 + 预算降级 + 按磁盘实际结果记失败 shell） | `docs/specs/workspace-files-changes-ui.md` §5.1；[#400](https://github.com/renjianguojinqianfan/langgraph-agent/issues/400) | 实施中（#400） |
+| A2b-shell | shell 写入进 Changes（单次调用快照比对 + 忽略集 + 预算降级 + 按磁盘实际结果记失败 shell） | `docs/specs/workspace-files-changes-ui.md` §5.1；[#400](https://github.com/renjianguojinqianfan/langgraph-agent/issues/400) | 已交付（PR #401） |
 | A2b-skill | 技能 Phase 2 强制注入（`/` 菜单选中传结构化字段、轮首注入 `SKILL.md`，`skills` 包关闭时不注入） | `docs/specs/workspace-files-changes-ui.md` §6 | 待定（用户按使用频率拍板） |
 | A4 | Anthropic thinking / reasoning 签名保留 → 流式 → 模型目录发现（各自独立票） | `docs/adr/0011-model-config-two-protocols.md:33-39,64` | 后续（有重开条件） |
 
@@ -42,3 +42,4 @@
 
 - 2026-12-21：#391 仓库治理门禁（归档 `f3914c0` 恢复）；#392 文档对账与 11-20 retro 规则入库；OpenCode 配置路由与静态检查修复（工作区外）。
 - 2026-12-23：阶段 1 第一批 A1 / A3 / A2a 经 PR #397 合入 master（自动关闭 #394 / #395 / #396）；同批合并 PR #393（vite 抬至 8.4.5，修 critical Dependabot 告警）。浏览器手测与真机验收按阶段 2 时机另跑，未虚勾。
+- 2026-12-24：阶段 1 A2b-shell（shell 写入进 Changes，#400）经 PR #401 合入 master（自动关闭 #400）；合并前已在内置浏览器 + Mock LLM 下补验纯 shell 出卡/失败 shell/删除/忽略目录不出卡/review 文案（证据见 PR #401 评论），真实模型验证留发布前。A2b 剩余「技能 Phase 2 强制注入」另列 `A2b-skill` 待定。
