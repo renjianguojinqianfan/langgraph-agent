@@ -42,7 +42,7 @@ agent ──有 tool call──> tool ──> agent
 - **子代理**：`spawn_subagent` 单入口，`explore` / `execute` 两档，工具面只能收窄，且还要与已启用能力包、父任务已挂载工具取交集。见 [architecture §4.6](docs/architecture.md#46-子任务)。
 - **能力包与预设**：六个能力包、三档预设（`minimal` / `research` / `full`，默认 `full`），保存态在 `data/plugins.json`，重启生效；`--preset` 只覆盖本次运行。见 [使用手册](docs/usage.md#6-能力包与预设)。
 - **失败与上下文**：工具调用只执行一次（不自动重试、不熔断），失败原因原样回模型；两层 `AGENTS.md` 注入、工具结果逐出与上下文压缩。见 [architecture §4.4 / §4.5](docs/architecture.md#44-上下文供给链)。
-- **工作区文件与变更**：Files 树列出按 `.gitignore` 可见的文件，只读预览 / 下载；有 `write` / `edit` 变更的轮次出变更卡，review 页签看 unified / split 差异（不是 git diff）。见 [frontend-design §3–§4](docs/frontend-design.md#3-布局与三栏职责)。
+- **工作区文件与变更**：Files 树列出按 `.gitignore` 可见的文件，只读预览 / 下载；有 `write`/`edit`/`shell` 捕获变更的轮次出变更卡（shell 按单次调用前后磁盘净变更记，排除 `.git`/`venv`/`node_modules` 等目录），review 页签看 unified / split 差异（不是完整工作区 diff）。见 [frontend-design §3–§4](docs/frontend-design.md#3-布局与三栏职责) 与 [Changes spec §5.1](docs/specs/workspace-files-changes-ui.md)。
 - **计划与续说**：计划文件可整份改；停下后 `messages` 带新消息续说，`resume` 不带。见 [使用手册](docs/usage.md#4-计划续说与续跑)。
 - **运行设置与自动预算**：设置页「运行」区查看 / 修改每轮 `max_steps`、全局上下文预算 override 与上下文压缩策略（`truncate` / `summarize`，默认仍 `truncate`；步数仅正整数、无额外业务硬顶，也没有无限模式；预算留空 = 按模型窗口自动）。预算优先级 `data/runtime.json` override > `.env` > 模型窗口 × 0.8 > 32000；策略优先级 `data/runtime.json` > `.env` > 默认。保存后下一轮生效，运行中的轮（含该轮子代理）不变，重启保留。见 [使用手册 §4](docs/usage.md#4-计划续说与续跑)。
 - **模型参数与窗口**：Provider + 模型目录，条目级可配采样参数；模型条目可记录真实上下文窗口，参与自动预算推导（留空 = 未知，回退 env / 32000）。`context_window >= 200000` 的模型自动预算 160000、不再固定 32k；不承诺 200k 真实 token。见 [使用手册 §5](docs/usage.md#5-模型与-provider)。

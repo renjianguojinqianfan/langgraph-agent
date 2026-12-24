@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   CHANGE_ROW_COLLAPSE,
+  CHANGES_SCOPE_NOTE,
   changeCard,
   changeCountsText,
   changeHeader,
   changeStatusLabel,
+  changesEmptyText,
   changesFailure,
   changesTruncatedText,
   CHANGES_MAX_FILES,
@@ -192,6 +194,15 @@ describe("truncated summary copy", () => {
     expect(changesTruncatedText(812)).toBe(
       `文件过多：只列出前 ${CHANGES_MAX_FILES} 个（共 812 个）。`
     );
+  });
+});
+
+describe("capture scope copy (#400)", () => {
+  it("names shell alongside write/edit and keeps the non-git-diff caveat", () => {
+    expect(changesEmptyText(3)).toBe("第 3 轮没有捕获变更（write/edit/shell）。");
+    expect(CHANGES_SCOPE_NOTE).toContain("shell");
+    expect(CHANGES_SCOPE_NOTE).toContain("不是完整工作区 diff");
+    expect(CHANGES_SCOPE_NOTE).not.toContain("只包含");
   });
 });
 

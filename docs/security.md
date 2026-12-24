@@ -27,9 +27,9 @@
   缓解手段是运行隔离（§4）与轮换（下条），不是假装文件读不到。
 - **轮换 / 泄露处置**：① 去供应商控制台**吊销并换新 Key**；② 界面重粘（或换环境变量）；
   ③ 检查 `data/logs/`、`data/traces/` 与 `data/changes/` 是否曾出现明文（正常应被 redact 成
-  `[redacted]`；变更 sidecar 存的是被 `write`/`edit` 触达文件的原始字节，**不参与 redact**，
-  要按文件内容本身判断）；④ 若已进过 git 历史或公开途径，**按已泄露处理**（历史不可撤回），直接轮换。
-- **变更 sidecar（#343）**：`data/changes/<task_id>/<round>/` 可能含文件原文（含密钥 / 凭据）。
+  `[redacted]`；变更 sidecar 存的是被 `write`/`edit` 与 shell 捕获触达文件的原始字节（`oversized`
+  降级条目不存内容），**不参与 redact**，要按文件内容本身判断）；④ 若已进过 git 历史或公开途径，**按已泄露处理**（历史不可撤回），直接轮换。
+- **变更 sidecar（#343、#400）**：`data/changes/<task_id>/<round>/` 可能含文件原文（含密钥 / 凭据）。
   与 `data/` 其他运行态一样**只留在本地、不入库、不打包**；任务删除与启动对账负责清理；
   排查泄露时把它和 `data/logs/`、`data/traces/` 一起检查。
 - **子进程环境**：`shell` 工具与 MCP stdio 子进程都不继承完整父环境，只拿白名单里的变量
@@ -222,3 +222,6 @@
   本机信息）。新增只读草稿发现 `POST /api/providers/discover`：表单 Key 优先、留空回退环境
   变量、两者都没有时不发 `Authorization`，不落库、不回显 Key；出站限制与已保存 Provider 的
   发现共用同一实现。§2 出站条目与 `docs/architecture.md` 的 REST / 模型配置面同步。
+- 2026-12-24（#400）：Changes 捕获面从 `write`/`edit` 扩到实际执行的 shell（单次调用前后快照、忽略目录
+  剪枝、缺失 before / 超大 / 读失败统一 `oversized` 降级）。sidecar 存储目录、只读认证 API、不返回绝对路径、
+  任务删除 / 启动对账清理均不变；不新增端点、SSE 事件或 API 字段，§1 变更 sidecar 条目措辞同步。

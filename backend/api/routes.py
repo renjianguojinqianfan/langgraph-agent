@@ -821,7 +821,7 @@ def list_task_changes(
     round_no: str | None = Query(default=None, alias="round"),
     _auth: str = Depends(verify_token),
 ) -> ApiResponse:
-    """Read-only summary of one round's write/edit net changes (#343)."""
+    """Read-only summary of one round's captured net changes (#343, #400)."""
     parsed_round = _changes_int(round_no, "round", 1)
     if _tm(request).get_task(task_id) is None:
         raise HTTPException(status_code=404, detail="task not found")

@@ -872,9 +872,10 @@ class AgentRuntime:
                 self._feed_tool_failure(state, rec)
                 continue
 
+            pending: Any = None
             try:
-                # #343: snapshot the before side only for a real write/edit
-                # dispatch; blocked and unknown tools never reach this line.
+                # #343/#400: snapshot before a real write/edit/shell dispatch;
+                # blocked and unknown tools never reach this line.
                 pending = (
                     self.changes.begin(
                         int(state.get("round_no", 1) or 1),
@@ -899,11 +900,19 @@ class AgentRuntime:
                 message = self._redact(str(exc))
                 logger.error("tool %s crashed: %s", rec["tool_name"], message)
                 result = ToolResult(success=False, error=message)
-                pending = None
+                # write/edit drop failed touches; shell already passed dispatch
+                # checks and entered run(), so commit its disk diff (#400).
+                if rec["tool_name"] != "shell":
+                    pending = None
 
-            # Capture only a successful write/edit. A failed call leaves no
-            # record at all (the store is never told a failed touch happened).
-            if pending is not None and result.success and self.changes is not None:
+            # write/edit only commit on success; a shell that actually ran may
+            # have changed files before exiting non-zero / timing out / raising,
+            # so it commits the actual disk diff for any returned verdict (#400).
+            if (
+                pending is not None
+                and self.changes is not None
+                and (result.success or rec["tool_name"] == "shell")
+            ):
                 self.changes.commit(pending)
 
             # Dispatch used the raw args; the record (SSE / trace / steps) keeps

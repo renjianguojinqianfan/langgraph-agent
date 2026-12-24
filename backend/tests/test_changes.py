@@ -1,4 +1,4 @@
-"""#343: per-round write/edit change capture, storage and review API.
+"""#343/#400: per-round write/edit/shell change capture, storage and review API.
 
 The contract is ``docs/specs/workspace-files-changes-ui.md`` §5.1–5.3. These
 tests exercise the real tool path (``AgentRuntime.tool_node`` through a
@@ -20,7 +20,11 @@ from fastapi.testclient import TestClient
 from backend.core.llm.client import LLMResponse, MockLLMClient
 from backend.main import app
 from backend.services.auth import TokenIssuer
-from backend.services.changes import ChangesRecorder, ChangesStore
+from backend.services.changes import (
+    ChangesRecorder,
+    ChangesStore,
+    PendingShellCapture,
+)
 from backend.tests.conftest import make_manager, make_settings
 
 
@@ -136,9 +140,9 @@ def test_repeated_edits_merge_into_one_net_change(tmp_path: Path) -> None:
 def test_first_touch_before_and_round_end_after_include_later_changes(tmp_path: Path) -> None:
     """The first success saves the original; finalize re-reads the current file.
 
-    A later shell write is not itself listed, but its bytes are part of the
-    touched file's round-end ``after`` — the UI must say the set is not a full
-    workspace diff.
+    An out-of-band write between tool calls is not itself listed, but its bytes
+    on an already-touched file are part of the round-end ``after`` — the UI
+    must say the set is not a full workspace diff.
     """
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -154,9 +158,9 @@ def test_first_touch_before_and_round_end_after_include_later_changes(tmp_path: 
     (ws / "f.txt").write_text("ONE\ntwo\n", encoding="utf-8")
     recorder.commit(handle)
 
-    # The agent's round ends later; an out-of-band writer (shell) appended a
-    # line in between. Finalize must include it, and the other new file must
-    # stay unlisted (pure shell writes are not captured).
+    # The agent's round ends later; an out-of-band writer outside any captured
+    # tool window appended a line in between. Finalize must include it on the
+    # already-touched file, and the other new file must stay unlisted.
     (ws / "f.txt").write_text("ONE\ntwo\nthree\n", encoding="utf-8")
     (ws / "from-shell.txt").write_text("not captured\n", encoding="utf-8")
     store.finalize_round("task-1", 1, ws)
@@ -862,3 +866,612 @@ def test_changes_path_resolves_relative_and_empty_values(tmp_path: Path) -> None
 
     default = make_isolated_settings(data_dir=str(tmp_path), changes_dir="")
     assert default.changes_path == tmp_path / "changes"
+
+
+# ── #400: shell write capture (spec §5.1 shell 快照契约) ─────────────────────
+BASH_SHELL = {"shell": "bash"}
+
+
+def _shell_call(call_id: str, command: str) -> dict[str, Any]:
+    return {
+        "id": call_id,
+        "name": "shell",
+        "arguments": {"command": command, **BASH_SHELL},
+    }
+
+
+def test_shell_new_and_overwrite_are_captured(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "f.txt").write_text("old\nkeep\n", encoding="utf-8")
+    settings, tm, task_id, task = _run_task(
+        tmp_path,
+        [
+            _shell_call(
+                "sh_1",
+                "printf '%s\\n' new keep extra > f.txt && "
+                "mkdir -p sub && printf '%s\\n' a b > sub/out.txt",
+            )
+        ],
+        ws,
+    )
+    assert task.status.value == "INTERRUPTED"
+
+    summary = tm.changes.read_round(task_id, 1)
+    assert summary["total"] == 2
+    by_path = {f["path"]: f for f in summary["files"]}
+    assert by_path["f.txt"]["status"] == "modified"
+    assert by_path["sub/out.txt"]["status"] == "added"
+
+    detail = tm.changes.read_detail(task_id, 1, by_path["f.txt"]["index"])
+    assert detail is not None
+    flat = [line for hunk in detail["hunks"] for line in hunk["lines"]]
+    assert "-old" in flat and "+new" in flat and "+extra" in flat and " keep" in flat
+
+
+def test_shell_nonzero_exit_still_records_actual_disk_changes(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings, tm, task_id, task = _run_task(
+        tmp_path,
+        [_shell_call("sh_fail", "printf 'partial\\n' > partial.txt; exit 7")],
+        ws,
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert (ws / "partial.txt").is_file()
+
+    summary = tm.changes.read_round(task_id, 1)
+    assert summary["total"] == 1
+    entry = summary["files"][0]
+    assert entry["path"] == "partial.txt"
+    assert entry["status"] == "added"
+    detail = tm.changes.read_detail(task_id, 1, entry["index"])
+    assert detail is not None
+    assert detail["hunks"][0]["lines"] == ["+partial"]
+
+
+def test_blocked_shell_is_not_recorded(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    policy = '[{"tool":"shell","pattern":"forbidden","reason":"blocked by test"}]'
+    settings, tm, task_id, task = _run_task(
+        tmp_path,
+        [_shell_call("sh_blocked", "printf 'x\\n' > forbidden.txt")],
+        ws,
+        policy_rules=policy,
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert tm.changes.read_round(task_id, 1)["total"] == 0
+    assert not (ws / "forbidden.txt").exists()
+
+
+def test_shell_delete_and_create_then_delete_semantics(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "old.txt").write_text("l1\nl2\nl3\n", encoding="utf-8")
+    settings, tm, task_id, task = _run_task(
+        tmp_path,
+        [
+            _shell_call(
+                "sh_1",
+                "printf 'tmp\\n' > ephemeral.txt && rm ephemeral.txt && "
+                "printf 'keep\\n' > later_deleted.txt",
+            ),
+            _shell_call("sh_2", "rm old.txt && rm later_deleted.txt"),
+        ],
+        ws,
+    )
+    assert task.status.value == "INTERRUPTED"
+
+    summary = tm.changes.read_round(task_id, 1)
+    by_path = {f["path"]: f for f in summary["files"]}
+    assert set(by_path) == {"old.txt", "later_deleted.txt"}
+    assert by_path["old.txt"]["status"] == "deleted"
+    assert by_path["old.txt"]["deleted"] == 3
+    assert by_path["old.txt"]["added"] == 0
+    assert by_path["later_deleted.txt"]["status"] == "deleted"
+    assert by_path["later_deleted.txt"]["added"] == 0
+    assert by_path["later_deleted.txt"]["deleted"] == 0
+
+
+def test_two_shell_and_edit_calls_merge_into_first_touch_before(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "f.txt").write_text("base\n", encoding="utf-8")
+    settings, tm, task_id, task = _run_task(
+        tmp_path,
+        [
+            _shell_call("sh_1", "printf 's1\\n' > f.txt"),
+            {
+                "id": "ed_1",
+                "name": "edit",
+                "arguments": {"path": "f.txt", "old_string": "s1", "new_string": "s2"},
+            },
+            _shell_call("sh_2", "printf 's3\\n' >> f.txt"),
+        ],
+        ws,
+    )
+    assert task.status.value == "INTERRUPTED"
+
+    summary = tm.changes.read_round(task_id, 1)
+    assert summary["total"] == 1
+    entry = summary["files"][0]
+    assert entry["path"] == "f.txt"
+    assert entry["status"] == "modified"
+    detail = tm.changes.read_detail(task_id, 1, entry["index"])
+    assert detail is not None
+    flat = [line for hunk in detail["hunks"] for line in hunk["lines"]]
+    assert "-base" in flat and "+s2" in flat and "+s3" in flat
+    assert "s1" not in "".join(flat)
+
+
+def test_shell_attribution_window_excludes_between_call_external_writes(
+    tmp_path: Path,
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    h1 = recorder.begin(1, "shell", {"command": "a"}, "sh_1")
+    assert h1 is not None
+    (ws / "a.txt").write_text("from shell 1\n", encoding="utf-8")
+    recorder.commit(h1)
+
+    # Outside any shell window (e.g. user IDE edit between two calls).
+    (ws / "ide.txt").write_text("between shells\n", encoding="utf-8")
+
+    h2 = recorder.begin(1, "shell", {"command": "b"}, "sh_2")
+    assert h2 is not None
+    (ws / "b.txt").write_text("from shell 2\n", encoding="utf-8")
+    recorder.commit(h2)
+    store.finalize_round("task-1", 1, ws)
+
+    summary = store.read_round("task-1", 1)
+    assert [f["path"] for f in summary["files"]] == ["a.txt", "b.txt"]
+
+
+def test_shell_ignored_directories_are_not_captured(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "node_modules").mkdir()
+    (ws / "node_modules" / "pre.txt").write_text("before\n", encoding="utf-8")
+    command = "; ".join(
+        [
+            "mkdir -p node_modules .venv314 .venv-custom venv dist __pycache__ .git src",
+            "printf 'x\\n' > node_modules/a.txt",
+            "printf 'changed\\n' > node_modules/pre.txt",
+            "printf 'x\\n' > .venv314/a.txt",
+            "printf 'x\\n' > .venv-custom/a.txt",
+            "printf 'x\\n' > venv/a.txt",
+            "printf 'x\\n' > dist/a.txt",
+            "printf 'x\\n' > __pycache__/a.txt",
+            "printf 'x\\n' > .git/a.txt",
+            "printf 'note\\n' > .venv-notes.txt",
+            "printf 'ok\\n' > src/ok.txt",
+        ]
+    )
+    settings, tm, task_id, task = _run_task(
+        tmp_path, [_shell_call("sh_ign", command)], ws
+    )
+    assert task.status.value == "INTERRUPTED"
+
+    summary = tm.changes.read_round(task_id, 1)
+    assert [f["path"] for f in summary["files"]] == [".venv-notes.txt", "src/ok.txt"]
+
+
+def test_shell_missing_before_and_budget_overflow_degrade_to_oversized(
+    tmp_path: Path,
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "big.txt").write_text("b" * 32, encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings, max_file_bytes=16, max_round_bytes=4096)
+    recorder = ChangesRecorder(store, "task-big", ws)
+
+    h = recorder.begin(1, "shell", {"command": "big"}, "sh_big")
+    assert h is not None
+    # After-side is tiny (< max_file_bytes): without a sticky before-side
+    # degraded flag this would render a bogus diff from an empty before.
+    (ws / "big.txt").write_text("small\n", encoding="utf-8")
+    recorder.commit(h)
+
+    summary = store.read_round("task-big", 1)
+    assert summary["total"] == 1
+    entry = summary["files"][0]
+    assert entry["oversized"] is True
+    detail = store.read_detail("task-big", 1, entry["index"])
+    assert detail is not None and detail["hunks"] == []
+
+    # Pre-read byte budget: before exceeds what the snapshot may cache, and an
+    # untouched candidate outside the budget produces no record at all.
+    (ws / "budget.txt").write_text("0123456789abcdef", encoding="utf-8")
+    (ws / "untouched.txt").write_text("0123456789abcdef", encoding="utf-8")
+    budget_store = ChangesStore(settings, max_file_bytes=1024, max_round_bytes=8)
+    budget_rec = ChangesRecorder(budget_store, "task-budget", ws)
+    h2 = budget_rec.begin(1, "shell", {"command": "budget"}, "sh_budget")
+    assert h2 is not None
+    (ws / "budget.txt").write_text("tiny\n", encoding="utf-8")
+    budget_rec.commit(h2)
+
+    summary2 = budget_store.read_round("task-budget", 1)
+    assert summary2["total"] == 1
+    assert summary2["files"][0]["path"] == "budget.txt"
+    assert summary2["files"][0]["oversized"] is True
+    b_dir = (
+        settings.changes_path
+        / "task-budget"
+        / "1"
+        / str(summary2["files"][0]["index"])
+    )
+    assert not (b_dir / "before").exists()
+    assert not (b_dir / "after").exists()
+
+
+def test_shell_capture_with_fixed_round_lands_on_parent_round(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "parent-task", ws, fixed_round=4)
+
+    h = recorder.begin(1, "shell", {"command": "sh"}, "sh_sub")
+    assert h is not None
+    (ws / "sub.txt").write_text("sub\n", encoding="utf-8")
+    recorder.commit(h)
+
+    assert store.read_round("parent-task", 1)["total"] == 0
+    assert store.read_round("parent-task", 4)["total"] == 1
+
+
+def test_shell_capture_error_never_fails_tool_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    def _boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("store exploded")
+
+    monkeypatch.setattr(ChangesStore, "record", _boom)
+    settings, tm, task_id, task = _run_task(
+        tmp_path, [_shell_call("sh_err", "printf 'ok\\n' > ok.txt")], ws
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert (ws / "ok.txt").read_text(encoding="utf-8") == "ok\n"
+    shell_tcs = [
+        tc for s in task.steps for tc in s.tool_calls if tc.tool_name == "shell"
+    ]
+    assert len(shell_tcs) == 1
+    assert shell_tcs[0].status == "success"
+    assert not shell_tcs[0].error
+
+
+def test_shell_regular_file_named_dist_and_rel_ignore_filter(tmp_path: Path) -> None:
+    from backend.services.changes_snapshot import is_ignored_shell_rel
+
+    assert is_ignored_shell_rel(".git/config") is True
+    assert is_ignored_shell_rel("nm-alias/a.js") is False
+    assert is_ignored_shell_rel(".venv-notes.txt") is False
+    assert is_ignored_shell_rel("dist") is False
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings, tm, task_id, task = _run_task(
+        tmp_path, [_shell_call("sh_dist", "printf 'file\\n' > dist")], ws
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert [f["path"] for f in tm.changes.read_round(task_id, 1)["files"]] == ["dist"]
+
+
+def test_shell_symlink_into_ignored_dir_does_not_bypass_ignore(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    from backend.services.changes_snapshot import is_ignored_shell_rel
+
+    assert is_ignored_shell_rel(".git/config") is True
+    assert is_ignored_shell_rel("node_modules/pkg/a.js") is True
+    assert is_ignored_shell_rel("venv/lib/x.py") is True
+    assert is_ignored_shell_rel(".venv314/lib/x.py") is True
+    assert is_ignored_shell_rel("src/ok.py") is False
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "node_modules").mkdir()
+    (ws / "node_modules" / "real.js").write_text("v1\n", encoding="utf-8")
+    try:
+        os.symlink(ws / "node_modules", ws / "nm-alias", target_is_directory=True)
+        os.symlink(
+            ws / "node_modules" / "real.js", ws / "alias.js", target_is_directory=False
+        )
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation unavailable on this host: {exc}")
+
+    store = ChangesStore(make_settings(tmp_path))
+    recorder = ChangesRecorder(store, "t", ws)
+    h = recorder.begin(1, "shell", {"command": "x"}, "sh_1")
+    assert h is not None
+    (ws / "node_modules" / "real.js").write_text("v2\n", encoding="utf-8")
+    recorder.commit(h)
+
+    assert store.read_round("t", 1)["total"] == 0
+
+
+def test_shell_workspace_rename_does_not_fabricate_deletions(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.txt").write_text("one\ntwo\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    # Case 1: previously captured edit stays intact when shell later moves ws.
+    edit = recorder.begin(1, "edit", {"path": "a.txt"}, "ed_1")
+    assert edit is not None
+    (ws / "a.txt").write_text("ONE\ntwo\n", encoding="utf-8")
+    recorder.commit(edit)
+    captured_before = store.read_round("task-1", 1)
+    detail_before = store.read_detail(
+        "task-1", 1, store.read_round("task-1", 1)["files"][0]["index"]
+    )
+
+    h = recorder.begin(1, "shell", {"command": "mv"}, "sh_1")
+    assert h is not None
+    ws.rename(tmp_path / "moved")
+    recorder.commit(h)
+    store.finalize_round("task-1", 1, tmp_path / "ws")
+
+    assert store.read_round("task-1", 1) == captured_before
+    assert (
+        store.read_detail("task-1", 1, captured_before["files"][0]["index"])
+        == detail_before
+    )
+
+    # Case 2: uncaptured pre-existing file in a moved workspace is never
+    # emitted as a mass "deleted".
+    ws2 = tmp_path / "ws2"
+    ws2.mkdir()
+    (ws2 / "b.txt").write_text("b1\nb2\n", encoding="utf-8")
+    rec2 = ChangesRecorder(store, "task-2", ws2)
+    h2 = rec2.begin(1, "shell", {"command": "mv"}, "sh_2")
+    assert h2 is not None
+    ws2.rename(tmp_path / "moved2")
+    rec2.commit(h2)
+    store.finalize_round("task-2", 1, ws2)
+    assert store.read_round("task-2", 1)["total"] == 0
+
+
+def test_shell_unreadable_after_degrades_instead_of_deleting_or_dropping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "f.txt").write_text("old\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    h = recorder.begin(1, "shell", {"command": "write"}, "sh_1")
+    assert h is not None
+    (ws / "f.txt").write_text("new\n", encoding="utf-8")
+    (ws / "created.txt").write_text("created\n", encoding="utf-8")
+
+    real_read = Path.read_bytes
+
+    def _locked_read(self: Path) -> bytes:
+        if self.name in ("f.txt", "created.txt"):
+            raise OSError("simulated lock / permission error")
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _locked_read)
+    recorder.commit(h)
+    monkeypatch.undo()
+
+    summary = store.read_round("task-1", 1)
+    by_path = {f["path"]: f for f in summary["files"]}
+    assert set(by_path) == {"created.txt", "f.txt"}
+    assert by_path["f.txt"]["status"] == "modified"
+    assert by_path["created.txt"]["status"] == "added"
+    assert by_path["f.txt"]["oversized"] is True
+    assert by_path["created.txt"]["oversized"] is True
+
+    # Readable again by round end: status stays modified and sticky oversized
+    # keeps it degraded (no diff body), per spec §5.1 item 3.
+    store.finalize_round("task-1", 1, ws)
+    finalized = {f["path"]: f for f in store.read_round("task-1", 1)["files"]}
+    assert finalized["f.txt"]["status"] == "modified"
+    assert finalized["f.txt"]["oversized"] is True
+
+
+def test_shell_timeout_still_records_partial_disk_changes(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings, tm, task_id, task = _run_task(
+        tmp_path,
+        [
+            {
+                "id": "sh_to",
+                "name": "shell",
+                "arguments": {
+                    "command": "printf 'slow\\n' > slow.txt; sleep 5",
+                    "shell": "bash",
+                    "timeout": 1,
+                },
+            }
+        ],
+        ws,
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert (ws / "slow.txt").is_file()
+    shell_tcs = [
+        tc for s in task.steps for tc in s.tool_calls if tc.tool_name == "shell"
+    ]
+    assert len(shell_tcs) == 1
+    assert shell_tcs[0].status == "failed"
+    assert "command timed out after 1s" in (shell_tcs[0].error or "")
+    summary = tm.changes.read_round(task_id, 1)
+    assert [f["path"] for f in summary["files"]] == ["slow.txt"]
+    assert summary["files"][0]["status"] == "added"
+
+
+def test_shell_python_exception_still_records_disk_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 4: entered tool.run counts as executed even if it raises."""
+    from backend.core.tools.shell import ShellTool
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    def _explode(self: Any, **kwargs: Any) -> Any:
+        (ws / "crashed.txt").write_text("partial\n", encoding="utf-8")
+        raise RuntimeError("tool crashed without returning a result")
+
+    monkeypatch.setattr(ShellTool, "run", _explode)
+    settings, tm, task_id, task = _run_task(
+        tmp_path, [_shell_call("sh_boom", "ignored")], ws
+    )
+    assert task.status.value == "INTERRUPTED"
+    shell_tcs = [
+        tc for s in task.steps for tc in s.tool_calls if tc.tool_name == "shell"
+    ]
+    assert len(shell_tcs) == 1 and shell_tcs[0].status == "failed"
+    assert "tool crashed" in (shell_tcs[0].error or "")
+    summary = tm.changes.read_round(task_id, 1)
+    assert summary["total"] == 1
+    assert summary["files"][0]["path"] == "crashed.txt"
+    assert summary["files"][0]["status"] == "added"
+
+
+def test_second_shell_missing_before_bytes_reuses_stored_first_touch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "z.txt").write_text("old\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    h1 = recorder.begin(1, "shell", {"command": "1"}, "sh_1")
+    assert h1 is not None
+    (ws / "z.txt").write_text("new\n", encoding="utf-8")
+    recorder.commit(h1)
+    first_summary = store.read_round("task-1", 1)
+    assert first_summary["total"] == 1
+    assert first_summary["files"][0]["oversized"] is False
+
+    real_read = Path.read_bytes
+    state = {"fail": False}
+
+    def _maybe_fail(self: Path) -> bytes:
+        if state["fail"] and self.name == "z.txt":
+            raise OSError("transient pre-snapshot read lock")
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _maybe_fail)
+    state["fail"] = True
+    h2 = recorder.begin(1, "shell", {"command": "2"}, "sh_2")
+    state["fail"] = False
+    assert isinstance(h2, PendingShellCapture) and "z.txt" in h2.signatures
+    assert "z.txt" not in h2.before_bytes
+    (ws / "z.txt").write_text("v3\n", encoding="utf-8")
+    recorder.commit(h2)
+
+    summary = store.read_round("task-1", 1)
+    assert summary["total"] == 1
+    entry = summary["files"][0]
+    assert entry["status"] == "modified"
+    assert entry["oversized"] is False
+    detail = store.read_detail("task-1", 1, entry["index"])
+    assert detail is not None
+    flat = [line for hunk in detail["hunks"] for line in hunk["lines"]]
+    assert "-old" in flat and "+v3" in flat and "-new" not in flat
+
+    rec_dir = (
+        settings.changes_path / "task-1" / "1" / str(entry["index"])
+    )
+    assert (rec_dir / "before").read_text(encoding="utf-8") == "old\n"
+    assert (rec_dir / "after").read_text(encoding="utf-8") == "v3\n"
+
+
+def test_shell_incomplete_pre_walk_skips_unseen_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.services import changes_snapshot
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "missed.txt").write_text("before\n", encoding="utf-8")
+    (ws / "keep.txt").write_text("a\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    real_collect = changes_snapshot._collect_shell_files
+    state = {"incomplete": False}
+
+    def _collect(root: Path):
+        collected, complete = real_collect(root)
+        if state["incomplete"]:
+            collected.pop("missed.txt", None)
+            return collected, False
+        return collected, complete
+
+    monkeypatch.setattr(changes_snapshot, "_collect_shell_files", _collect)
+    state["incomplete"] = True
+    h = recorder.begin(1, "shell", {"command": "x"}, "sh_1")
+    state["incomplete"] = False
+    assert isinstance(h, PendingShellCapture) and h.pre_complete is False
+    assert "missed.txt" not in h.signatures and "keep.txt" in h.signatures
+
+    (ws / "missed.txt").write_text("after\n", encoding="utf-8")
+    (ws / "brand_new.txt").write_text("new\n", encoding="utf-8")
+    (ws / "keep.txt").write_text("b\n", encoding="utf-8")
+    recorder.commit(h)
+
+    summary = store.read_round("task-1", 1)
+    assert [f["path"] for f in summary["files"]] == ["keep.txt"]
+
+
+def test_shell_binary_change_and_oversized_delete(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "bin.dat").write_bytes(b"a\x00b\n")
+    (ws / "huge.txt").write_bytes(b"h" * 64)
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings, max_file_bytes=8)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    h = recorder.begin(1, "shell", {"command": "x"}, "sh_1")
+    assert h is not None
+    (ws / "bin.dat").write_bytes(b"c\x00d\n")
+    (ws / "huge.txt").unlink()
+    recorder.commit(h)
+
+    summary = store.read_round("task-1", 1)
+    by_path = {f["path"]: f for f in summary["files"]}
+    assert by_path["bin.dat"]["binary"] is True
+    assert by_path["huge.txt"]["status"] == "deleted"
+    assert by_path["huge.txt"]["oversized"] is True
+    detail_bin = store.read_detail("task-1", 1, by_path["bin.dat"]["index"])
+    detail_del = store.read_detail("task-1", 1, by_path["huge.txt"]["index"])
+    assert detail_bin is not None and detail_bin["hunks"] == []
+    assert detail_del is not None and detail_del["hunks"] == []
+
+
+def test_plan_mode_shell_refusal_is_not_recorded(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings = make_settings(tmp_path)
+    mock = MockLLMClient(tool_calls=[_shell_call("sh_plan", "printf 'x\\n' > p.txt")], final_answer="plan")
+    tm = make_manager(settings, mock)
+    task_id = tm.create_task("plan", "plan only", mode="plan", workspace=str(ws))
+    task = _wait(tm, task_id)
+    assert task is not None and task.status.value == "INTERRUPTED"
+    assert tm.changes.read_round(task_id, 1)["total"] == 0
+    assert not (ws / "p.txt").exists()
