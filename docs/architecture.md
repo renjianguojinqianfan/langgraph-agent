@@ -259,7 +259,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 - **被规则当场拒的调用**走第三形状（ADR 0008 决策 6）：对话面 `{"block": true, "reason": ...}`，记录面 `status:"skipped"` + 理由在 `error`（「不许做」与「做失败了」分得开）。
 - **死进程收尾的调用**也记 `status:"skipped"`（启动对账 / 终态写入把遗留 `pending` 收口），`error` 写中断说明；收尾本身不写对话面。续跑时 `agent` 入口的悬空清扫会给它补一条 `role:"tool"` 回答（#317）。
 - **只执行一次**：工具调用无自动重试、无熔断（ADR 0003 已退役）；失败原因原样回给模型。
-- **任务级异常**：节点级异常被 `TaskManager` 捕获并发布 `task_failed`（`status=FAILED`）。
+- **任务级异常**：节点级异常被 `TaskManager` 捕获并发布 `task_failed`（`status=FAILED`）。所有终态写入（`_finalize_terminal` 与 worker 崩溃兜底）统一**先发布终态事件、后落盘终态状态**，轮询 `get_task()` 不会先于事件看到终态（#402）。
 
 ---
 

@@ -167,6 +167,45 @@ def test_a_crashed_round_is_failed_and_announced_the_same_way(
     assert_no_in_flight(tm.get_task(task_id))
 
 
+@pytest.mark.parametrize("entry", ["run", "resume", "continuation"])
+def test_crash_publishes_task_failed_before_failed_status_is_persisted(
+    tmp_path: Path, monkeypatch, entry: str
+) -> None:
+    """#402: crash fallback obeys _finalize_terminal's order contract — an
+    observer polling get_task() must never see FAILED before task_failed."""
+    settings = make_settings(tmp_path, checkpoint_enabled=True)
+    tm = make_manager(settings, MockLLMClient(final_answer="ok"))
+    seen: list[bool] = []
+    real_mutate = tm._mutate_task
+
+    def spy_mutate(task, *, changes, strict):
+        result = real_mutate(task, changes=changes, strict=strict)
+        if changes.get("status") == TaskStatus.FAILED:
+            seen.append("task_failed" in _event_types(tm, task.id))
+        return result
+
+    monkeypatch.setattr(tm, "_mutate_task", spy_mutate)
+
+    def boom(task, final):
+        raise RuntimeError("boom after the round")
+
+    if entry == "run":
+        monkeypatch.setattr(tm, "_finalize_terminal", boom)
+        task_id = tm.create_task(title="s3-order", user_input="hi")
+    else:
+        task_id = tm.create_task(title="s3-order", user_input="hi")
+        _wait_parked(tm, task_id)
+        monkeypatch.setattr(tm, "_finalize_terminal", boom)
+        if entry == "resume":
+            tm.resume(task_id)
+        else:
+            tm.send_message(task_id, "again")
+
+    task = _wait_parked(tm, task_id)
+    assert task is not None and task.status == TaskStatus.FAILED
+    assert seen == [True]
+
+
 # ── admission: join a worker that will not quit ────────────────────────────
 @pytest.mark.parametrize("entry", ["resume", "send_message"])
 def test_an_unwinding_worker_keeps_the_next_round_out(tmp_path: Path, entry: str) -> None:
