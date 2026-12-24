@@ -1544,6 +1544,40 @@ class TaskManager:
             message = self.redact(str(exc))
             logger.error("%s crashed for task %s: %s", entry, task_id, message)
             task = self.persistence.load_task(task_id)
+            active = self._active_states.get(task_id)
+            active_round = int(active.get("round_no", 0) or 0) if active else 0
+            active_step = (int(active.get("step_index", 0) or 0) or None) if active else None
+            if task is not None:
+                # #343: the round died here; settle its sidecars best-effort
+                # before publishing so sidecar IO never sits between the
+                # status becoming visible and its event (#402).
+                try:
+                    self.changes.finalize_round(
+                        task.id,
+                        active_round or self._round_number(task),
+                        Path(task.workspace),
+                    )
+                except Exception:
+                    logger.warning(
+                        "changes finalize failed after crash for %s", task.id, exc_info=True
+                    )
+            # #402: same contract as _finalize_terminal — publish task_failed
+            # BEFORE persisting FAILED so a poller of get_task() never sees the
+            # terminal status ahead of its event. Payload revision fields only
+            # read task.steps / task.plan_version, untouched by _mutate_task.
+            self.event_bus.publish(
+                task_id,
+                "task_failed",
+                {
+                    "task_id": task_id,
+                    "error": message,
+                    **self._task_event_revision(
+                        task,
+                        round_no=active_round or None,
+                        step=active_step,
+                    ),
+                },
+            )
             if task is not None:
                 self._mutate_task(
                     task,
@@ -1559,34 +1593,6 @@ class TaskManager:
                     },
                     strict=False,
                 )
-            active = self._active_states.get(task_id)
-            active_round = int(active.get("round_no", 0) or 0) if active else 0
-            active_step = (int(active.get("step_index", 0) or 0) or None) if active else None
-            if task is not None:
-                # #343: the round died here; settle its sidecars best-effort.
-                try:
-                    self.changes.finalize_round(
-                        task.id,
-                        active_round or self._round_number(task),
-                        Path(task.workspace),
-                    )
-                except Exception:
-                    logger.warning(
-                        "changes finalize failed after crash for %s", task.id, exc_info=True
-                    )
-            self.event_bus.publish(
-                task_id,
-                "task_failed",
-                {
-                    "task_id": task_id,
-                    "error": message,
-                    **self._task_event_revision(
-                        task,
-                        round_no=active_round or None,
-                        step=active_step,
-                    ),
-                },
-            )
         finally:
             self._active_states.pop(task_id, None)
             self._threads.pop(task_id, None)
