@@ -872,6 +872,7 @@ class AgentRuntime:
                 self._feed_tool_failure(state, rec)
                 continue
 
+            pending: Any = None
             try:
                 # #343/#400: snapshot before a real write/edit/shell dispatch;
                 # blocked and unknown tools never reach this line.
