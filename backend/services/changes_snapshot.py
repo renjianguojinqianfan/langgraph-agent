@@ -129,15 +129,18 @@ def _collect_shell_files(root: Path) -> tuple[Dict[str, Path], bool]:
 
 def read_before_snapshot(
     root: Path, *, max_file_bytes: int, byte_budget: int
-) -> tuple[Dict[str, Signature], Dict[str, bytes]]:
-    """Pre-shell ``(signatures, before_bytes)`` in sorted-path budget order.
+) -> tuple[Dict[str, Signature], Dict[str, bytes], bool]:
+    """Pre-shell ``(signatures, before_bytes, pre_complete)`` in sorted order.
 
     Only files of ``size <= max_file_bytes`` within ``byte_budget`` have their
     bytes cached; a file that changed while its bytes were being read keeps the
     post-read signature and NO cached bytes so callers degrade to ``oversized``
-    instead of pairing new bytes with a stale signature.
+    instead of pairing new bytes with a stale signature. ``pre_complete`` is
+    False when traversal or a non-ENOENT ``stat`` failed — callers must then
+    not read missing entries as files newly created by the shell.
     """
-    files, _complete = _collect_shell_files(root)
+    files, complete = _collect_shell_files(root)
+    pre_complete = complete
     signatures: Dict[str, Signature] = {}
     before_bytes: Dict[str, bytes] = {}
     used = 0
@@ -145,7 +148,10 @@ def read_before_snapshot(
         path = files[rel]
         try:
             st1 = path.stat()
+        except FileNotFoundError:
+            continue
         except OSError:
+            pre_complete = False
             continue
         if not stat.S_ISREG(st1.st_mode):
             continue
@@ -156,6 +162,8 @@ def read_before_snapshot(
         try:
             data = path.read_bytes()
             st2 = path.stat()
+        except FileNotFoundError:
+            continue
         except OSError:
             continue
         if (
@@ -166,7 +174,7 @@ def read_before_snapshot(
             used += len(data)
         else:
             signatures[rel] = (st2.st_size, st2.st_mtime_ns)
-    return signatures, before_bytes
+    return signatures, before_bytes, pre_complete
 
 
 def read_post_signatures(root: Path) -> tuple[Dict[str, Signature], bool]:

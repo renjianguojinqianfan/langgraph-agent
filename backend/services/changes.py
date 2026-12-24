@@ -126,6 +126,7 @@ class PendingShellCapture:
     tool_call_id: str
     signatures: Dict[str, Signature]
     before_bytes: Dict[str, bytes]
+    pre_complete: bool
 
 
 class ChangesStore:
@@ -384,7 +385,14 @@ class ChangesStore:
                 before=before,
                 after=after,
                 binary=binary,
-                oversized=oversized or before_oversized or after_oversized,
+                # ``before`` above may already be restored from the stored
+                # first-touch sidecar; only degrade on before_oversized when
+                # those effective bytes are actually absent.
+                oversized=(
+                    oversized
+                    or (before_oversized and before_existed and before is None)
+                    or after_oversized
+                ),
                 round_budget_used=self._round_bytes.get(key, 0) - prev_own,
             )
             meta = {
@@ -712,7 +720,7 @@ class ChangesRecorder:
             round_no = self.fixed_round
         if tool_name == "shell":
             try:
-                signatures, before_bytes = read_before_snapshot(
+                signatures, before_bytes, pre_complete = read_before_snapshot(
                     self.workspace,
                     max_file_bytes=self.store.max_file_bytes,
                     byte_budget=self.store.max_round_bytes,
@@ -725,6 +733,7 @@ class ChangesRecorder:
                 tool_call_id=tool_call_id,
                 signatures=signatures,
                 before_bytes=before_bytes,
+                pre_complete=pre_complete,
             )
         if tool_name not in ("write", "edit"):
             return None
@@ -810,6 +819,9 @@ class ChangesRecorder:
             if not _is_safe_rel_path(rel):
                 continue
             before_existed = rel in pre_sigs
+            if not before_existed and not pending.pre_complete:
+                # Pre walk missed entries: cannot prove this is a new file.
+                continue
             before = pending.before_bytes.get(rel)
             before_oversized = before_existed and before is None
             if rel not in post_sigs:

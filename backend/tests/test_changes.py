@@ -20,7 +20,11 @@ from fastapi.testclient import TestClient
 from backend.core.llm.client import LLMResponse, MockLLMClient
 from backend.main import app
 from backend.services.auth import TokenIssuer
-from backend.services.changes import ChangesRecorder, ChangesStore
+from backend.services.changes import (
+    ChangesRecorder,
+    ChangesStore,
+    PendingShellCapture,
+)
 from backend.tests.conftest import make_manager, make_settings
 
 
@@ -1096,6 +1100,14 @@ def test_shell_missing_before_and_budget_overflow_degrade_to_oversized(
     assert summary2["total"] == 1
     assert summary2["files"][0]["path"] == "budget.txt"
     assert summary2["files"][0]["oversized"] is True
+    b_dir = (
+        settings.changes_path
+        / "task-budget"
+        / "1"
+        / str(summary2["files"][0]["index"])
+    )
+    assert not (b_dir / "before").exists()
+    assert not (b_dir / "after").exists()
 
 
 def test_shell_capture_with_fixed_round_lands_on_parent_round(tmp_path: Path) -> None:
@@ -1129,6 +1141,12 @@ def test_shell_capture_error_never_fails_tool_call(
     )
     assert task.status.value == "INTERRUPTED"
     assert (ws / "ok.txt").read_text(encoding="utf-8") == "ok\n"
+    shell_tcs = [
+        tc for s in task.steps for tc in s.tool_calls if tc.tool_name == "shell"
+    ]
+    assert len(shell_tcs) == 1
+    assert shell_tcs[0].status == "success"
+    assert not shell_tcs[0].error
 
 
 def test_shell_regular_file_named_dist_and_rel_ignore_filter(tmp_path: Path) -> None:
@@ -1289,14 +1307,21 @@ def test_shell_timeout_still_records_partial_disk_changes(tmp_path: Path) -> Non
     )
     assert task.status.value == "INTERRUPTED"
     assert (ws / "slow.txt").is_file()
+    shell_tcs = [
+        tc for s in task.steps for tc in s.tool_calls if tc.tool_name == "shell"
+    ]
+    assert len(shell_tcs) == 1
+    assert shell_tcs[0].status == "failed"
+    assert "command timed out after 1s" in (shell_tcs[0].error or "")
     summary = tm.changes.read_round(task_id, 1)
     assert [f["path"] for f in summary["files"]] == ["slow.txt"]
     assert summary["files"][0]["status"] == "added"
 
 
-def test_shell_python_exception_is_not_recorded(
+def test_shell_python_exception_still_records_disk_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Contract 4: entered tool.run counts as executed even if it raises."""
     from backend.core.tools.shell import ShellTool
 
     ws = tmp_path / "ws"
@@ -1311,7 +1336,132 @@ def test_shell_python_exception_is_not_recorded(
         tmp_path, [_shell_call("sh_boom", "ignored")], ws
     )
     assert task.status.value == "INTERRUPTED"
-    assert tm.changes.read_round(task_id, 1)["total"] == 0
+    shell_tcs = [
+        tc for s in task.steps for tc in s.tool_calls if tc.tool_name == "shell"
+    ]
+    assert len(shell_tcs) == 1 and shell_tcs[0].status == "failed"
+    assert "tool crashed" in (shell_tcs[0].error or "")
+    summary = tm.changes.read_round(task_id, 1)
+    assert summary["total"] == 1
+    assert summary["files"][0]["path"] == "crashed.txt"
+    assert summary["files"][0]["status"] == "added"
+
+
+def test_second_shell_missing_before_bytes_reuses_stored_first_touch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "z.txt").write_text("old\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    h1 = recorder.begin(1, "shell", {"command": "1"}, "sh_1")
+    assert h1 is not None
+    (ws / "z.txt").write_text("new\n", encoding="utf-8")
+    recorder.commit(h1)
+    first_summary = store.read_round("task-1", 1)
+    assert first_summary["total"] == 1
+    assert first_summary["files"][0]["oversized"] is False
+
+    real_read = Path.read_bytes
+    state = {"fail": False}
+
+    def _maybe_fail(self: Path) -> bytes:
+        if state["fail"] and self.name == "z.txt":
+            raise OSError("transient pre-snapshot read lock")
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _maybe_fail)
+    state["fail"] = True
+    h2 = recorder.begin(1, "shell", {"command": "2"}, "sh_2")
+    state["fail"] = False
+    assert isinstance(h2, PendingShellCapture) and "z.txt" in h2.signatures
+    assert "z.txt" not in h2.before_bytes
+    (ws / "z.txt").write_text("v3\n", encoding="utf-8")
+    recorder.commit(h2)
+
+    summary = store.read_round("task-1", 1)
+    assert summary["total"] == 1
+    entry = summary["files"][0]
+    assert entry["status"] == "modified"
+    assert entry["oversized"] is False
+    detail = store.read_detail("task-1", 1, entry["index"])
+    assert detail is not None
+    flat = [line for hunk in detail["hunks"] for line in hunk["lines"]]
+    assert "-old" in flat and "+v3" in flat and "-new" not in flat
+
+    rec_dir = (
+        settings.changes_path / "task-1" / "1" / str(entry["index"])
+    )
+    assert (rec_dir / "before").read_text(encoding="utf-8") == "old\n"
+    assert (rec_dir / "after").read_text(encoding="utf-8") == "v3\n"
+
+
+def test_shell_incomplete_pre_walk_skips_unseen_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.services import changes_snapshot
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "missed.txt").write_text("before\n", encoding="utf-8")
+    (ws / "keep.txt").write_text("a\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    real_collect = changes_snapshot._collect_shell_files
+    state = {"incomplete": False}
+
+    def _collect(root: Path):
+        collected, complete = real_collect(root)
+        if state["incomplete"]:
+            collected.pop("missed.txt", None)
+            return collected, False
+        return collected, complete
+
+    monkeypatch.setattr(changes_snapshot, "_collect_shell_files", _collect)
+    state["incomplete"] = True
+    h = recorder.begin(1, "shell", {"command": "x"}, "sh_1")
+    state["incomplete"] = False
+    assert isinstance(h, PendingShellCapture) and h.pre_complete is False
+    assert "missed.txt" not in h.signatures and "keep.txt" in h.signatures
+
+    (ws / "missed.txt").write_text("after\n", encoding="utf-8")
+    (ws / "brand_new.txt").write_text("new\n", encoding="utf-8")
+    (ws / "keep.txt").write_text("b\n", encoding="utf-8")
+    recorder.commit(h)
+
+    summary = store.read_round("task-1", 1)
+    assert [f["path"] for f in summary["files"]] == ["keep.txt"]
+
+
+def test_shell_binary_change_and_oversized_delete(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "bin.dat").write_bytes(b"a\x00b\n")
+    (ws / "huge.txt").write_bytes(b"h" * 64)
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings, max_file_bytes=8)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    h = recorder.begin(1, "shell", {"command": "x"}, "sh_1")
+    assert h is not None
+    (ws / "bin.dat").write_bytes(b"c\x00d\n")
+    (ws / "huge.txt").unlink()
+    recorder.commit(h)
+
+    summary = store.read_round("task-1", 1)
+    by_path = {f["path"]: f for f in summary["files"]}
+    assert by_path["bin.dat"]["binary"] is True
+    assert by_path["huge.txt"]["status"] == "deleted"
+    assert by_path["huge.txt"]["oversized"] is True
+    detail_bin = store.read_detail("task-1", 1, by_path["bin.dat"]["index"])
+    detail_del = store.read_detail("task-1", 1, by_path["huge.txt"]["index"])
+    assert detail_bin is not None and detail_bin["hunks"] == []
+    assert detail_del is not None and detail_del["hunks"] == []
 
 
 def test_plan_mode_shell_refusal_is_not_recorded(tmp_path: Path) -> None:
