@@ -13,7 +13,7 @@
 | 面 | 票 | 职责 |
 |---|---|---|
 | **Files** | #341 树、#344 预览、#346 浮动树 | 浏览任务工作区的全部文件；只读；树 + 代码 / Markdown / 图片预览 |
-| **Changes** | #343 | 审阅**每个 round** 由 `write`/`edit` 产生的净变更；本轮尾部卡 + review tab |
+| **Changes** | #343（+ #400 shell） | 审阅**每个 round** 由 `write`/`edit`/`shell` 捕获产生的净变更；本轮尾部卡 + review tab |
 | **Input** | #342 命令、#345 技能 | `/` 命令菜单与技能唤起；不做 `@file` |
 
 420px 右栏：Files 先做 A（树 tab + 预览 tab），目标 C 是 #346 的浮动树；Changes 卡在**本轮对话尾部**，review tab 在右栏。**任何一面都不做硬分栏。**
@@ -21,7 +21,7 @@
 ## 2. 术语
 
 - **round**：1-based 对话轮次，沿用 `round_no` / `StepRecord.round`。本仓库**不使用 dsh 的 turn 作为领域词**；票面/API/UI 统一写 round。
-- **change**：某个 task 在某个 round 内，由 `write`/`edit` 触达的文件的净变更。不是 git diff，也不是工作区全局 diff。
+- **change**：某个 task 在某个 round 内，由捕获范围内的 `write`/`edit`/`shell` 调用触达的文件的净变更。不是 git diff，也不是工作区全局 diff。
 - **reviewed**：前端会话内的"已看过"标记，不持久化、不上传、不改变文件。
 - **Files / Changes**：两个独立面；Files 是浏览，Changes 是审阅，不能合成一个树。
 
@@ -47,18 +47,24 @@
 - **Markdown（`.md` / `.markdown`）**：默认渲染预览，可切「源码」；切换文件 / 离开页签后回到默认渲染，同一文件内重渲染（轮询等）保留当前选择。源码视图沿用行号 + Shiki markdown 高亮。渲染复用 `lib/markdown`（`skipHtml`、无 `rehype-raw`，不执行原始 HTML / 内联脚本）；链接显式口径：仅 `http(s)` / `mailto` 渲染为外链（新标签页 + `noopener noreferrer`），相对路径、锚点、协议相对与其它 scheme 保持纯文本；Markdown 图片只允许 `http(s)`。两份视图共用 200KB 后端截断与 2000 行上限及提示。
 - **图片**：支持后端 `mimetypes` 能给出 `image/*` 且浏览器可解码的常见格式：`png / jpg / jpeg / gif / webp / svg / bmp / ico / avif`。图片为二进制，不走文本预览（否则 415），改用现有认证下载端点 `GET /files/download` 读 blob，本地 object URL 展示并在切换 / 卸载时 revoke；不改后端 API。客户端上限 10MB，读取时分块累计计数（无 `Content-Length` 也在超过上限时中止）；超限、解码失败、空文件给可读回退 + 下载入口。`svg` 只经 `<img>` 渲染（不内联、不执行脚本、不加载外部资源）；`tif / tiff / heic / heif / psd` 给「不支持预览」回退 + 下载。
 - **其余类型**：保持既有行号 + 高亮代码 / 纯文本、200KB / 2000 行上限、空文件与按 HTTP 状态分行的失败态。
-- **不做**：PDF / Office 预览；编辑 / 保存；Monaco；`@file`；shell 写入进 Changes（另票）。
+- **不做**：PDF / Office 预览；编辑 / 保存；Monaco；`@file`。（shell 写入进 Changes 已由 #400 纳入 §5.1，不再是预览增强票的不做项。）
 
 ## 5. Changes 契约（#343）
 
 ### 5.1 捕获
 
-- 只捕获 **`write` / `edit` 成功执行的工具调用**；blocked/failed 不记录。
-- 每个 `(task_id, round, path)` 在**本轮第一次成功触碰前**保存 `before`（若之前不存在则标记 added），每次成功变更后更新 `after`；round 结束（停下/出错/完成）时 finalize。
-- 纯 shell 写入不列；被 `write`/`edit` 触达的路径，round 末的 `after` 可能包含其后 shell 改动——UI/文档要说明「变更集不是完整工作区 diff」。
-- 当前文件工具没有 delete/rename：**deleted 状态保留在 API/类型中，但当前不会产生**；不要把它写成已支持。
-- 同一文件在本轮多次写入合并成一张净变更；文件在 round 中途被 shell 删除且后续无 after 时，按 `deleted` 保留：已有 `before` 计删除行数，本轮创建后又删除记 0/0。**实现不产生 `missing`**——工作区缺失 / 改名不当作删除证据，保留最后一次 round 末记录；不允许静默丢记录。
-- **归属**：记在触发该工具调用的 Task 上；子代理若以独立 Task 运行则各自记录，父任务不合并；两个任务共享工作区时，各自记录自己的 before/after，不承诺全局一致。
+- **捕获来源**：
+  - `write` / `edit`：只捕获**成功执行**的工具调用；blocked / failed 不记录。
+  - `shell`（#400，2026-12-24 拍板）：捕获**实际进入工具执行**的 shell 调用——包括 exit code 非零、超时、被停止，按调用前后磁盘快照的实际净变更记录（shell 中途失败常已改一半文件，不记会让工作区被改了却在 Changes 里不可见）。在派发前被拒绝的调用（危险动作钩子 block、计划模式档外拒绝、未知工具、工具未返回结果的 Python 异常）一律不记录。
+- **首触 before 与合并**：每个 `(task_id, round, path)` 在本轮第一次被捕获前保存 `before`（若之前不存在则 `had_before=false`），每次捕获更新 `after`；同一文件在本轮被 `write` / `edit` / `shell` 以任意顺序多次触碰，合并成一张净变更；round 结束（停下/出错/完成）时 `finalize_round` 重读当前磁盘内容结算。被捕获过的路径，round 末的 `after` 可能包含捕获窗口之外的改动——UI/文档要说明「变更集不是完整工作区 diff」。
+- **shell 快照契约（#400）**：
+  1. **归因窗口**：按**单次 shell 调用前后**快照比对，只记录两次快照之间签名 `(size, mtime_ns)` 或存在性发生变化的文件，不做整轮首尾快照。两次 shell 之间外部写入（如用户 IDE 手改）不归因进 shell 捕获。shell 返回后才写入的后台驻留子进程、以及 shell 进程退出后才落盘的写入，不在该次窗口内持续追踪。
+  2. **非 git 工作区与忽略集**：不依赖 `git diff` / `git ls-files`，非 git 目录与 git 仓库走同一套目录遍历。遍历时按目录名剪枝：精确名 `.git`、`node_modules`、`dist`、`__pycache__`，以及前缀 `.venv`（覆盖 `.venv`、`.venv314` 等）；`.git` 同名文件（worktree gitfile）同样不列。本忽略集只作用于 Changes 的 shell 快照，**不改** Files 树 / `glob` / `grep` 的枚举与 `.gitignore` 语义（`workspace_files.py` 不动）。目录链接 / Windows junction 只有解析后仍在 workspace 根内且真实目录未访问过才进入（防越界、防环）；文件解析后也必须落在根内。API 只回 task 相对 POSIX 路径，过 `_is_safe_rel_path` 与 `resolve_in_workspace`。
+  3. **before 字节与预算**：shell 前记录候选文件的 `(size, mtime_ns)`；只对 `size <= maxFileBytes`（2 MiB）且本轮快照累计已读字节不超过预读预算（默认 = `maxRoundBytes`，64 MiB）的文件暂存 `before` 字节。调用后签名未变的文件跳过，不重读也不记录。发生变更但缺可用 `before` 字节的文件（调用前就超过 `maxFileBytes`、超预读预算或读取失败）以 `oversized: true` 降级记录，不存内容 sidecar、不计算 diff；`after` 超 `maxFileBytes`、binary、单轮已存字节超 `maxRoundBytes` 沿用 §5.2 既有规则。**不新增 API 字段**，超限/降级统一复用 `oversized`。
+  4. **shell 失败与删除**：见上「捕获来源」——shell 失败仍按磁盘结果记。shell 删除的、调用前已存在的文件按 `deleted` 保留并计 `before` 删除行数；本轮创建后又在后续 shell 删除记 `deleted` 0/0；**单次 shell 内新建又删除**净变更为零，不产出记录。
+- `write` / `edit` 文件工具本身仍没有 delete/rename；`deleted` 状态由 shell 删除或 `finalize_round` 发现已捕获路径在 round 末缺失产生。
+- **不产生 `missing`**：工作区整体缺失 / 改名不当作删除证据（见 `finalize_round` 守卫），保留最后一次 round 末记录；不允许静默丢记录。
+- **归属**：记在触发该工具调用的 Task 上；带 `fixed_round` 的 recorder（子代理）其 `write` / `edit` / `shell` 捕获都归到父任务与触发它的父轮（当前子代理 `TOOL_TIERS` 不含 `shell`，此规则由 `ChangesRecorder(fixed_round=...)` seam 对 shell 快照断言）；两个独立任务共享工作区时，各自记录自己的 before/after，不承诺全局一致。
 
 ### 5.2 存储与生命周期
 
@@ -91,7 +97,7 @@
 
 ### 5.5 测试
 
-- 后端：write/edit 捕获、first-touch before、round 末 after、added/modified、纯 shell 不列、failed/blocked 不记录、binary/oversized/coarse、maxFiles/maxFileBytes/maxRoundBytes、任务删除清理、孤儿清理、重启可读、并发任务、API auth/404/400/空、路径不泄漏。
+- 后端：write/edit 捕获、shell 新建/覆盖/删除捕获、shell 非零退出仍按磁盘记录、blocked/未执行 shell 不记录、write/edit failed/blocked 不记录、单次调用归因窗口（窗口外 IDE 改动不归因）、shell 忽略集排除、before 字节超预算降级 oversized、first-touch before、round 末 after、added/modified/deleted、binary/oversized/coarse、maxFiles/maxFileBytes/maxRoundBytes、任务删除清理、孤儿清理、重启可读、并发任务、API auth/404/400/空、路径不泄漏。
 - 前端：卡分组/折叠/计数、review tab 生命周期、reviewed 重置、unified/split、大文件/二进制、任务切换；纯函数/store 断言 + 手测清单，不引 jsdom。
 - 门禁：后端 ruff/mypy/离线套件；前端 typecheck/test/build；文档链接/机器路径/设计 token 按触发面。
 
@@ -109,14 +115,14 @@
 | 代码预览行号/高亮/截断/回退 | #344 | 预览纯函数测试 + 手测 |
 | Markdown 渲染 / 图片预览 / 链接安全回退 | #396 | `lib/preview.test.ts` 纯函数测试 + 手测 |
 | 420px 浮动树 | #346 | 手测（400/420/560/<400/<768） |
-| write/edit 后卡与 review tab | #343 | 后端捕获/API 测试 + 前端 store 断言 + 手测 |
+| write/edit/shell 后卡与 review tab | #343、#400 | 后端捕获/API 测试 + 前端 store 断言 + 手测 |
 | `/` 命令 | #342 | 触发/命令纯函数测试 + 手测 |
 | 技能目录与真机 load_skill | #345 | API 测试 + 真机 Trace |
 | 文档/安全/门禁 | 全部 | 各票 AC |
 
 ## 8. 不做
 
-- 编辑/保存/重命名/删除/上传；git Changes/diff；apply/reject；shell 写入捕获；@file（本轮）；PDF/Office 预览（Markdown 渲染与图片预览已由 #396 补齐）；Monaco；硬分栏；全屏 review；服务端枚举/忽略语义改动。
+- 编辑/保存/重命名/删除/上传；git Changes/diff；apply/reject；@file（本轮）；PDF/Office 预览（Markdown 渲染与图片预览已由 #396 补齐）；Monaco；硬分栏；全屏 review；服务端枚举/忽略语义改动；shell 返回后后台驻留进程延迟写入的持续追踪（shell 快照契约见 §5.1）。
 
 ## 9. 研究依据（公开）
 

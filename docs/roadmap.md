@@ -18,7 +18,8 @@
 | A1 | 上下文压缩策略暴露到运行设置与设置页（`truncate \| summarize`，默认仍 `truncate`，下一轮生效） | `docs/specs/context-window-budget.md` §10；[#394](https://github.com/renjianguojinqianfan/langgraph-agent/issues/394) | 已交付（PR #397） |
 | A3 | 历史轮停因（每轮 `ChatTurn.stop_reason`） | `docs/specs/step-budget-interrupt-contract.md` §3.1；[#395](https://github.com/renjianguojinqianfan/langgraph-agent/issues/395) | 已交付（PR #397） |
 | A2a | 文件预览增强：Markdown 渲染预览与图片预览 | `docs/specs/workspace-files-changes-ui.md:40`；[#396](https://github.com/renjianguojinqianfan/langgraph-agent/issues/396) | 已交付（PR #397） |
-| A2b | shell 写入进 Changes；技能 Phase 2 强制注入 | `docs/specs/workspace-files-changes-ui.md:49,92` | 待定（A2a 交付后评估） |
+| A2b-shell | shell 写入进 Changes（单次调用快照比对 + 忽略集 + 预算降级 + 按磁盘实际结果记失败 shell） | `docs/specs/workspace-files-changes-ui.md` §5.1；[#400](https://github.com/renjianguojinqianfan/langgraph-agent/issues/400) | 实施中（#400） |
+| A2b-skill | 技能 Phase 2 强制注入（`/` 菜单选中传结构化字段、轮首注入 `SKILL.md`，`skills` 包关闭时不注入） | `docs/specs/workspace-files-changes-ui.md` §6 | 待定（用户按使用频率拍板） |
 | A4 | Anthropic thinking / reasoning 签名保留 → 流式 → 模型目录发现（各自独立票） | `docs/adr/0011-model-config-two-protocols.md:33-39,64` | 后续（有重开条件） |
 
 ## 阶段 2：发布前真机验收
