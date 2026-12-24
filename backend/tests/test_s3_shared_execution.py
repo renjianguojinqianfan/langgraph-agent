@@ -179,10 +179,11 @@ def test_crash_publishes_task_failed_before_failed_status_is_persisted(
     real_mutate = tm._mutate_task
 
     def spy_mutate(task, *, changes, strict):
-        result = real_mutate(task, changes=changes, strict=strict)
+        # Record BEFORE real_mutate mutates shared task.status in place: once
+        # status flips, another thread must already find seen populated.
         if changes.get("status") == TaskStatus.FAILED:
             seen.append("task_failed" in _event_types(tm, task.id))
-        return result
+        return real_mutate(task, changes=changes, strict=strict)
 
     monkeypatch.setattr(tm, "_mutate_task", spy_mutate)
 
