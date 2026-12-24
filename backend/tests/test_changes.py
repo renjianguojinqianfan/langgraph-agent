@@ -1261,7 +1261,8 @@ def test_shell_unreadable_after_degrades_instead_of_deleting_or_dropping(
     assert by_path["f.txt"]["oversized"] is True
     assert by_path["created.txt"]["oversized"] is True
 
-    # Readable again by round end: finalize keeps real content diff.
+    # Readable again by round end: status stays modified and sticky oversized
+    # keeps it degraded (no diff body), per spec §5.1 item 3.
     store.finalize_round("task-1", 1, ws)
     finalized = {f["path"]: f for f in store.read_round("task-1", 1)["files"]}
     assert finalized["f.txt"]["status"] == "modified"

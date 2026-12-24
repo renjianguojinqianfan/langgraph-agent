@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import stat
 import threading
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -495,18 +496,23 @@ class ChangesStore:
                 after_read_failed = False
                 after_size_stat = 0
                 missing = True
-                if target is not None and target.is_file():
-                    missing = False
+                if target is not None:
                     try:
-                        after_size_stat = target.stat().st_size
-                        if after_size_stat <= self.max_file_bytes:
-                            after = target.read_bytes()
-                        else:
-                            # Too large to read is oversized by definition; do
-                            # not load it into memory just to prove it.
-                            after_too_large = True
+                        st = target.stat()
+                        if stat.S_ISREG(st.st_mode):
+                            missing = False
+                            after_size_stat = st.st_size
+                            if after_size_stat <= self.max_file_bytes:
+                                after = target.read_bytes()
+                            else:
+                                # Too large to read is oversized by definition;
+                                # do not load it into memory to prove it.
+                                after_too_large = True
+                    except FileNotFoundError:
+                        missing = True
                     except OSError:
-                        # Present but unreadable is not evidence of deletion.
+                        # Present but unreadable/stat-failed is not deletion.
+                        missing = False
                         after_read_failed = True
 
                 before_existed = bool(meta.get("had_before"))
