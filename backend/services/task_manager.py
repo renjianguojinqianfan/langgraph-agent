@@ -283,7 +283,7 @@ class TaskManager:
                 if (owner := package_for_tool(tool.name)) is None
                 or owner in self.packages
             ]
-        #: #343: per-round write/edit sidecars. One store per manager; tests can
+        #: #343/#400: per-round write/edit/shell sidecars. One store per manager; tests can
         #: read it directly (the HTTP face goes through the routes). Built before
         #: the subagent executor so a spawned subtask records on the parent task
         #: and its triggering round (spec §5.1 attribution).

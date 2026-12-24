@@ -1,4 +1,4 @@
-"""#343: per-round write/edit change capture, storage and review API.
+"""#343/#400: per-round write/edit/shell change capture, storage and review API.
 
 The contract is ``docs/specs/workspace-files-changes-ui.md`` §5.1–5.3. These
 tests exercise the real tool path (``AgentRuntime.tool_node`` through a

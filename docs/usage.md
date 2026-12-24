@@ -20,7 +20,14 @@
   `shell="bash"` 走 Git Bash。缺指定 Shell 时给可读错误，不会换另一种 Shell 重试。命令以工作区根为
   cwd、拿白名单环境变量、默认 30s 超时（可传 1–600s）；停止 / 超时回收本次调用建立的进程组或
   Windows Job Object，包括调用返回后仍在跑的后台子进程（自行 `setsid` 脱离的进程不受管）。每流只保留
-  输出尾部 30KB，没有 CPU / 内存 / 磁盘 / 进程数上限。
+  输出尾部 30KB，没有 CPU / 内存 / 磁盘 / 进程数上限。实际执行的 shell 文件改动也会进本轮
+  Changes（含非零退出 / 超时 / 停止；被规则拦截未执行的不记），按单次调用前后快照比对，跳过
+  `.git` / `venv` / `.venv*` / `node_modules` / `dist` / `__pycache__`；详情见下条。
+- **变更（Changes）**：每轮停下后尾部卡 + 右栏 review 页签展示本轮 `write`/`edit`（仅成功）与
+  `shell`（按实际磁盘净变更，含 `deleted`）的合并净变更；同一文件本轮多次触碰只算一条。缺
+  `before` 字节或超 2 MiB 单文件上限 / 64 MiB 轮字节预算 / 读取失败的条目以 `oversized` 降级
+  显示、不存内容 diff。变更集不是完整工作区 diff（两次 shell 之间的外部手改不单独归因，但已捕获
+  文件在轮末的后续改动会并入 `after`）。sidecar 存于 `data/changes/<task_id>/`，可能含文件原文。
 - **`web_search`**：搜索源 `duckduckgo` / `serpapi` / `exa`；国内网络下 duckduckgo 可能不可达，
   设 `search_provider=exa` 并导出 `EXA_API_KEY`。
 - **MCP**：stdio 子进程只继承白名单环境变量。**环境变量里的** LLM / 云 Key 不会被继承，文件仍可读；

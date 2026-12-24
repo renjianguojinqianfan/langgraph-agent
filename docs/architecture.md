@@ -174,7 +174,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | GET | `/api/tasks/{id}/files` | 工作区文件列表（可见性过滤，最多 2000 条；有界枚举，限额不改变排序） | — | `{files:[{path,size}], truncated}`；工作区不存在 → 409 |
 | GET | `/api/tasks/{id}/files/preview` | 预览工作区文本文件（最多返回前 200 KB，`truncated` 标记） | `?path=<相对路径>` | `{path,content,size,truncated}`；二进制 → 415；越界 → 400；文件不存在 → 404；工作区不存在 → 409。404 的 `detail` 是 `task not found` 或 `file not found`，前端据此区分任务与文件消失（`frontend/src/lib/preview.ts`） |
 | GET | `/api/tasks/{id}/files/download` | 流式下载工作区文件；auth 开启时可用 `?token=`（`<a href>` 例外端点） | `?path=<相对路径>` | 文件流（media_type 按扩展名推断，回退 `application/octet-stream`） |
-| GET | `/api/tasks/{id}/changes` | 某轮 `write`/`edit` 净变更列表（只读；sidecar 在 `CHANGES_DIR`，不返回绝对路径；不是 git diff） | `?round=N`（1-based） | `{round,total,truncated,added,deleted,files:[{index,path,display,status,added,deleted,binary,oversized}]}`；无变更 → 200 空；round 缺失 / 非整数 / <1 → 400；任务不存在 → 404。`deleted` 仅当 shell 删除已被捕获的文件时出现；当前文件工具没有删除，正常流程不会产生 |
+| GET | `/api/tasks/{id}/changes` | 某轮 `write`/`edit`/`shell` 捕获净变更列表（只读；sidecar 在 `CHANGES_DIR`，不返回绝对路径；不是完整工作区 diff，捕获规则见 spec §5.1） | `?round=N`（1-based） | `{round,total,truncated,added,deleted,files:[{index,path,display,status,added,deleted,binary,oversized}]}`；无变更 → 200 空；round 缺失 / 非整数 / <1 → 400；任务不存在 → 404。`deleted` 由 shell 删除或轮末已捕获路径缺失产生；当前文件工具本身不删除 |
 | GET | `/api/tasks/{id}/changes/{round}/{index}` | 单个变更文件的 unified diff（只读）；`binary`/`oversized` 带标记且 `hunks:[]`，`coarse` 表示 diff 超时后的整段替换 | — | `{path,status,added,deleted,binary,oversized,coarse,truncated,hunks:[{oldStart,oldLines,newStart,newLines,lines}]}`；index 不存在 → 404；round/index 非整数或 round<1 → 400；任务不存在 → 404 |
 | POST | `/api/models/{id}/default` | 设为全局默认模型条目 | — | `{ok, default}`；404 |
 | POST | `/api/models/{id}/test` | 测试该条目所属 Provider + 模型连通性 | — | 测试结果；404 |
@@ -412,7 +412,7 @@ python start.py               # 开发：改前端时用（后端 --reload + Vit
 | `~/.qianfan/credentials.json` | 界面粘贴的 Key | 仓库外；接口只回 `key_set` / `key_source` |
 | `data/traces/<task_id>.jsonl` | 事件 + trace 时间线 | `trace_end` 只在这里 |
 | `data/checkpoints/checkpoints.sqlite` | LangGraph checkpoint | 格式戳 v2；v1 拒绝挂载 |
-| `data/changes/<task_id>/<round>/<index>/{meta.json,before,after}` | 每轮 `write`/`edit` 净变更 sidecar（#343） | 可能含原始文件内容；仅本地 `data/`、不入库、不返回绝对路径；任务删除 / 启动对账清理 |
+| `data/changes/<task_id>/<round>/<index>/{meta.json,before,after}` | 每轮 `write`/`edit`/`shell` 捕获净变更 sidecar（#343、#400；`binary`/`oversized` 不存内容 sidecar） | 可能含原始文件内容；仅本地 `data/`、不入库、不返回绝对路径；任务删除 / 启动对账清理 |
 | `data/logs/` | 结构化日志 | |
 | `<任务目录>/.qianfan/plans/<task_id>.md` | 计划文件 | 任务工作区内，唯一来源 |
 

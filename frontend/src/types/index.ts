@@ -66,10 +66,10 @@ export interface FilePreview {
   truncated: boolean;
 }
 
-// --- #343: per-round write/edit changes ---
+// --- #343/#400: per-round write/edit/shell captured changes ---
 
-/** ``deleted`` exists in the API/type for future tools, but the current file
- * tools cannot delete: a round never produces it through ``write``/``edit``. */
+/** ``write``/``edit`` never delete; ``deleted`` comes from shell deletion or a
+ * captured path missing at round-end finalize. */
 export type ChangeStatus = "added" | "modified" | "deleted";
 
 /** One file's net change in a round, as listed by the changes API. */
