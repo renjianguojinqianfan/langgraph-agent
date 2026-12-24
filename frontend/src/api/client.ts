@@ -470,7 +470,7 @@ export const fileDownloadUrl = (id: string, path: string) =>
 // ── #343: per-round changes ──
 
 /**
- * One round's write/edit net changes. A missing round is a normal empty list;
+ * One round's captured net changes (write/edit/shell). An empty round is normal;
  * 400 / 404 / 401 keep their status for the review tab's failure copy.
  */
 export const getTaskChanges = (id: string, round: number) =>

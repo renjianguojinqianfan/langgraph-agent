@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { getTaskChange, getTaskChanges } from "../../api/client";
 import {
+  CHANGES_SCOPE_NOTE,
   changeStatusLabel,
+  changesEmptyText,
   changesFailure,
   changesTruncatedText,
   diffMode,
@@ -144,7 +146,7 @@ export function ChangesReviewTab({
   }
 
   if (!summary || summary.files.length === 0) {
-    return <EmptyHint text={`第 ${round} 轮没有 write/edit 变更。`} />;
+    return <EmptyHint text={changesEmptyText(round)} />;
   }
 
   const effectiveMode = selected ? diffMode(mode, selected) : mode;
@@ -159,9 +161,7 @@ export function ChangesReviewTab({
           {reviewedText(reviewedN, summary.files.length)}
         </span>
       </div>
-      <p className="text-meta text-tertiary">
-        变更集只包含本轮 write/edit 触达的文件，不是完整工作区 diff。
-      </p>
+      <p className="text-meta text-tertiary">{CHANGES_SCOPE_NOTE}</p>
       {summary.truncated && (
         <p className="text-meta text-state-warn">
           {changesTruncatedText(summary.total)}

@@ -88,6 +88,13 @@ export function changesTruncatedText(total: number): string {
   return `文件过多：只列出前 ${CHANGES_MAX_FILES} 个（共 ${total} 个）。`;
 }
 
+export function changesEmptyText(round: number): string {
+  return `第 ${round} 轮没有捕获变更（write/edit/shell）。`;
+}
+
+export const CHANGES_SCOPE_NOTE =
+  "变更集为本轮 write/edit/shell 捕获的净变更（含已捕获文件的轮末后续改动），不是完整工作区 diff。";
+
 /** A single-sided change cannot be shown side by side. */
 export function shouldForceUnified(file: Pick<ChangeFileEntry, "status">): boolean {
   return file.status === "added" || file.status === "deleted";

@@ -1035,14 +1035,16 @@ def test_shell_ignored_directories_are_not_captured(tmp_path: Path) -> None:
     (ws / "node_modules" / "pre.txt").write_text("before\n", encoding="utf-8")
     command = "; ".join(
         [
-            "mkdir -p node_modules .venv314 .venv-custom dist __pycache__ .git src",
+            "mkdir -p node_modules .venv314 .venv-custom venv dist __pycache__ .git src",
             "printf 'x\\n' > node_modules/a.txt",
             "printf 'changed\\n' > node_modules/pre.txt",
             "printf 'x\\n' > .venv314/a.txt",
             "printf 'x\\n' > .venv-custom/a.txt",
+            "printf 'x\\n' > venv/a.txt",
             "printf 'x\\n' > dist/a.txt",
             "printf 'x\\n' > __pycache__/a.txt",
             "printf 'x\\n' > .git/a.txt",
+            "printf 'note\\n' > .venv-notes.txt",
             "printf 'ok\\n' > src/ok.txt",
         ]
     )
@@ -1052,7 +1054,7 @@ def test_shell_ignored_directories_are_not_captured(tmp_path: Path) -> None:
     assert task.status.value == "INTERRUPTED"
 
     summary = tm.changes.read_round(task_id, 1)
-    assert [f["path"] for f in summary["files"]] == ["src/ok.txt"]
+    assert [f["path"] for f in summary["files"]] == [".venv-notes.txt", "src/ok.txt"]
 
 
 def test_shell_missing_before_and_budget_overflow_degrade_to_oversized(
@@ -1127,3 +1129,198 @@ def test_shell_capture_error_never_fails_tool_call(
     )
     assert task.status.value == "INTERRUPTED"
     assert (ws / "ok.txt").read_text(encoding="utf-8") == "ok\n"
+
+
+def test_shell_regular_file_named_dist_and_rel_ignore_filter(tmp_path: Path) -> None:
+    from backend.services.changes_snapshot import is_ignored_shell_rel
+
+    assert is_ignored_shell_rel(".git/config") is True
+    assert is_ignored_shell_rel("nm-alias/a.js") is False
+    assert is_ignored_shell_rel(".venv-notes.txt") is False
+    assert is_ignored_shell_rel("dist") is False
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings, tm, task_id, task = _run_task(
+        tmp_path, [_shell_call("sh_dist", "printf 'file\\n' > dist")], ws
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert [f["path"] for f in tm.changes.read_round(task_id, 1)["files"]] == ["dist"]
+
+
+def test_shell_symlink_into_ignored_dir_does_not_bypass_ignore(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    from backend.services.changes_snapshot import is_ignored_shell_rel
+
+    assert is_ignored_shell_rel(".git/config") is True
+    assert is_ignored_shell_rel("node_modules/pkg/a.js") is True
+    assert is_ignored_shell_rel("venv/lib/x.py") is True
+    assert is_ignored_shell_rel(".venv314/lib/x.py") is True
+    assert is_ignored_shell_rel("src/ok.py") is False
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "node_modules").mkdir()
+    (ws / "node_modules" / "real.js").write_text("v1\n", encoding="utf-8")
+    try:
+        os.symlink(ws / "node_modules", ws / "nm-alias", target_is_directory=True)
+        os.symlink(
+            ws / "node_modules" / "real.js", ws / "alias.js", target_is_directory=False
+        )
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation unavailable on this host: {exc}")
+
+    store = ChangesStore(make_settings(tmp_path))
+    recorder = ChangesRecorder(store, "t", ws)
+    h = recorder.begin(1, "shell", {"command": "x"}, "sh_1")
+    assert h is not None
+    (ws / "node_modules" / "real.js").write_text("v2\n", encoding="utf-8")
+    recorder.commit(h)
+
+    assert store.read_round("t", 1)["total"] == 0
+
+
+def test_shell_workspace_rename_does_not_fabricate_deletions(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.txt").write_text("one\ntwo\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    # Case 1: previously captured edit stays intact when shell later moves ws.
+    edit = recorder.begin(1, "edit", {"path": "a.txt"}, "ed_1")
+    assert edit is not None
+    (ws / "a.txt").write_text("ONE\ntwo\n", encoding="utf-8")
+    recorder.commit(edit)
+    captured_before = store.read_round("task-1", 1)
+    detail_before = store.read_detail(
+        "task-1", 1, store.read_round("task-1", 1)["files"][0]["index"]
+    )
+
+    h = recorder.begin(1, "shell", {"command": "mv"}, "sh_1")
+    assert h is not None
+    ws.rename(tmp_path / "moved")
+    recorder.commit(h)
+    store.finalize_round("task-1", 1, tmp_path / "ws")
+
+    assert store.read_round("task-1", 1) == captured_before
+    assert (
+        store.read_detail("task-1", 1, captured_before["files"][0]["index"])
+        == detail_before
+    )
+
+    # Case 2: uncaptured pre-existing file in a moved workspace is never
+    # emitted as a mass "deleted".
+    ws2 = tmp_path / "ws2"
+    ws2.mkdir()
+    (ws2 / "b.txt").write_text("b1\nb2\n", encoding="utf-8")
+    rec2 = ChangesRecorder(store, "task-2", ws2)
+    h2 = rec2.begin(1, "shell", {"command": "mv"}, "sh_2")
+    assert h2 is not None
+    ws2.rename(tmp_path / "moved2")
+    rec2.commit(h2)
+    store.finalize_round("task-2", 1, ws2)
+    assert store.read_round("task-2", 1)["total"] == 0
+
+
+def test_shell_unreadable_after_degrades_instead_of_deleting_or_dropping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "f.txt").write_text("old\n", encoding="utf-8")
+    settings = make_settings(tmp_path)
+    store = ChangesStore(settings)
+    recorder = ChangesRecorder(store, "task-1", ws)
+
+    h = recorder.begin(1, "shell", {"command": "write"}, "sh_1")
+    assert h is not None
+    (ws / "f.txt").write_text("new\n", encoding="utf-8")
+    (ws / "created.txt").write_text("created\n", encoding="utf-8")
+
+    real_read = Path.read_bytes
+
+    def _locked_read(self: Path) -> bytes:
+        if self.name in ("f.txt", "created.txt"):
+            raise OSError("simulated lock / permission error")
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _locked_read)
+    recorder.commit(h)
+    monkeypatch.undo()
+
+    summary = store.read_round("task-1", 1)
+    by_path = {f["path"]: f for f in summary["files"]}
+    assert set(by_path) == {"created.txt", "f.txt"}
+    assert by_path["f.txt"]["status"] == "modified"
+    assert by_path["created.txt"]["status"] == "added"
+    assert by_path["f.txt"]["oversized"] is True
+    assert by_path["created.txt"]["oversized"] is True
+
+    # Readable again by round end: finalize keeps real content diff.
+    store.finalize_round("task-1", 1, ws)
+    finalized = {f["path"]: f for f in store.read_round("task-1", 1)["files"]}
+    assert finalized["f.txt"]["status"] == "modified"
+    assert finalized["f.txt"]["oversized"] is True
+
+
+def test_shell_timeout_still_records_partial_disk_changes(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings, tm, task_id, task = _run_task(
+        tmp_path,
+        [
+            {
+                "id": "sh_to",
+                "name": "shell",
+                "arguments": {
+                    "command": "printf 'slow\\n' > slow.txt; sleep 5",
+                    "shell": "bash",
+                    "timeout": 1,
+                },
+            }
+        ],
+        ws,
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert (ws / "slow.txt").is_file()
+    summary = tm.changes.read_round(task_id, 1)
+    assert [f["path"] for f in summary["files"]] == ["slow.txt"]
+    assert summary["files"][0]["status"] == "added"
+
+
+def test_shell_python_exception_is_not_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.core.tools.shell import ShellTool
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    def _explode(self: Any, **kwargs: Any) -> Any:
+        (ws / "crashed.txt").write_text("partial\n", encoding="utf-8")
+        raise RuntimeError("tool crashed without returning a result")
+
+    monkeypatch.setattr(ShellTool, "run", _explode)
+    settings, tm, task_id, task = _run_task(
+        tmp_path, [_shell_call("sh_boom", "ignored")], ws
+    )
+    assert task.status.value == "INTERRUPTED"
+    assert tm.changes.read_round(task_id, 1)["total"] == 0
+
+
+def test_plan_mode_shell_refusal_is_not_recorded(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    settings = make_settings(tmp_path)
+    mock = MockLLMClient(tool_calls=[_shell_call("sh_plan", "printf 'x\\n' > p.txt")], final_answer="plan")
+    tm = make_manager(settings, mock)
+    task_id = tm.create_task("plan", "plan only", mode="plan", workspace=str(ws))
+    task = _wait(tm, task_id)
+    assert task is not None and task.status.value == "INTERRUPTED"
+    assert tm.changes.read_round(task_id, 1)["total"] == 0
+    assert not (ws / "p.txt").exists()

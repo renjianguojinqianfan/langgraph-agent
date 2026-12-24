@@ -34,9 +34,10 @@ from ..core.workspace_files import resolve_in_workspace
 from ..utils.logging import get_logger
 from .changes_diff import _decode, _hunks, _line_count, _stats, _trim_hunks
 from .changes_snapshot import (
-    ShellSnapshot,
-    post_file_bytes,
-    snapshot_shell_workspace,
+    Signature,
+    read_before_snapshot,
+    read_post_file,
+    read_post_signatures,
 )
 
 logger = get_logger("changes")
@@ -122,7 +123,8 @@ class PendingShellCapture:
 
     round_no: int
     tool_call_id: str
-    snapshot: ShellSnapshot
+    signatures: Dict[str, Signature]
+    before_bytes: Dict[str, bytes]
 
 
 class ChangesStore:
@@ -490,9 +492,11 @@ class ChangesStore:
                 target = resolve_in_workspace(workspace, path)
                 after: Optional[bytes] = None
                 after_too_large = False
+                after_read_failed = False
                 after_size_stat = 0
                 missing = True
                 if target is not None and target.is_file():
+                    missing = False
                     try:
                         after_size_stat = target.stat().st_size
                         if after_size_stat <= self.max_file_bytes:
@@ -501,9 +505,9 @@ class ChangesStore:
                             # Too large to read is oversized by definition; do
                             # not load it into memory just to prove it.
                             after_too_large = True
-                        missing = False
                     except OSError:
-                        missing = True
+                        # Present but unreadable is not evidence of deletion.
+                        after_read_failed = True
 
                 before_existed = bool(meta.get("had_before"))
                 before: Optional[bytes] = None
@@ -529,7 +533,7 @@ class ChangesStore:
                     before=before,
                     after=after,
                     binary=binary,
-                    oversized=oversized or after_too_large,
+                    oversized=oversized or after_too_large or after_read_failed,
                     after_size=after_size_stat if after_too_large else None,
                 )
                 meta.update({**settled, "finalized": True})
@@ -702,7 +706,7 @@ class ChangesRecorder:
             round_no = self.fixed_round
         if tool_name == "shell":
             try:
-                snapshot = snapshot_shell_workspace(
+                signatures, before_bytes = read_before_snapshot(
                     self.workspace,
                     max_file_bytes=self.store.max_file_bytes,
                     byte_budget=self.store.max_round_bytes,
@@ -713,7 +717,8 @@ class ChangesRecorder:
             return PendingShellCapture(
                 round_no=round_no,
                 tool_call_id=tool_call_id,
-                snapshot=snapshot,
+                signatures=signatures,
+                before_bytes=before_bytes,
             )
         if tool_name not in ("write", "edit"):
             return None
@@ -781,39 +786,38 @@ class ChangesRecorder:
 
         Runs for every shell that actually executed (exit 0, non-zero, timeout
         or stop): disk may already have changed. Never raises into ``tool_node``.
+        A missing workspace root or an incomplete post walk never fabricates
+        deletions (same rule ``finalize_round`` already applies).
         """
         try:
-            post = snapshot_shell_workspace(
-                self.workspace,
-                max_file_bytes=self.store.max_file_bytes,
-                byte_budget=0,
-                capture_bytes=False,
-            )
+            if not self.workspace.is_dir():
+                return
+            post_sigs, post_complete = read_post_signatures(self.workspace)
         except Exception:
             logger.warning("shell after-snapshot failed", exc_info=True)
             return
 
-        pre_sigs = pending.snapshot.signatures
-        post_sigs = post.signatures
+        pre_sigs = pending.signatures
         for rel in sorted(set(pre_sigs) | set(post_sigs)):
             if pre_sigs.get(rel) == post_sigs.get(rel):
                 continue
             if not _is_safe_rel_path(rel):
                 continue
             before_existed = rel in pre_sigs
-            before = pending.snapshot.before_bytes.get(rel)
+            before = pending.before_bytes.get(rel)
             before_oversized = before_existed and before is None
-            if rel in post_sigs:
-                after, after_oversized = post_file_bytes(
+            if rel not in post_sigs:
+                if not post_complete or not before_existed:
+                    continue
+                after, after_oversized = None, False
+            else:
+                after, after_oversized = read_post_file(
                     resolve_in_workspace(self.workspace, rel),
                     self.store.max_file_bytes,
                 )
-                if after is None and not after_oversized:
+                if after is None and not after_oversized and not before_existed:
                     # Vanished between the post snapshot and the byte read.
-                    if not before_existed:
-                        continue
-            else:
-                after, after_oversized = None, False
+                    continue
             try:
                 self.store.record(
                     self.task_id,
