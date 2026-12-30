@@ -83,7 +83,7 @@
 | `ToolRow` | 槽底；工具名与参数 mono、可截断 + `title`；结果词只用**终态**三值：成功 / 失败 / 未执行（`success / failed / skipped`；`pending` 是进行中，不改结果词。原因写进 `error`；不新增 `blocked` 状态）。 |
 | `PlanAnchor` | 对话里一行入口：「计划 v3 · 状态」（版本 = `Task.plan_version`；状态词由 `Task.status` 派生，不是计划自己的字段）；点开切右栏计划页；不复制全文。 |
 | `AnswerSheet` | 平铺回答正文（#265 按 dsh 形态去掉纸面、阴影与 provenance 头部）；Markdown（标题 / 列表 / 代码 / 行内代码）；空回答显示「（空回答）」。每轮的过程与计数在上一行的 `TurnProcess`，回答本身不再重复。 |
-| `Composer` | 模式段 + 模型控件（原生 `<select>` + `<optgroup>` 按 Provider 分组，chip 形态、不新做浮层；`目录外模型…` 分支给 Provider + 裸模型 ID，切换走 `{provider, model}` 自动建 manual 条目）+ 输入 + 发送（蓝底 + `--text-on-signal` 字形，6.18:1；不用白字 3.20:1）；Enter 发送、Shift+Enter 换行，提示只出现一处；运行中输入可编辑（`/stop` 与下一轮草稿），发送禁用并说明原因；启动中 / 加载 / 加载失败禁用。 |
+| `Composer` | #404：输入区上方显示已选技能 chips（可移除，`role=group` + 每个移除按钮 `aria-label`，键盘可达）；删除 `/name` 文字不取消选择；新建 / 续说 payload 带保序去重的 `skills`，成功后只清已发送项、失败保留，切任务清空。模式段 + 模型控件（原生 `<select>` + `<optgroup>` 按 Provider 分组，chip 形态、不新做浮层；`目录外模型…` 分支给 Provider + 裸模型 ID，切换走 `{provider, model}` 自动建 manual 条目）+ 输入 + 发送（蓝底 + `--text-on-signal` 字形，6.18:1；不用白字 3.20:1）；Enter 发送、Shift+Enter 换行，提示只出现一处；运行中输入可编辑（`/stop` 与下一轮草稿），发送禁用并说明原因；启动中 / 加载 / 加载失败禁用。 |
 | `FilePane` | 可折叠文件树：根展开、其余折叠；目录优先、名称自然排序；当前预览文件的祖先自动展开；按名称/路径过滤只留命中分支并展开祖先，清空恢复原展开；点文件名在第三栏开预览页签（同一路径复用页签），行保留大小与下载；>2000 条明示截断；`role=tree`/`treeitem` + 上下移动、左右折叠/展开、Enter 打开、Home/End，`aria-expanded` / `aria-level` / `aria-selected`；2s 轮询保留展开、滚动与当前文件，切任务重置。 |
 | `FilePreviewTab` | **结构**：每个打开文件一个页签（#266/#344），只读代码预览：头部面包屑（目录段 + 文件名；深路径从左侧折叠为 `…`，420px 不溢出）、大小与下载；正文是独立行号 gutter（`aria-hidden` + `select-none`，行号不进复制文本）加等宽代码，按扩展名用 Shiki 按需高亮（`ts/tsx/js/jsx/json/md/py/sh/css/html/yaml/toml`，未知扩展名回退纯文本），`tab-size: 2`，长行只在正文内横向滚动（gutter sticky）；最多渲染 2000 行，后端 200KB 截断与 2000 行上限各有提示，空文件给「空文件」空态；下载入口在所有状态都保留；同一路径复用页签；关闭页签回到相邻页签（优先左侧），无页签时回文件列表；预览首次被激活且右栏可见时才取数（隐藏页签不发请求）；**失败态**：失败按 HTTP 状态分行：415 二进制 / 400 路径越界 / 404 文件不存在 / 409 工作区不存在；文件列表面板保持挂载，切回时保留滚动位置；**焦点**：从文件列表打开后焦点落在新页签上；**#396 预览增强**：Markdown（`.md`/`.markdown`）默认渲染视图，与「源码」切换（`aria-pressed` 按钮组，切文件 / 离开页签后回到默认渲染，同一文件重渲染保留当前选择），渲染复用 `lib/markdown` 的 `linkPolicy="strict"`（`skipHtml` 无原始 HTML；仅 `http(s)` / `mailto` 链接新标签打开 + `noopener noreferrer`，相对路径 / 锚点 / 其他 scheme 纯文本，图片仅 `http(s)`），源码仍走行号 + Shiki，200KB / 2000 行上限对两视图一致；图片（`png/jpg/jpeg/gif/webp/svg/bmp/ico/avif`）走现有认证 `/files/download` 转本地 object URL（切换 / 卸载 revoke），10MB 客户端上限（流式计数，无 `Content-Length` 也在超限时中止）；超限 / 解码失败 / 空文件与 `tif/tiff/heic/heif/psd` 给可读回退 + 下载；SVG 仅 `<img>` 呈现 |
 | `FileNavigator` | #346 浮动树（布局 C，不做硬分栏）：预览 header 的树 toggle 开关；420 行宽下浮在预览上（默认 260、最小 180、最大 `min(300, row-120)`），预览保持整宽；≥560 行宽为贴边 raised panel，预览 body ≥320（树最大 `min(300, row-320)`）；行 <400 或视口 <768 在 header 下铺满，打开文件即收起；宽度可拖拽与 ←/→、Home/End 调整，按 task 记忆；树数据/展开/筛选/滚动沿用 #341，预览沿用 #344。打开焦点进入树，Esc 关闭并回 toggle；float/fill 覆盖预览时正文 `inert`，贴边时不 inert。 |
@@ -394,11 +394,24 @@
 
 - [ ] 在工作区 `.agents/skills/<dir>/SKILL.md` 与 home `~/.agents/skills/<dir>/SKILL.md` 各放一个技能；输入 `/` 出现「技能」组，行内显示名称、描述与来源层（home / workspace）。
 - [ ] 按名称片段与描述片段过滤技能（如 `pdf`、`SPLIT`）；无匹配技能时命令仍可过滤/执行，`zzz` 仍显示「没有匹配的命令或技能」。
-- [ ] 同名技能在 home 与 workspace 各有一份：菜单只出现一行，来源标「home + workspace」；选中后草稿只插入 `使用技能「name」：`（不带层名），发送后 Trace 中 `load_skill` 返回 home 与 workspace 两份内容。
+- [ ] 同名技能在 home 与 workspace 各有一份：菜单只出现一行，来源标「home + workspace」；选中后草稿只插入 `使用技能「name」：`（不带层名）并出现一个 chip；#404 起发送后 Trace 的 `skills_injected` 直接含 home 与 workspace 两份正文，无需模型再调 `load_skill`（Phase 1 的 load_skill 路径仍保留）。
 - [ ] 技能插在 `/token` 的位置：前后文字保留，光标落在 `：` 之后；`Enter` 发送的是普通用户消息，不新增命令副作用；Esc / ↑↓ / Tab / 点击行为与 #342 一致。
 - [ ] 在设置 → 能力关闭 `skills` 包并重启后台：输入 `/` 时技能组显示「技能能力包已关闭；可在 设置 → 能力 打开」空态，8 条内置命令照常可用。
 - [ ] 目录读取失败（如停后台、过期 401、工作区被删）：原因只出现在技能组内，带「重试」行；↑/↓ 可高亮重试并 Enter，恢复后技能列表回填；内置命令全程可用。
 - [ ] 420px 宽：技能名称 / 描述 / 层标签截断且 `title` 可看全；技能组不把输入区撑破。
+
+### 显式技能轮首注入手测清单（#404，2026-12-30 未运行）
+
+机械面由 `lib/skillCatalog.test.ts`（选择保序去重 / 成功清空已发送项 / 空字段省略）与 `api/client.test.ts`（新建、续说请求体接线）覆盖；组件渲染与真实浏览器行为留给本清单。
+
+- [ ] 从 `/` 菜单选择两个技能：保留两处可见引用，上方 chips 按选择顺序出现；重复选择同名不新增 chip。
+- [ ] 仅用 Tab / Enter 移除 chip，焦点可见且按钮有可读名称；删掉引用文字后 chip 仍在，发送仍带该技能。
+- [ ] 新建与续说各发送一次：请求体 `skills` 保序去重；成功后 chips 清空，下一轮不带 `skills` 不再注入。
+- [ ] 后端返回未知技能 400 或网络失败：chips 与草稿保留，错误可读；重试成功后 chips 清空。
+- [ ] 历史任务 user 气泡只显示原话与技能标签，不显示 `<skill>` 正文；Trace 可查看 `skills_injected` 与模型请求中的注入块。
+- [ ] 420px 宽：长技能名截断、`title` 可看全，chips 换行且不撑破输入区。
+- [ ] 同名 home / workspace 技能：Trace 注入顺序为 home 先、workspace 后；正文超 8KB 时出现截断标记且无乱码。
+- [ ] 关闭 `skills` 能力包并重启：显式 `skills` 字段被忽略，不报错、不注入。
 
 ### 计划批准交接手测清单（2026-11-30）
 

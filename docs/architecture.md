@@ -116,7 +116,7 @@ data/（运行态，不入库）   tasks.json · models.json · runtime.json · 
 | `ToolCallRecord` | `id` / `tool_name` / `input`（**只存对象**：Provider 适配器在写面把非对象 JSON 折成 `{}`；读面不再包 `{"value": ...}`，非对象输入属旧格式、拒绝加载，ADR 0013 决策 1）/ `output` / `status`（`pending \| success \| failed \| skipped`）/ `error` |
 | `StepRecord` | `index` / `round`（**必填**，1 起的对话轮次；缺省或 `0` 属 #265 前的旧记录，拒绝加载）/ `thought` / `reasoning`（D-38：脱敏 + 单步 ≤8000 字符后落库；原始 trace 只留在 checkpoint 的 `messages` 里供下一轮协议回传）/ `tool_calls[]` / `status`（`pending \| running \| done \| failed`） |
 | `SubTask` | `subtask_id` / `name` / `status`（`pending \| running \| completed \| failed`）/ `summary` / `artifacts[]` / `error`。`artifacts` 是**现役字段**（子任务回传用，父任务无产物账本） |
-| `ChatTurn` | `role`（user \| assistant）/ `content` / `stop_reason`（#395 逐轮停因：`round_end` / `user_stop` / `step_budget`，空串 = 旧记录 / FAILED / 非收尾轮 / 续跑认领清空后本轮尚未收尾写入（含被 `stop()` 抢先早退或被启动对账收尾的孤儿轮）；轮首 user turn 锚定轮级值，收尾 assistant turn 写入时同值）；只存人读的对话，工具流量在 `Task.steps` |
+| `ChatTurn` | `role`（user \| assistant）/ `content` / `skills`（#404：该轮显式选择的技能名，默认 `[]`，不存注入正文）/ `stop_reason`（#395 逐轮停因：`round_end` / `user_stop` / `step_budget`，空串 = 旧记录 / FAILED / 非收尾轮 / 续跑认领清空后本轮尚未收尾写入（含被 `stop()` 抢先早退或被启动对账收尾的孤儿轮）；轮首 user turn 锚定轮级值，收尾 assistant turn 写入时同值）；只存人读的对话，工具流量在 `Task.steps` |
 | `Task` | `id` / `title` / `user_input` / `workspace`（**必填**，绝对路径，规范化后比较；旧记录不回填 `data/artifacts`）/ `model`（档案 id，空 = 全局默认）/ `status` / `mode` / `steps[]` / `plan_version` / `plan_hash` / `conversation[]`（**必填**，从用户第一轮开始；旧记录的"读取时重建"删除）/ `final_answer` / `stop_reason`（最近一次停下原因：`round_end` / `user_stop` / `step_budget`；空串 = 旧记录或未知）/ `error` / `created_at` / `updated_at` / `subtasks[]` |
 | `McpServerInfo` | `name` / `transport` / `status` / `tools_count` / `error` |
 | `ApiResponse` | 统一信封 `{code, data, message}`（例外见 §3.5） |
@@ -137,7 +137,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 - **步数预算按轮计**：`round_steps` 只数本轮 `agent` 调用，不封顶任务总寿命（`max_steps` 默认 15）。
 - 子任务复用同一拓扑，在独立 `thread_id` 上跑，工作区继承父任务。
 
-**AgentState**（`backend/core/agent/state.py`，TypedDict）分两层：公开/持久化字段（`task_id` / `mode` / `messages` / `plan_text` / `plan_version` / `plan_hash` / `steps` / `status` / `stop_requested`）与循环簿记（`round_no` / `step_index` / `round_steps` / `final_answer` / `stop_reason` / `error` / `compressed` / `context_tokens` / `_last_action` / `_current_tool_calls`）以及子任务字段（`subtasks`）。
+**AgentState**（`backend/core/agent/state.py`，TypedDict）分两层：公开/持久化字段（`task_id` / `mode` / `messages` / `plan_text` / `plan_version` / `plan_hash` / `steps` / `status` / `stop_requested`）与循环簿记（`round_no` / `step_index` / `round_steps` / `final_answer` / `stop_reason` / `skill_injections`（#404 轮首技能审计）/ `error` / `compressed` / `context_tokens` / `_last_action` / `_current_tool_calls`）以及子任务字段（`subtasks`）。
 
 **D-39（reasoning 跨模型兼容）**：`state.messages` 里的 assistant 消息可带内部标记 `_reasoning_from = "<provider_id>:<protocol>"`（原始 `reasoning_content` 仍原样保留供下一轮协议回传）。请求构建时 `_build_messages` 在**副本**上删掉该标记，并在「来源 scope ≠ 当前模型 scope」时一并删 `reasoning_content`；同 provider 且同 protocol 保留。该标记永不出现在出站请求 / SSE / trace / `tasks.json`。升级前无标记的旧 checkpoint 消息按原样保留（已知边界，不做一次性迁移）。
 
@@ -155,7 +155,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 |---|---|---|---|---|
 | GET | `/health` | 健康检查（无 `/api` 前缀） | — | 服务状态 |
 | POST | `/api/server/stop` | 优雅停止共享后台：只接受锁文件登记的 instance；拒绝新运行 → 停止任务 → 等 worker → 落盘 → 请求 uvicorn 退出；锁由 `serve.run` 在 uvicorn 返回后释放（旧进程未放端口前不允许新启动器接管） | `{instance}`（必填） | `{ok, stopped_tasks, workers_joined, shutdown_complete, exit_requested}`；instance 不匹配 / 未登记 / start.py 起的开发后台（无退出钩子）→ 409（不杀进程、不改状态）；worker 未退出 → 504（记录保留、进程继续） |
-| POST | `/api/tasks` | 下发新任务（默认 build 模式） | `{title?, input, mode?, workspace?, model?}` | `{task_id}`；空 `input` → 400 / 落盘失败 → 500（`{detail}`） |
+| POST | `/api/tasks` | 下发新任务（默认 build 模式） | `{title?, input, mode?, workspace?, model?, skills?: string[]}` | `{task_id}`；空 `input` / 未知或不可读技能 → 400 / 落盘失败 → 500（`{detail}`） |
 | GET | `/api/tasks` | 历史任务列表 | `?limit=50&dir=current\|<path>\|all` | `{tasks: Task[]}` |
 | GET | `/api/workspaces/validate` | 校验并归一化一个工作区目录（#242；只读，不列目录） | `?path=<路径>` | `{path}`；空 / 不存在 / 非目录 / 非本地路径 → 400 |
 | GET | `/api/skills` | 技能目录（#345；只读，复用 home / workspace 两层发现，不返回文件系统路径；同名技能两层各一行，由前端按 name 合并） | `?task_id=<id>` 或 `?workspace=<路径>`（都缺省 = 后台启动目录；同时给出时 `task_id` 优先） | `{enabled, skills:[{name,description,layer}]}`；`skills` 能力包关闭 → `enabled:false` 且 `skills:[]`；空技能目录 → `enabled:true, skills:[]`；未知任务 → 404 / 非法或不存在工作区 → 400 / 未认证 → 401 |
@@ -166,7 +166,7 @@ START → agent ──有 tool call──→ tool ──→ agent
 | POST | `/api/tasks/{id}/resume` | 从最近 checkpoint 续跑（无新消息路径） | — | `TaskManager.resume` 结果；不能续 → 409 / 落盘失败 → 500（`{detail}`） |
 | PUT | `/api/tasks/{id}/model` | 换任务模型（下一条消息生效） | `{model}`（模型条目 id）或 `{provider, model}`（目录外模型自动建 `source: manual` 条目） | `{ok, model, task}`；未知条目 → 409 / 未知 Provider → 404 / 缺·空 `model` → 422（请求体校验）/ 落盘失败 → 500（`{detail}`） |
 | PUT | `/api/tasks/{id}/mode` | 切计划/执行模式（黏性，下一轮生效） | `{mode}` | `TaskManager.set_mode` 结果；不能切 → 409 / 落盘失败 → 500（`{detail}`） |
-| POST | `/api/tasks/{id}/messages` | 停下 / 失败后续说（同一 thread，多轮对话入口；需 checkpoint） | `{input}` | `TaskManager.send_message` 结果；不能续 → 409 / 落盘失败 → 500（`{detail}`） |
+| POST | `/api/tasks/{id}/messages` | 停下 / 失败后续说（同一 thread，多轮对话入口；需 checkpoint） | `{input, skills?: string[]}` | `TaskManager.send_message` 结果；未知或不可读技能 → 400 / 不能续 → 409 / 落盘失败 → 500（`{detail}`） |
 | GET | `/api/tasks/{id}/plan` | 计划文件原文与版本 | — | `{text, version}`；任务不存在 → 404；计划文件读失败 → 409（detail 通用文案，全因只进服务端日志）。IO / 锁（`PlanIOError`，瞬时）在 worker 种子与轮内刷新处**容忍**：保住本轮计划 + warn，请求路径预检仍 409 可重试；内容损坏（`PlanError`，非 UTF-8）**严格**：轮判 FAILED |
 | PUT | `/api/tasks/{id}/plan` | 写回计划文件（仅停下 / 失败时） | `{text}` | `{ok, version}`；其他状态 → 409 / 落盘失败 → 500（`{detail}`） |
 | GET | `/api/tasks/{id}/events` | **SSE 流式事件**（§3.4）；auth 开启时可用 `?token=`（浏览器例外端点） | — | `text/event-stream` |
@@ -301,6 +301,8 @@ checkpoint 采用 `SqliteSaver` + `durability="sync"`（`task_manager.py` 的 `_
 2. **工具结果驱逐**（`context_evict_enabled`，默认开）：单条 tool 消息超过阈值（默认 4000 字符）时替换为「标记 + 工具名 + 原文字数 + trace 指针 + 首尾预览」；最近 N 条永不驱逐；纯机械、零额外 LLM 调用。发 `tool_result_evicted`。
 3. **压缩**（`context_*`）：估算 token 超预算或条数超限时触发。估算器无第三方依赖（#362c）：ASCII / 代码 4 字符/token，非 ASCII 字符 ≥1 token/字，`tool_calls` 与角色开销保留。预算来自轮首冻结的 runtime `context_budget`（file override > env > 模型窗口 × 0.8 > 默认 32000，见 §3.3 运行时设置），不在调用中重读全局值。默认 `truncate`（零额外调用），可选 `summarize`（用当前模型写摘要）。先驱逐、后压缩（顺序固定）。发 `context_compressed`（含 `budget` / `budget_source` / 已知窗口时的 `context_window`）。显式 override 高于安全值不 clamp，界面提示风险。
 4. 计划的版本核对插在第 1、3 步之间/之后（见 §4.3）。
+
+**显式技能（#404）**独立于 system 注入块与 `context_inject_enabled`：发送 / 创建时按请求的 `skills` 顺序去重解析（省略 / 空 = 旧行为，`skills` 包关闭 = 完全忽略），每个选中名称读取 home + workspace 两层，去除 frontmatter 后将 `<skill name layer>` 块拼到该轮用户原话前；单份正文 UTF-8 安全截断到 8192 字节并附标记。进入 `AgentState.messages` 后由 checkpoint 持久化，续跑 / 恢复不再读文件；下一条无 `skills` 的消息只带原话，已注入的历史仍保留。`Task.conversation` 的 user `ChatTurn.skills` 只存技能名，默认空列表兼容旧记录。轮首 `skill_injections` 状态与仅日志的 `skills_injected` Trace 事件记录 name / layer / bytes（保留正文的 UTF-8 字节数）/ truncated / content_hash（保留正文的 SHA-256）；Trace 事件另含注入块正文，不新增 SSE 事件。解析入口见 [`backend/core/agent/skill_injection.py`](../backend/core/agent/skill_injection.py)。
 
 ### 4.5 工具执行与危险动作
 

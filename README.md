@@ -46,7 +46,7 @@ agent ──有 tool call──> tool ──> agent
 - **计划与续说**：计划文件可整份改；停下后 `messages` 带新消息续说，`resume` 不带。见 [使用手册](docs/usage.md#4-计划续说与续跑)。
 - **运行设置与自动预算**：设置页「运行」区查看 / 修改每轮 `max_steps`、全局上下文预算 override 与上下文压缩策略（`truncate` / `summarize`，默认仍 `truncate`；步数仅正整数、无额外业务硬顶，也没有无限模式；预算留空 = 按模型窗口自动）。预算优先级 `data/runtime.json` override > `.env` > 模型窗口 × 0.8 > 32000；策略优先级 `data/runtime.json` > `.env` > 默认。保存后下一轮生效，运行中的轮（含该轮子代理）不变，重启保留。见 [使用手册 §4](docs/usage.md#4-计划续说与续跑)。
 - **模型参数与窗口**：Provider + 模型目录，条目级可配采样参数；模型条目可记录真实上下文窗口，参与自动预算推导（留空 = 未知，回退 env / 32000）。`context_window >= 200000` 的模型自动预算 160000、不再固定 32k；不承诺 200k 真实 token。见 [使用手册 §5](docs/usage.md#5-模型与-provider)。
-- **终端与技能**：`qianfan repl` 是共享后台的薄客户端；输入框 `/` 唤起命令菜单；技能按 home + 任务目录两层发现。见 [使用手册](docs/usage.md#3-终端qianfan-repl) 与 [§7](docs/usage.md#7-技能与命令菜单)。
+- **终端与技能**：`qianfan repl` 是共享后台的薄客户端；输入框 `/` 唤起命令菜单；技能按 home + 任务目录两层发现，显式选中后本轮自动注入正文（两层同名都注入、8KB 截断、随 checkpoint 保留，不黏性）。见 [使用手册](docs/usage.md#3-终端qianfan-repl) 与 [§7](docs/usage.md#7-技能与命令菜单)。
 - **观测**：SSE 事件流 + JSONL trace；Trace 区可按模型调用展开请求 / 响应 / 错误，回放 / 导出。见 [使用手册](docs/usage.md#8-观测与排障)。
 
 ## 这不是安全边界

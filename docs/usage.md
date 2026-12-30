@@ -206,7 +206,12 @@ qianfan repl
 ## 7. 技能与命令菜单
 
 - **技能发现**：按 home 层 `~/.agents/skills` + 任务目录 `.agents/skills` 两层发现，同名合并成一行；
-  选中后插入 `使用技能「name」：` 引用，由 `load_skill` 读两层。没有 `@file` 语法。
+  选中后插入 `使用技能「name」：` 引用，并加入可移除的已选技能标签。没有 `@file` 语法。
+- **显式技能注入**：新建任务与续说都会把已选技能正文放在用户原话前注入模型，只生效这一轮；
+  同名 home / workspace 两层都注入，单份正文最多保留前 8192 UTF-8 字节。删引用文字不会取消标签，
+  发送成功才清空标签，失败保留。下一条消息不带 `skills` 就不注入；关闭 `skills` 能力包后忽略该字段。
+  API 调用可在 `POST /api/tasks` 或 `POST /api/tasks/{id}/messages` 的 JSON 中传 `skills: ["name"]`；
+  未知 / 已删除名称返回 400。注入正文随 checkpoint 保留，Trace 的 `skills_injected` 与模型请求可查。
 - **输入框命令**：输入 `/` 唤起命令菜单（`/new` `/stop` `/plan` `/build` `/model` `/resume`
   `/tasks` `/help`），↑ / ↓ 移动、Enter / Tab 执行。
 - **技能菜单**：`/` 菜单在命令之后列出两层技能（按 `/` 后的文字过滤）；选中只插入引用文本，不直接执行。
