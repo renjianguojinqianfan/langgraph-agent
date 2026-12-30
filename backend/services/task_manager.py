@@ -1273,8 +1273,9 @@ class TaskManager:
             status=TaskStatus.PENDING,
             mode=TaskMode(mode),
             conversation=[ChatTurn(
-                role="user", content=user_input,
-                skills=selected_skill_names(skills or []) if injection and injection.content else [],
+                role="user",
+                content=user_input,
+                skills=selected_skill_names(skills or []) if injection else [],
             )],
             created_at=now,
             updated_at=now,
@@ -1690,7 +1691,6 @@ class TaskManager:
             plan_version=seeded["plan_version"],
             plan_hash=seeded["plan_hash"],
         )
-        state["skill_injections"] = []
         self._record_skill_injection(state, injection)
         return state
 

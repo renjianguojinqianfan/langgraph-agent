@@ -112,16 +112,11 @@ def read_skill_text(path: Path) -> Optional[str]:
         return None
 
 
-def _read_text(path: Path) -> Optional[str]:
-    """Read a UTF-8 text file; missing/undecodable counts as an absent layer."""
-    return read_skill_text(path)
-
-
 def _render_agents_md(home_dir: Path, sandbox_root: Path) -> str:
     """Two-layer AGENTS.md merge (home first, workspace root last; no dedupe)."""
     entries: List[str] = []
     for path in (home_dir / ".agents" / "AGENTS.md", sandbox_root / "AGENTS.md"):
-        text = _read_text(path)
+        text = read_skill_text(path)
         if text is None:
             continue
         entries.append(f"## {path}\n{text}")
@@ -159,7 +154,7 @@ def _skill_entry(path: Path, layer: str) -> Optional[SkillEntry]:
     P1-A tool but is left out of the catalogue). Missing or invalid frontmatter
     drops the entry — deterministic tolerance, no guessed defaults.
     """
-    text = _read_text(path)
+    text = read_skill_text(path)
     if text is None:
         return None
     meta = _frontmatter(text)

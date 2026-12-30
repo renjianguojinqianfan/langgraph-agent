@@ -77,10 +77,12 @@ def _append_entry(
     body = raw_body.strip()
     encoded = body.encode("utf-8")
     truncated = len(encoded) > SKILL_BODY_LIMIT
-    retained = encoded
     if truncated:
-        retained = encoded[:SKILL_BODY_LIMIT].decode("utf-8", errors="ignore").encode("utf-8")
-        body = retained.decode("utf-8") + f"\n{TRUNCATION_MARKER}"
+        body = encoded[:SKILL_BODY_LIMIT].decode("utf-8", errors="ignore")
+        retained = body.encode("utf-8")
+        body = f"{body}\n{TRUNCATION_MARKER}"
+    else:
+        retained = encoded
     label = escape(entry.name, quote=True)
     blocks.append(f'<skill name="{label}" layer="{entry.layer}">{body}</skill>')
     audit.append(
@@ -93,4 +95,3 @@ def _append_entry(
         }
     )
     return 1
-
