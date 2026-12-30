@@ -32,6 +32,8 @@ class AgentState(TypedDict, total=False):
     final_answer: str
     #: #364a: why the current/latest round parked; empty = unknown/legacy.
     stop_reason: str
+    #: #404: current round's explicit skill audit (no duplicated body).
+    skill_injections: List[Dict[str, Any]]
     error: str
     compressed: bool  # P0: whether messages were compressed before the last LLM call
     context_tokens: int  # P0: estimated token count of the (possibly compressed) messages
@@ -72,6 +74,7 @@ def initial_agent_state(
         "step_index": 0,
         "round_steps": 0,
         "final_answer": "",
+        "skill_injections": [],
         "error": "",
         "_last_action": "",
         "_current_tool_calls": [],

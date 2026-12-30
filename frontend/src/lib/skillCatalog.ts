@@ -134,6 +134,23 @@ export function insertSkillReference(
   return { text: before + reference + after, caret: before.length + reference.length };
 }
 
+/** #404: selected names are ordered, de-duplicated and independent of text. */
+export function addSelectedSkill(selected: readonly string[], name: string): string[] {
+  const normalized = name.trim();
+  return normalized && !selected.includes(normalized) ? [...selected, normalized] : [...selected];
+}
+
+/** Clear only the names accepted by the server; picks made in flight survive. */
+export function clearSentSkills(selected: readonly string[], sent: readonly string[]): string[] {
+  return selected.filter((name) => !sent.includes(name));
+}
+
+/** Omit the optional field entirely for legacy no-skill sends. */
+export function skillPayload(names: readonly string[]): { skills?: string[] } {
+  const skills = [...new Set(names.map((name) => name.trim()).filter(Boolean))];
+  return skills.length > 0 ? { skills } : {};
+}
+
 /** Transport / status-preserving failure copy for the skill group only. */
 export function skillCatalogFailure(status: number, detail: string): string {
   const reason =

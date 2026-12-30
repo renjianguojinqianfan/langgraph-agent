@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiErrorText,
+  createTask,
+  sendMessage,
   discoverDraftProviderModels,
   getTaskSnapshot,
   listFiles,
@@ -23,6 +25,22 @@ function stubFetch(impl: () => Promise<{ status: number; json: () => Promise<unk
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("skill request payloads (#404)", () => {
+  it("sends ordered skills on create and continuation, omits empty legacy sends", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({ json: async () => ({ code: 0, data: {} }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    await createTask({ input: "first", skills: ["beta", "alpha"] });
+    await sendMessage("t1", "second", ["beta"]);
+    await sendMessage("t1", "legacy");
+    const bodies = fetchMock.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string));
+    expect(bodies).toEqual([
+      { input: "first", skills: ["beta", "alpha"] },
+      { input: "second", skills: ["beta"] },
+      { input: "legacy" },
+    ]);
+  });
 });
 
 /**

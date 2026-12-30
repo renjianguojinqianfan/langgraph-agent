@@ -27,6 +27,8 @@ export interface ChatTurn {
   /** #395: per-round stop cause; absent on legacy snapshots and non-closing
    * turns. The round's opening user turn anchors the value. */
   stop_reason?: StopReason;
+  /** #404: explicitly selected names for this round; body stays in checkpoint. */
+  skills?: string[];
 }
 
 export interface ToolCallRecord {
@@ -209,6 +211,8 @@ export interface CreateTaskRequest {
    * entry id only — a catalog-outside model is added to the catalog first
    * (D-34; the `{provider, model}` double form exists on the switch face). */
   model?: string;
+  /** #404: inject these skills before the original text for this round only. */
+  skills?: string[];
 }
 
 // --- M1/M2: model profiles ---

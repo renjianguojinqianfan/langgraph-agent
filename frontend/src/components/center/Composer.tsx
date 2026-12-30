@@ -14,7 +14,7 @@ import {
   selectGroups,
 } from "../../lib/modelCatalog";
 import { requestTaskRail } from "../../lib/railEvents";
-import { insertSkillReference, skillGroupView } from "../../lib/skillCatalog";
+import { addSelectedSkill, insertSkillReference, skillGroupView } from "../../lib/skillCatalog";
 import {
   buildMenuEntries,
   firstEnabledIndex,
@@ -29,7 +29,7 @@ import {
 import { useModelStore } from "../../store/modelStore";
 import { useTaskStore } from "../../store/taskStore";
 import { TaskMode } from "../../types";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Segmented } from "../ui/Segmented";
 import { ComposerHelpDialog } from "./ComposerHelpDialog";
@@ -88,6 +88,8 @@ export function Composer() {
   const {
     text,
     setText,
+    skills,
+    setSkills,
     busy,
     reset: resetSend,
     onSubmit,
@@ -242,6 +244,7 @@ export function Composer() {
     // `/new` clears the whole draft; every other command only removes its token.
     if (id === "new") {
       setText("");
+      setSkills([]);
       pendingCaretRef.current = 0;
       setCaret(0);
       setCurrentTask(null);
@@ -285,6 +288,7 @@ export function Composer() {
     setCommandNote(null);
     setDismissed(false);
     setText(next.text);
+    setSkills((prev) => addSelectedSkill(prev, name));
     pendingCaretRef.current = next.caret;
     setCaret(next.caret);
     setSelected(0);
@@ -425,6 +429,23 @@ export function Composer() {
               {customError}
             </span>
           )}
+        </div>
+      )}
+
+      {skills.length > 0 && (
+        <div role="group" aria-label="已选技能" className="mb-2 flex flex-wrap gap-1.5">
+          {skills.map((name) => (
+            <span key={name} className="inline-flex h-7 max-w-full items-center gap-1 rounded-control border border-rule-strong bg-surface-hover pl-2 pr-0.5 text-meta text-secondary">
+              <span className="truncate" title={name}>{name}</span>
+              <IconButton
+                icon="close"
+                size="sm"
+                className="h-6 w-6 shrink-0 touch-manipulation"
+                aria-label={`移除技能 ${name}`}
+                onClick={() => setSkills((prev) => prev.filter((item) => item !== name))}
+              />
+            </span>
+          ))}
         </div>
       )}
 

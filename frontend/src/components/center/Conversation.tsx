@@ -87,7 +87,7 @@ export function Conversation({
             : round.answers;
           return (
             <div key={round.index} className="flex flex-col gap-3">
-              <UserBubble text={round.user.content} />
+              <UserBubble text={round.user.content} skills={round.user.skills} />
               {roundSteps.length > 0 && (
                 <TurnProcess
                   steps={roundSteps}

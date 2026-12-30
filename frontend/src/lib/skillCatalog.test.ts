@@ -5,6 +5,9 @@ import {
   dedupeSkills,
   filterSkills,
   insertSkillReference,
+  addSelectedSkill,
+  clearSentSkills,
+  skillPayload,
   skillCatalogFailure,
   skillGroupView,
   skillReference,
@@ -26,6 +29,21 @@ const ready = (
   skills: [],
   error: "",
   ...over,
+});
+
+describe("explicit skill selections / #404", () => {
+  it("keeps selection order and ignores duplicate names", () => {
+    expect(addSelectedSkill(["alpha", "beta"], " beta ")).toEqual(["alpha", "beta"]);
+    expect(addSelectedSkill(["alpha"], "beta")).toEqual(["alpha", "beta"]);
+    expect(skillPayload([" beta ", "alpha", "beta"])).toEqual({ skills: ["beta", "alpha"] });
+    expect(skillPayload([])).toEqual({});
+  });
+
+  it("clears only successfully sent selections, preserving later picks", () => {
+    expect(clearSentSkills(["alpha", "beta"], ["alpha"])).toEqual(["beta"]);
+    expect(clearSentSkills(["alpha"], ["alpha"])).toEqual([]);
+    expect(clearSentSkills(["alpha"], [])).toEqual(["alpha"]);
+  });
 });
 
 describe("dedupeSkills / #345 same-name skills", () => {

@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { apiErrorText, createTask, sendMessage } from "../api/client";
 import { clearedDraft, composerView } from "../lib/composerState";
 import { BACKEND_UNREACHABLE } from "../lib/copy";
+import { clearSentSkills, skillPayload } from "../lib/skillCatalog";
 import { useTaskStore } from "../store/taskStore";
 import type { Task, TaskMode } from "../types";
 
@@ -29,6 +30,7 @@ export function useComposerSend({
   defaultModelId,
 }: UseComposerSendOptions) {
   const [text, setText] = useState("");
+  const [skills, setSkills] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const setCurrent = useTaskStore((s) => s.setCurrentTask);
@@ -46,7 +48,10 @@ export function useComposerSend({
   });
 
   /** Switching tasks must not carry a previous conversation's error over. */
-  const reset = useCallback(() => setSendError(null), []);
+  const reset = useCallback(() => {
+    setSendError(null);
+    setSkills([]);
+  }, []);
 
   const onSubmit = useCallback(async () => {
     const input = text.trim();
@@ -56,6 +61,7 @@ export function useComposerSend({
     if (!input || !view.canSend) return;
     setBusy(true);
     setSendError(null);
+    const sentSkills = skills;
     try {
       if (!task) {
         const res = await createTask({
@@ -63,6 +69,7 @@ export function useComposerSend({
           mode: draftMode,
           workspace: workspaceDir || undefined,
           model: draftModel || defaultModelId || undefined,
+          ...skillPayload(sentSkills),
         });
         const id = res.data?.task_id;
         if (id) {
@@ -70,6 +77,7 @@ export function useComposerSend({
           // Only clear what was sent: a draft typed while the request was in
           // flight must survive.
           setText((prev) => clearedDraft(prev, input));
+          setSkills((prev) => clearSentSkills(prev, sentSkills));
         } else {
           setSendError(apiErrorText(res));
         }
@@ -78,10 +86,11 @@ export function useComposerSend({
         // continues it in place (same thread_id / checkpoint). A 409 (no
         // checkpoint, still shutting down, …) must not eat the message: keep
         // the text and show the server's reason.
-        const res = await sendMessage(task.id, input);
+        const res = await sendMessage(task.id, input, sentSkills);
         if (res.data?.task) {
           upsert(res.data.task);
           setText((prev) => clearedDraft(prev, input));
+          setSkills((prev) => clearSentSkills(prev, sentSkills));
         } else {
           setSendError(apiErrorText(res));
         }
@@ -93,6 +102,7 @@ export function useComposerSend({
     }
   }, [
     text,
+    skills,
     busy,
     view.canSend,
     view.parked,
@@ -108,5 +118,5 @@ export function useComposerSend({
   // The component renders the same view — computed once here so the guard the
   // submit path sees and the matrix the UI renders can never disagree (LOW
   // from PR #295 review: the view used to be built twice).
-  return { text, setText, busy, sendError, reset, onSubmit, view };
+  return { text, setText, skills, setSkills, busy, sendError, reset, onSubmit, view };
 }

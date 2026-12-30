@@ -84,12 +84,19 @@ class SkillEntry:
     path: Path  # the SKILL.md path
 
 
-def discover_skills(home_dir: Path, sandbox_root: Path) -> List[SkillEntry]:
+def discover_skills(
+    home_dir: Path,
+    sandbox_root: Path,
+    *,
+    strict_names: Optional[set[str]] = None,
+) -> List[SkillEntry]:
     """Enumerate the two skills layers (home first, then workspace root).
 
     Layer-internal order is by directory name; an entry is returned only when
     its frontmatter parses to a non-empty string ``name``. A missing directory
     or an unreadable / undecodable file counts as absent (no warnings).
+    Explicit callers may pass ``strict_names``: an invalid file whose directory
+    name is selected becomes a readable ValueError instead of a silent miss.
     """
     entries: List[SkillEntry] = []
     for layer, root in (
@@ -100,6 +107,8 @@ def discover_skills(home_dir: Path, sandbox_root: Path) -> List[SkillEntry]:
             entry = _skill_entry(skill_dir / "SKILL.md", layer)
             if entry is not None:
                 entries.append(entry)
+            elif strict_names and skill_dir.name in strict_names:
+                raise ValueError(f"unknown or unreadable skill: {skill_dir.name}")
     return entries
 
 
@@ -174,17 +183,22 @@ def _skill_entry(path: Path, layer: str) -> Optional[SkillEntry]:
 
 def _frontmatter(text: str) -> Optional[Dict[str, Any]]:
     """The leading ``---`` YAML block as a mapping (missing/invalid -> ``None``)."""
+    return split_frontmatter(text)[0]
+
+
+def split_frontmatter(text: str) -> tuple[Optional[Dict[str, Any]], str]:
+    """Return leading metadata and the exact remaining body, sharing boundaries."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
-        return None
+        return None, text
     for i in range(1, len(lines)):
         if lines[i].strip() == "---":
             try:
                 data = yaml.safe_load("\n".join(lines[1:i]))
             except Exception:
-                return None
-            return data if isinstance(data, dict) else None
-    return None
+                return None, text
+            return (data if isinstance(data, dict) else None), "\n".join(lines[i + 1 :])
+    return None, text
 
 
 def _fit_budget(cards: List[str], budget: int) -> List[str]:

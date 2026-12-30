@@ -74,6 +74,7 @@ def _state(**kw: Any) -> AgentState:
         "step_index": 0,
         "round_steps": 0,
         "final_answer": "",
+        "skill_injections": [],
         "error": "",
         "_last_action": "",
         "_current_tool_calls": [],
@@ -117,7 +118,7 @@ class _LoopingLLM(MockLLMClient):
 
 # ── mode -> tool face ───────────────────────────────────────────────────────
 def test_initial_agent_state_pins_the_round_contract() -> None:
-    """Both admission paths start from the same 17 channels and defaults."""
+    """Both admission paths start from the same 18 channels and defaults."""
     state = initial_agent_state(task_id="t1", user_input="do the thing")
 
     assert set(state) == {
@@ -134,6 +135,7 @@ def test_initial_agent_state_pins_the_round_contract() -> None:
         "step_index",
         "round_steps",
         "final_answer",
+        "skill_injections",
         "error",
         "_last_action",
         "_current_tool_calls",
@@ -274,8 +276,8 @@ def test_a_new_task_is_persisted_with_the_full_current_contract(
     raw = json.loads((settings.data_path / "tasks.json").read_text(encoding="utf-8"))[0]
     assert raw["workspace"] == created.workspace
     assert raw["conversation"] == [
-        {"role": "user", "content": "hello", "stop_reason": "round_end"},
-        {"role": "assistant", "content": "answer one", "stop_reason": "round_end"},
+        {"role": "user", "content": "hello", "stop_reason": "round_end", "skills": []},
+        {"role": "assistant", "content": "answer one", "stop_reason": "round_end", "skills": []},
     ]
     assert all(step["round"] == 1 for step in raw["steps"])
 
@@ -299,6 +301,7 @@ def test_a_round_without_tool_calls_parks_and_the_next_message_continues(
         "role": "user",
         "content": "and one more thing",
         "stop_reason": "",
+        "skills": [],
     }
 
     second = _wait_parked(tm, task_id)
