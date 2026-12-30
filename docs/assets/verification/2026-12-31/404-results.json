@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-31",
+  "ticket": 404,
+  "base": "f05d990",
+  "method": "dsh-cua temp-profile Edge window + CDP DOM/execCommand + MockLLM isolated backend",
+  "real_model": "not_run",
+  "items": [
+    {"id": 1, "status": "pass", "note": "slash menu two skills, chips order, duplicate no new chip"},
+    {"id": 2, "status": "partial", "note": "click remove, aria-label, delete text keeps chip and send; Tab/Enter and focus ring not run"},
+    {"id": 3, "status": "partial", "note": "new + continue send, order/dedupe via tasks/trace, chips cleared, next round no injection; in-flight/switch//new/same-name reselect UI not run"},
+    {"id": 4, "status": "partial", "note": "unknown skill 400 keeps chips/draft, retry succeeds; network failure and multi-chip not run"},
+    {"id": 5, "status": "pass", "note": "bubble tags only, no skill body; Trace event 技能注入 and llm_call request contain block"},
+    {"id": 6, "status": "not_run", "note": "420px layout"},
+    {"id": 7, "status": "pass", "note": "home before workspace; 9072B truncated to 8190B with marker, no replacement char"},
+    {"id": 8, "status": "partial", "note": "minimal preset API accepts skills without injection/error; browser settings-off restart not run"}
+  ]
+}
