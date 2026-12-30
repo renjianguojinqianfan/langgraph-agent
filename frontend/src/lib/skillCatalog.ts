@@ -134,6 +134,47 @@ export function insertSkillReference(
   return { text: before + reference + after, caret: before.length + reference.length };
 }
 
+/** #404: each pick has a stable identity, so same-name re-selections survive a send. */
+export interface SelectedSkill {
+  id: number;
+  name: string;
+}
+
+/** Selection is independent of draft text and de-duplicated by name. */
+export function addSelectedSkill(
+  selected: readonly SelectedSkill[],
+  name: string,
+  id: number
+): SelectedSkill[] {
+  const normalized = name.trim();
+  return normalized && !selected.some((item) => item.name === normalized)
+    ? [...selected, { id, name: normalized }]
+    : [...selected];
+}
+
+/** #404: the task-id effect after createTask must preserve in-flight picks. */
+export function isCreatedTaskSwitch(
+  currentTaskId: string | null,
+  createdTaskId: string | null
+): boolean {
+  return currentTaskId !== null && currentTaskId === createdTaskId;
+}
+
+/** Clear only the picks accepted by the server; later picks with the same name survive. */
+export function clearSentSkills(
+  selected: readonly SelectedSkill[],
+  sent: readonly SelectedSkill[]
+): SelectedSkill[] {
+  const sentIds = new Set(sent.map((item) => item.id));
+  return selected.filter((item) => !sentIds.has(item.id));
+}
+
+/** Names are ordered, de-duplicated and independent of selection identity. */
+export function skillPayload(selected: readonly SelectedSkill[]): { skills?: string[] } {
+  const skills = [...new Set(selected.map((item) => item.name.trim()).filter(Boolean))];
+  return skills.length > 0 ? { skills } : {};
+}
+
 /** Transport / status-preserving failure copy for the skill group only. */
 export function skillCatalogFailure(status: number, detail: string): string {
   const reason =

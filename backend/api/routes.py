@@ -111,6 +111,7 @@ def create_task(
             mode=payload.mode.value,
             workspace=payload.workspace,
             model=payload.model,
+            skills=payload.skills,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -681,7 +682,9 @@ def send_message(
     if not payload.input or not payload.input.strip():
         raise HTTPException(status_code=400, detail="`input` is required.")
     try:
-        result = _tm(request).send_message(task_id, payload.input)
+        result = _tm(request).send_message(task_id, payload.input, skills=payload.skills)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     except PlanError as exc:
         # The plan pre-check inside the continuation refused (#279 AC3): same
         # sanitised face as GET /plan — the cause goes to the log only.

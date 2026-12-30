@@ -36,6 +36,11 @@ from ..core.agent.nodes import (
     AgentRuntime,
 )
 from ..core.agent.policy import DangerPolicy, warn_unmatched_rules
+from ..core.agent.skill_injection import (
+    SkillInjection,
+    resolve_skill_injection,
+    selected_skill_names,
+)
 from ..core.agent.state import AgentState, initial_agent_state
 from ..core.agent.subagent import SubAgentExecutor
 from ..core.capability_packages import (
@@ -1242,6 +1247,7 @@ class TaskManager:
         mode: str = TaskMode.BUILD.value,
         workspace: Optional[str] = None,
         model: Optional[str] = None,
+        skills: Optional[List[str]] = None,
     ) -> str:
         """Start one task (ADR 0008 decision 1: one task = one conversation).
 
@@ -1255,6 +1261,7 @@ class TaskManager:
         model_id = model or self.models.default_id
         if self.models.get_model(model_id) is None:
             raise ValueError(f"unknown model: {model_id}")
+        injection = self._resolve_skill_injection(skills or [], Path(chosen))
         task_id = uuid.uuid4().hex
         now = _now()
         task = Task(
@@ -1265,7 +1272,11 @@ class TaskManager:
             model=model_id,
             status=TaskStatus.PENDING,
             mode=TaskMode(mode),
-            conversation=[ChatTurn(role="user", content=user_input)],
+            conversation=[ChatTurn(
+                role="user",
+                content=user_input,
+                skills=selected_skill_names(skills or []) if injection else [],
+            )],
             created_at=now,
             updated_at=now,
         )
@@ -1284,8 +1295,20 @@ class TaskManager:
                 **self._task_event_revision(task, round_no=1, step=0),
             },
         )
-        self._start_run(task_id)
+        if injection is not None:
+            self._start_run(task_id, injection)
+        else:
+            self._start_run(task_id)
         return task_id
+
+    def _resolve_skill_injection(
+        self, names: List[str], workspace: Path
+    ) -> Optional[SkillInjection]:
+        """Resolve at send time; a disabled skills package ignores the field."""
+        if "skills" not in self.packages or not names:
+            return None
+        injection = resolve_skill_injection(names, Path.home(), workspace)
+        return injection if injection.content else None
 
     @property
     def default_workspace(self) -> str:
@@ -1464,16 +1487,16 @@ class TaskManager:
         }
 
     # ── run loop ──
-    def _start_run(self, task_id: str) -> None:
-        t = threading.Thread(target=self.run, args=(task_id,), daemon=True)
+    def _start_run(self, task_id: str, injection: Optional[SkillInjection] = None) -> None:
+        t = threading.Thread(target=self.run, args=(task_id, injection), daemon=True)
         self._threads[task_id] = t
         t.start()
 
-    def run(self, task_id: str) -> None:
+    def run(self, task_id: str, injection: Optional[SkillInjection] = None) -> None:
         """One round for a freshly created task (#330 shared core)."""
         self._execute_round(
             task_id,
-            self._prepare_new_round,
+            lambda graph, task: self._prepare_new_round(task, injection),
             entry="run",
             require_running=False,
             flip_running=True,
@@ -1645,7 +1668,9 @@ class TaskManager:
             changes=ChangesRecorder(self.changes, task.id, Path(task.workspace)),
         )
 
-    def _prepare_new_round(self, _graph: Any, task: Task) -> AgentState:
+    def _prepare_new_round(
+        self, task: Task, injection: Optional[SkillInjection] = None
+    ) -> AgentState:
         """A fresh task starts from zero channels; the plan file seeds the plan."""
         # The directory may have disappeared while the task was queued.
         # Fail before any file tool can recreate its root.
@@ -1657,18 +1682,36 @@ class TaskManager:
             "plan_version": 0,
             "plan_hash": "",
         }
-        return initial_agent_state(
+        state = initial_agent_state(
             task_id=task.id,
-            user_input=task.user_input,
+            user_input=injection.apply(task.user_input) if injection else task.user_input,
             mode=task.mode.value,
             round_no=self._round_number(task),
             plan_text=seeded["plan_text"],
             plan_version=seeded["plan_version"],
             plan_hash=seeded["plan_hash"],
         )
+        self._record_skill_injection(state, injection)
+        return state
+
+    def _record_skill_injection(
+        self, state: AgentState, injection: Optional[SkillInjection]
+    ) -> None:
+        """Freeze this round's audit in checkpoint state and log-only trace."""
+        if injection is None:
+            return
+        audit = list(injection.audit)
+        state["skill_injections"] = audit
+        if self._trace is not None:
+            self._trace.log_event(
+                state["task_id"],
+                "skills_injected",
+                {"content": injection.content, "skills": audit, "round": state["round_no"]},
+            )
 
     def _prepare_restored_round(
-        self, graph: Any, task: Task, *, user_text: Optional[str] = None
+        self, graph: Any, task: Task, *, user_text: Optional[str] = None,
+        injection: Optional[SkillInjection] = None,
     ) -> AgentState:
         """Seed a resumed / continued round from the durable checkpoint.
 
@@ -1687,8 +1730,9 @@ class TaskManager:
         # 的类型面是 AgentState（TypedDict），这里只把两者对齐，不改任何行为。
         restored = cast(AgentState, values)
         if user_text is not None:
+            content = injection.apply(user_text) if injection else user_text
             restored.setdefault("messages", []).append(
-                {"role": "user", "content": user_text}
+                {"role": "user", "content": content}
             )
         # The plan file is the source of truth; seed it over the checkpoint.
         # Lenient (#260): a transient lock keeps the checkpoint's plan
@@ -1711,6 +1755,11 @@ class TaskManager:
         # Budget is per round; step_index stays cumulative for record ids.
         restored["round_steps"] = 0
         restored["round_no"] = self._round_number(task)
+        if user_text is not None:
+            restored["skill_injections"] = []
+            self._record_skill_injection(restored, injection)
+        else:
+            restored.setdefault("skill_injections", [])
         return restored
 
     # ── control ──
@@ -2181,6 +2230,7 @@ class TaskManager:
         *,
         allow_failed: bool,
         user_text: Optional[str] = None,
+        injection: Optional[SkillInjection] = None,
     ) -> Dict[str, Any]:
         """Validate and claim one checkpoint-backed round.
 
@@ -2226,7 +2276,11 @@ class TaskManager:
             self._attach_trace(task_id, strict=True)
             conversation = list(task.conversation)
             if user_text is not None:
-                conversation.append(ChatTurn(role="user", content=user_text))
+                conversation.append(ChatTurn(
+                    role="user", content=user_text,
+                    skills=list(dict.fromkeys(item["name"] for item in injection.audit))
+                    if injection else [],
+                ))
             changes: Dict[str, Any] = {
                 "status": TaskStatus.RUNNING,
                 # #364a: the new round starts without the previous park's cause.
@@ -2319,7 +2373,9 @@ class TaskManager:
         )
 
     # ── #139: multi-turn continuation (one task = one conversation) ──
-    def send_message(self, task_id: str, text: str) -> Dict[str, Any]:
+    def send_message(
+        self, task_id: str, text: str, skills: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
         """Say one more thing to a parked task and continue from there.
 
         ADR 0008 decisions 1 / 4 / 5: a round ends with no tool call, the task
@@ -2330,7 +2386,11 @@ class TaskManager:
         text = (text or "").strip()
         if not text:
             raise RuntimeError("message is empty")
-        return self._continue(task_id, user_text=text)
+        task = self.persistence.load_task(task_id)
+        if task is None:
+            raise RuntimeError(f"task {task_id} not found")
+        injection = self._resolve_skill_injection(skills or [], Path(task.workspace))
+        return self._continue(task_id, user_text=text, injection=injection)
 
     def set_mode(self, task_id: str, mode: str) -> Dict[str, Any]:
         """Flip the sticky task switch; it takes effect on the next round."""
@@ -2406,7 +2466,10 @@ class TaskManager:
             version = next_version
         return {"ok": True, "version": version}
 
-    def _continue(self, task_id: str, *, user_text: Optional[str]) -> Dict[str, Any]:
+    def _continue(
+        self, task_id: str, *, user_text: Optional[str],
+        injection: Optional[SkillInjection] = None,
+    ) -> Dict[str, Any]:
         """Validate, claim and start one continuation round.
 
         Same compare-and-set discipline as resume(): the status flip happens
@@ -2420,23 +2483,28 @@ class TaskManager:
         INTERRUPTED-only; only this message path admits FAILED.
         """
         snapshot = self._claim_restored_round(
-            task_id, allow_failed=True, user_text=user_text
+            task_id, allow_failed=True, user_text=user_text, injection=injection
         )
 
         t = threading.Thread(
             target=self._continue_run,
-            args=(task_id, user_text),
+            args=(task_id, user_text, injection),
             daemon=True,
         )
         self._threads[task_id] = t
         t.start()
         return {"ok": True, "status": TaskStatus.RUNNING.value, "task": snapshot}
 
-    def _continue_run(self, task_id: str, user_text: Optional[str]) -> None:
+    def _continue_run(
+        self, task_id: str, user_text: Optional[str],
+        injection: Optional[SkillInjection] = None,
+    ) -> None:
         """One more round on an existing conversation (#330 shared core)."""
 
         def prepare(graph: Any, task: Task) -> AgentState:
-            return self._prepare_restored_round(graph, task, user_text=user_text)
+            return self._prepare_restored_round(
+                graph, task, user_text=user_text, injection=injection
+            )
 
         self._execute_round(
             task_id,

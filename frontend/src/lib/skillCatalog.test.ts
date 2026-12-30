@@ -5,9 +5,14 @@ import {
   dedupeSkills,
   filterSkills,
   insertSkillReference,
+  addSelectedSkill,
+  clearSentSkills,
+  isCreatedTaskSwitch,
+  skillPayload,
   skillCatalogFailure,
   skillGroupView,
   skillReference,
+  type SelectedSkill,
   type SkillCatalogSnapshot,
 } from "./skillCatalog";
 import { slashTokenAt } from "./slashCommands";
@@ -26,6 +31,34 @@ const ready = (
   skills: [],
   error: "",
   ...over,
+});
+
+describe("explicit skill selections / #404", () => {
+  it("keeps selection order and ignores duplicate names", () => {
+    const alpha = { id: 1, name: "alpha" };
+    const beta = { id: 2, name: "beta" };
+    expect(addSelectedSkill([alpha, beta], " beta ", 3)).toEqual([alpha, beta]);
+    expect(addSelectedSkill([alpha], "beta", 2)).toEqual([alpha, beta]);
+    expect(skillPayload([beta, alpha, { id: 3, name: " alpha " }])).toEqual({ skills: ["beta", "alpha"] });
+    expect(skillPayload([])).toEqual({});
+  });
+
+  it("clears only sent ids, preserving in-flight and same-name re-selections", () => {
+    const alpha: SelectedSkill = { id: 1, name: "alpha" };
+    const beta: SelectedSkill = { id: 2, name: "beta" };
+    const reselectedAlpha: SelectedSkill = { id: 3, name: "alpha" };
+    expect(clearSentSkills([alpha, beta], [alpha])).toEqual([beta]);
+    expect(clearSentSkills([alpha], [alpha])).toEqual([]);
+    expect(clearSentSkills([alpha], [])).toEqual([alpha]);
+    expect(clearSentSkills([alpha, beta, reselectedAlpha], [alpha])).toEqual([beta, reselectedAlpha]);
+  });
+
+  it("preserves picks only for the automatic switch to the created task", () => {
+    expect(isCreatedTaskSwitch("new-task", "new-task")).toBe(true);
+    expect(isCreatedTaskSwitch("other-task", "new-task")).toBe(false);
+    expect(isCreatedTaskSwitch(null, "new-task")).toBe(false);
+    expect(isCreatedTaskSwitch("new-task", null)).toBe(false);
+  });
 });
 
 describe("dedupeSkills / #345 same-name skills", () => {

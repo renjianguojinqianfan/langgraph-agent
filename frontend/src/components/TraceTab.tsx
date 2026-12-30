@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { compressFaceParts } from "../types";
 import { getTaskTrace, TraceFetchError } from "../api/client";
 import { SSEvent } from "../types";
+import { summarize, TYPE_META, type TraceCategory } from "../lib/traceEvents";
 import {
   callCompleteness,
   collectModelCalls,
@@ -11,84 +11,6 @@ import {
   type ModelCallRecord,
 } from "../lib/modelCalls";
 
-type TraceCategory = "all" | "tool" | "compress" | "task" | "model";
-
-interface TraceMeta {
-  label: string;
-  badge: string;
-  category: TraceCategory;
-}
-
-const TYPE_META: Record<string, TraceMeta> = {
-  task_created: {
-    label: "任务创建",
-    badge: "bg-sky-500/15 text-sky-300 border-sky-500/40",
-    category: "task",
-  },
-  task_resumed: {
-    label: "续跑/续说",
-    badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
-    category: "task",
-  },
-  step_start: {
-    label: "步骤开始",
-    badge: "bg-blue-500/15 text-blue-300 border-blue-500/40",
-    category: "task",
-  },
-  tool_call: {
-    label: "工具调用",
-    badge: "bg-cyan-500/15 text-cyan-300 border-cyan-500/40",
-    category: "tool",
-  },
-  tool_result: {
-    label: "工具结果",
-    badge: "bg-teal-500/15 text-teal-300 border-teal-500/40",
-    category: "tool",
-  },
-  context_compressed: {
-    label: "上下文压缩",
-    badge: "bg-violet-500/15 text-violet-300 border-violet-500/40",
-    category: "compress",
-  },
-  artifact_created: {
-    label: "产物",
-    badge: "bg-green-500/15 text-green-300 border-green-500/40",
-    category: "task",
-  },
-  final_answer: {
-    label: "最终回答",
-    badge: "bg-green-500/15 text-green-300 border-green-500/40",
-    category: "task",
-  },
-  task_failed: {
-    label: "失败",
-    badge: "bg-red-500/15 text-red-300 border-red-500/40",
-    category: "task",
-  },
-  task_interrupted: {
-    label: "停下",
-    badge: "bg-amber-500/15 text-amber-300 border-amber-500/40",
-    category: "task",
-  },
-  llm_call: {
-    label: "模型调用",
-    badge: "bg-indigo-500/15 text-indigo-300 border-indigo-500/40",
-    category: "model",
-  },
-  trace_end: {
-    label: "回放结束",
-    badge: "bg-slate-500/15 text-slate-300 border-slate-500/40",
-    category: "task",
-  },
-  heartbeat: {
-    label: "心跳",
-    badge: "bg-slate-500/10 text-slate-400 border-slate-500/30",
-    category: "task",
-  },
-};
-
-// #83: 五档确认终态文案表随确认闸门（#138）退役，summarize 不再渲染 confirm 事件。
-
 const FILTERS: { key: TraceCategory; label: string }[] = [
   { key: "all", label: "全部" },
   { key: "model", label: "模型" },
@@ -96,25 +18,6 @@ const FILTERS: { key: TraceCategory; label: string }[] = [
   { key: "compress", label: "压缩" },
   { key: "task", label: "任务事件" },
 ];
-
-/** One-line human summary of an event payload for the collapsed row. */
-function summarize(ev: SSEvent): string {
-  const d = ev.data as Record<string, unknown> | null | undefined;
-  if (!d || typeof d !== "object") return "";
-  switch (ev.type) {
-    case "tool_call":
-    case "tool_result":
-      return typeof d.tool_name === "string" ? String(d.tool_name) : "";
-    case "context_compressed":
-      return `步骤 #${String(d.step_index ?? "?")} ${compressFaceParts(d)}，策略 ${String(
-        d.strategy ?? "?"
-      )}`;
-    case "step_start":
-      return `步骤 #${String(d.index ?? "?")}`;
-    default:
-      return "";
-  }
-}
 
 function fmtTime(ts?: number | null): string {
   if (!ts || !Number.isFinite(ts)) return "--:--:--";

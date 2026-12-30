@@ -104,8 +104,8 @@ def discover_skills(home_dir: Path, sandbox_root: Path) -> List[SkillEntry]:
 
 
 # ── internals ────────────────────────────────────────────────────────────────
-def _read_text(path: Path) -> Optional[str]:
-    """Read a UTF-8 text file; missing/undecodable counts as an absent layer."""
+def read_skill_text(path: Path) -> Optional[str]:
+    """Strict UTF-8 read; unreadable / undecodable counts as absent."""
     try:
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -116,7 +116,7 @@ def _render_agents_md(home_dir: Path, sandbox_root: Path) -> str:
     """Two-layer AGENTS.md merge (home first, workspace root last; no dedupe)."""
     entries: List[str] = []
     for path in (home_dir / ".agents" / "AGENTS.md", sandbox_root / "AGENTS.md"):
-        text = _read_text(path)
+        text = read_skill_text(path)
         if text is None:
             continue
         entries.append(f"## {path}\n{text}")
@@ -154,7 +154,7 @@ def _skill_entry(path: Path, layer: str) -> Optional[SkillEntry]:
     P1-A tool but is left out of the catalogue). Missing or invalid frontmatter
     drops the entry — deterministic tolerance, no guessed defaults.
     """
-    text = _read_text(path)
+    text = read_skill_text(path)
     if text is None:
         return None
     meta = _frontmatter(text)
@@ -174,17 +174,22 @@ def _skill_entry(path: Path, layer: str) -> Optional[SkillEntry]:
 
 def _frontmatter(text: str) -> Optional[Dict[str, Any]]:
     """The leading ``---`` YAML block as a mapping (missing/invalid -> ``None``)."""
+    return split_frontmatter(text)[0]
+
+
+def split_frontmatter(text: str) -> tuple[Optional[Dict[str, Any]], str]:
+    """Return leading metadata and the exact remaining body, sharing boundaries."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
-        return None
+        return None, text
     for i in range(1, len(lines)):
         if lines[i].strip() == "---":
             try:
                 data = yaml.safe_load("\n".join(lines[1:i]))
             except Exception:
-                return None
-            return data if isinstance(data, dict) else None
-    return None
+                return None, text
+            return (data if isinstance(data, dict) else None), "\n".join(lines[i + 1 :])
+    return None, text
 
 
 def _fit_budget(cards: List[str], budget: int) -> List[str]:

@@ -250,10 +250,10 @@ export const putPlan = (id: string, text: string) =>
   });
 
 /** Say one more thing to a parked task and continue the same conversation. */
-export const sendMessage = (id: string, input: string) =>
+export const sendMessage = (id: string, input: string, skills?: string[]) =>
   req<{ ok: boolean; status: string; task: Task }>(`/tasks/${id}/messages`, {
     method: "POST",
-    body: JSON.stringify({ input }),
+    body: JSON.stringify(skills?.length ? { input, skills } : { input }),
   });
 
 export type { ChatTurn };

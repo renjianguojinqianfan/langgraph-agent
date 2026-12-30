@@ -100,6 +100,9 @@ class ChatTurn(BaseModel):
     #: the closing assistant turn repeats it when one was written. Empty for
     #: legacy records, FAILED rounds, and non-closing turns.
     stop_reason: str = ""
+    #: #404: explicitly selected skill names for this round only; the injected
+    #: body belongs to checkpoint history, never to the conversation record.
+    skills: List[str] = Field(default_factory=list)
 
 
 class Task(BaseModel):
@@ -150,6 +153,8 @@ class CreateTaskRequest(BaseModel):
     workspace: Optional[str] = None
     #: Model profile id; absent -> the global default.
     model: Optional[str] = None
+    #: #404: names selected in the composer, in injection order (one round).
+    skills: List[str] = Field(default_factory=list)
 
 
 class UpdateModeRequest(BaseModel):
@@ -256,6 +261,8 @@ class ProviderModelUpdateRequest(BaseModel):
 
 class SendMessageRequest(BaseModel):
     input: str
+    #: #404: only this continuation round; omitted/empty keeps legacy input.
+    skills: List[str] = Field(default_factory=list)
 
 
 class AuthTokenRequest(BaseModel):
