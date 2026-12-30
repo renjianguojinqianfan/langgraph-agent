@@ -113,16 +113,16 @@ Anthropic 路径自动用 `x-api-key` 认证，但该协议没有标准目录端
 
 前置：后台启动环境里有真实 `OPENCODE_API_KEY`（不打印、不落盘），且能访问官方地址。结果放 PR 评论或 `docs/assets/verification/<日期>/`，本文不记日期、模型名与数量。
 
-> 验收状态（2026-12-21）：仓库 `docs/assets/verification/` 未见本清单的真机验收证据，#354 也无验收评论；以下 9 项保留未勾，按「未运行」记。
+> 验收状态（2026-12-31，基线 `80a842c`）：已在隔离后端 + 真实模型 + headless Edge 下跑过一轮，证据 [`docs/assets/verification/2026-12-31/opencode-go/opencode-go-verification.md`](assets/verification/2026-12-31/opencode-go/opencode-go-verification.md)（截图与结构化结果同目录）。结果：#1 / #2 / #3 / #6 / #8 通过；#4 / #5 部分（请求真实发出，但上游返回 `403 permission_error`：该 Key 所属 OpenCode Go 订阅已结束，需重新授权付款方式；无 `MissingSessionID`）；#7 部分（同任务续说后 `x-opencode-session` 仍为原任务 id，但两次调用均 403，停止后续跑 / 中途换模型未运行）；#9 未运行（可选）。同一账号下端点返回的 8 个模型逐个探测均 403（账号级），换模型不可绕过；换其他供应商的等价成功路径见 [`docs/assets/verification/2026-12-31/phase2-other-provider-verification.md`](assets/verification/2026-12-31/phase2-other-provider-verification.md)，不冒充本清单结果。
 
-- [ ] **预设**：设置 → 添加模型提供商 → 第三方模型供应商 → OpenCode Go，五个字段按 §1 自动填好并切到自定义表单。
-- [ ] **获取模型**：Key 填好（或留空走环境变量）后点「获取可用模型」，候选来自该端点。
-- [ ] **保存**：勾选模型后创建，Provider 与模型目录同时出现；关闭对话框 / 取消不产生 Provider、模型或凭据。
-- [ ] **测试模型**：模型条目「测试」通过，不返回 `MissingSessionID`。
-- [ ] **建任务**：用最小任务跑一轮并成功。
-- [ ] **Trace 头**：展开模型调用，`User-Agent` 与 `x-opencode-session` 正确，且没有认证头。
-- [ ] **续说同 session**：同一任务续说 / 停止后续跑 / 中途换模型后，`x-opencode-session` 不变。
-- [ ] **新任务新 id**：新建任务后，`x-opencode-session` 与旧任务不同。
-- [ ] **代理边界（可选）**：经网关时确认转发保留了 UA 与会话头；否则直接用官方地址。
+- [x] **预设**：设置 → 添加模型提供商 → 第三方模型供应商 → OpenCode Go，五个字段按 §1 自动填好并切到自定义表单。
+- [x] **获取模型**：Key 填好（或留空走环境变量）后点「获取可用模型」，候选来自该端点。
+- [x] **保存**：勾选模型后创建，Provider 与模型目录同时出现；关闭对话框 / 取消不产生 Provider、模型或凭据。
+- [ ] **测试模型**：模型条目「测试」通过，不返回 `MissingSessionID`。（2026-12-31：请求发出、无 `MissingSessionID`，但上游 403 订阅结束，未通过；保持未勾）
+- [ ] **建任务**：用最小任务跑一轮并成功。（2026-12-31：任务创建并真实请求 OpenCode，上游 403 → `FAILED`；保持未勾）
+- [x] **Trace 头**：展开模型调用，`User-Agent` 与 `x-opencode-session` 正确，且没有认证头。
+- [ ] **续说同 session**：同一任务续说 / 停止后续跑 / 中途换模型后，`x-opencode-session` 不变。（2026-12-31：仅续说后同 session 已验证；停止后续跑与中途换模型未运行）
+- [x] **新任务新 id**：新建任务后，`x-opencode-session` 与旧任务不同。
+- [ ] **代理边界（可选）**：经网关时确认转发保留了 UA 与会话头；否则直接用官方地址。（未运行）
 
 > 没有真实 `OPENCODE_API_KEY` 时，在 PR / 验收记录里明确写「真机验收未运行」，不要用离线测试替代。

@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-31",
+  "base": "b0fae95",
+  "reason": "OpenCode Go returned account-level 403 (subscription ended; all 8 models probed 403) -> use other configured providers",
+  "method": "isolated real-model backend (start.py --backend-only --port 8792, mock_llm=false) + temp-profile Edge 159 headless via CDP; page DOM + tasks.json + traces JSONL",
+  "providers_probe": {
+    "deepseek": {"configured_model": "deepseek-flash", "http": 200, "usable": true},
+    "step": {"configured_model": "step-5-preview", "http": 404, "error": "model_invalid", "endpoint_models_include": ["step-5", "step-3.7-flash", "deepseek-v4.1-flash"], "probe_step-5": 200, "probe_step-3.7-flash": 200, "usable_with": "step-5"},
+    "xiaomi-mimo": {"configured_model": "mimo-v2.6-flash", "http": 401, "error": "invalid_key", "usable": false}
+  },
+  "items": [
+    {"id": "model-test", "status": "pass", "note": "settings UI test on deepseek entry -> 连接正常 (no MissingSessionID); step-5-preview -> 404 model_invalid; MiMo -> 401 invalid_key"},
+    {"id": "create-task-success", "status": "pass", "task": "f6f73d0f", "note": "new task with deepseek default, answer pong, 1 step"},
+    {"id": "continue-same-task", "status": "pass", "task": "f6f73d0f", "note": "second round answer again, same task id, 2 rounds"},
+    {"id": "mid-task-model-switch", "status": "pass", "task": "f6f73d0f", "note": "composer catalog-outside model step/step-5 -> 已切换, new catalog entry 9ca9cda80b72; next round answer switched; trace step3 model=step-5 while step1-2 deepseek-flash"},
+    {"id": "stop-then-continue", "status": "pass", "task": "20a21a9b", "note": "shell Start-Sleep 30 running -> 停止 -> INTERRUPTED user_stop, tool failed command stopped; continue -> task_resumed -> answer done"}
+  ],
+  "local_config_change": "data/models.json (gitignored) step model entry 06852ac4b962 model step-5-preview -> step-5, backup data/models.json.bak-20261231-step5; default remains deepseek"
+}

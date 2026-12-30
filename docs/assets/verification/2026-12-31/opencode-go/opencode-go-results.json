@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-31",
+  "base": "80a842c",
+  "method": "隔离后端真实模型 + 无头 Edge + CDP；工作区和全部证据位于 <verify_tmp>，仓库未修改",
+  "items": [
+    {
+      "id": 1,
+      "status": "pass",
+      "note": "OpenCode Go 模板切到自定义表单，五字段精确匹配：opencode-go / OpenCode Go / OpenAI Chat Completions / https://opencode.ai/inference/go/openai/v1 / OPENCODE_API_KEY；Key 留空。"
+    },
+    {
+      "id": 2,
+      "status": "pass",
+      "note": "留空 Key 走环境变量，真实发现 8 个候选：deepseek-v4.1-flash, glm-5.3, glm-5.3-flash, mimo-v2.6-flash, kimi-k3.1-pro, gemini-4-argon, hy4, qwen4-max。"
+    },
+    {
+      "id": 3,
+      "status": "pass",
+      "note": "取消关闭前后 models.json 与 credentials.json 的 SHA-256 均不变；只选 deepseek-v4.1-flash 创建后，Provider opencode-go 与模型条目 46f98a884487 同时落库，API 显示 key_source=env，凭据文件未变。"
+    },
+    {
+      "id": 4,
+      "status": "partial",
+      "note": "真实测试按钮返回 HTTP 403 permission_error：Go 订阅已结束，需要重新授权付款方式；没有 MissingSessionID，但测试未通过。"
+    },
+    {
+      "id": 5,
+      "status": "partial",
+      "note": "浏览器 composer 用 OpenCode Go 模型 deepseek-v4.1-flash 创建任务 4296ab36f5034811abb5733b0f0ee902 并发出真实请求；上游 403 使任务 FAILED，无助手回答。"
+    },
+    {
+      "id": 6,
+      "status": "pass",
+      "note": "任务 4296ab36f5034811abb5733b0f0ee902 的 llm_call 4c5982512630452a8bf692fed0c1551d 含 user-agent=qianfan/0.1.0、x-opencode-session=4296ab36f5034811abb5733b0f0ee902，且无 authorization/x-api-key；Trace 页面可展开核对。"
+    },
+    {
+      "id": 7,
+      "status": "partial",
+      "note": "同任务续说进入第 2 轮，第二次 llm_call 86fd41201d0c4144acbf7369f16d6f26 的 x-opencode-session 仍为 4296ab36f5034811abb5733b0f0ee902；两次均因上游 403 失败。停止后续跑与中途换模型未运行（403 阻塞；该头只对 opencode 主机发送），按全部子句口径记 partial。"
+    },
+    {
+      "id": 8,
+      "status": "pass",
+      "note": "新任务 517f49b69b6c4886b9d0c90063133aed 的 llm_call 52dda877d84c4a4db56a98bb906040d2 使用 x-opencode-session=517f49b69b6c4886b9d0c90063133aed，与旧任务不同；调用本身被上游 403 拒绝。"
+    },
+    {
+      "id": 9,
+      "status": "not_run",
+      "note": "可选代理边界未运行；未搭建网关。"
+    }
+  ],
+  "account_probe_2026_12_31": "All 8 models returned by the endpoint (deepseek-v4.1-flash, glm-5.3, glm-5.3-flash, mimo-v2.6-flash, kimi-k3.1-pro, gemini-4-argon, hy4, qwen4-max) answered HTTP 403 permission_error on a minimal chat completion: the subscription ended at account level."
+}

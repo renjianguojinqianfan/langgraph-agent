@@ -46,3 +46,4 @@
 - 2026-12-30：阶段 1 A2b-skill（显式技能轮首强制注入，#404）经 PR #405 合入 master（自动关闭 #404）；前后端门禁与 CI 全绿，浏览器手测清单未运行、如实未勾。
 - 2026-12-31：#404 手测清单在隔离后端 + Mock LLM + 临时配置 Edge（dsh-cua 窗口 + headless CDP）下补完 8/8，证据 `docs/assets/verification/2026-12-31/404-browser-verification.md`；真实模型未运行（留阶段 2）。
 - 2026-12-31（阶段 2 真机补跑）：隔离后端 + 真实模型 + headless Edge 补跑未运行项——完整自用链、子代理 `llm_call`、压缩 `llm_call`、显式 Git Bash、`minimal` 关包真机通过；Anthropic 真机未运行（无 Key）。证据 `docs/assets/verification/2026-12-31/phase2-real-model-verification.md`。
+- 2026-12-31（OpenCode Go §10）：真机跑一轮，`docs/opencode-go.md` §10 记 #1/#2/#3/#6/#8 通过、#4/#5/#7 部分（上游 403：OpenCode Go 订阅结束，账号级，8 个模型逐个探测均 403）、#9 未运行；证据 `docs/assets/verification/2026-12-31/opencode-go/`。按「换一个用」改用其他供应商补跑成功路径（deepseek 测试模型 / 建任务 / 续说 / 中途换到 step `step-5` / 停止后续跑全部通过），证据 `docs/assets/verification/2026-12-31/phase2-other-provider-verification.md`；本地 `data/models.json` 的 `step` 条目模型 id 修为 `step-5`（备份 `.bak-20261231-step5`）。
