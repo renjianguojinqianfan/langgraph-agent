@@ -1,28 +1,30 @@
-# #404 显式技能轮首注入浏览器手测（2026-12-31，dsh-cua + Mock LLM）
+# #404 显式技能轮首注入浏览器手测（2026-12-31，Mock LLM）
 
-- 被验代码：本地 `master` `f05d990`（PR #405 合并后；含 #404 实现、评审返工与简化提交）。
+- 被验代码：本地 `master` `7bc63d3`（PR #405 合并后；含 #404 实现、评审返工、简化提交与首轮走查记录）。
 - 结构化结果：[`404-results.json`](404-results.json)。本文件与 JSON 不记录本机绝对路径；临时根以 `<verify_tmp>`、夹具工作区以 `<verify_ws>` 代称。
 - **模型口径**：隔离后端以 `start.py --backend-only --mock --port 8791` 启动，`USE_MOCK_LLM=true`；MockLLM 脚本驱动真实 agent loop、真实工具调用与真实收尾/持久化。**真实模型未运行**。
-- **环境隔离**：`DATA_DIR` / `ARTIFACTS_DIR` / `TRACE_DIR` / `CHECKPOINT_DIR` / `CHANGES_DIR` 全指向 `<verify_tmp>`；夹具工作区 `<verify_ws>` 放 `verify-skill`、`pr`（与 home 同名两层）、`big-skill`（正文 9000+ 字节）。主仓 `data/` 未写入；验证结束已停两个隔离后端（8791 正常实例、8792 `PLUGINS_PRESET=minimal` 实例）并关闭临时配置 Edge 窗口（`edge-verify2` 独立 profile，不触碰用户 Edge 主窗口）。
-- **操作方式**：`dsh-cua` 负责启动/观察临时配置 Edge 窗口、截图与可访问性树；由于 Windows 下后台窗口被遮挡时 Chromium 不重绘且模拟点击/键盘对页面内容不可靠，页面内输入/点击改由同一窗口的 CDP 会话完成（`Runtime.evaluate` / `execCommand('insertText')` / 真实 DOM click），证据同时用页面 DOM 文本、请求/落盘记录（`tasks.json`、`traces/*.jsonl`）与 CUA 截图核对。**未占用用户原有前台窗口**；验证中仅在临时配置窗口调用过一次 `activate()` 让截图重绘，之后全程后台。
+- **环境隔离**：`DATA_DIR` / `ARTIFACTS_DIR` / `TRACE_DIR` / `CHECKPOINT_DIR` / `CHANGES_DIR` 全指向 `<verify_tmp>`；夹具工作区 `<verify_ws>` 放 `verify-skill`、`pr`（与 home 同名两层）、`big-skill`（正文 9072 字节）与 `layout-check-extremely-long-skill-name-for-narrow-viewport-404`（66 字符长名）。主仓 `data/` 未写入；两轮验证结束均已停隔离后端与临时配置 Edge 进程。
+- **两轮走查**：
+  - 第一轮（00:00 前后）：`dsh-cua` 观察临时配置 Edge 窗口（`edge-verify2` 独立 profile，不触碰用户 Edge 主窗口）；Windows 下后台窗口被遮挡时 Chromium 不重绘且模拟点击/键盘不可靠，页面内输入/点击改由同一窗口 CDP 完成，证据用页面 DOM 文本、落盘记录（`tasks.json`、`traces/*.jsonl`）与 CUA 截图核对；仅在临时窗口调用过一次 `activate()` 让截图重绘，之后全程后台。
+  - 第二轮（00:15 之后）：隔离后端同口径（端口 8791、`<verify_tmp>` 换新目录），浏览器改用临时配置的 Edge 159 `--headless=new` 窗口 + CDP（`Input.dispatchKeyEvent` 真实键盘事件、`Network.emulateNetworkConditions` 延迟 / 断网、`Emulation.setDeviceMetricsOverride` 420px 视口、`Page.captureScreenshot`）。headless 窗口不占用户前台、不抢焦点；设置页关包 / 恢复与两次重启都在这个窗口里完成。第一轮已观测的结论保留，第二轮补齐剩余子句并复核关键路径。
 - **勾选口径**：只有清单一条的全部子句都有直接观测证据才勾 `[x]`；部分子句通过保持 `[ ]`；未运行保持 `[ ]`。
 
-## #404 手测清单结果（3 勾 / 5 未勾）
+## #404 手测清单结果（8 勾 / 0 未勾）
 
-| 序 | 状态 | 已观测证据 | 未勾原因 |
-|---|---|---|---|
-| 1 | **通过 [x]** | `/verify` 过滤出 `verify-skill`（workspace）；选中后输入框插入 `使用技能「verify-skill」：` 并出现 chip。再选 `pr`（菜单标 `home + workspace`），chips 顺序 `verify-skill, pr`；重复选 `verify-skill` 不新增 chip（仍 2 个，`移除技能 verify-skill` / `移除技能 pr` 两个按钮）。CUA 截图确认 chips 与引用文本同时可见 | — |
-| 2 | 部分通过 [ ] | 点 `移除技能 pr` 按钮后 chips 只剩 `verify-skill`，输入框引用文字保留；重新选 `pr` 恢复顺序；删除输入框全部文字后 chips 仍为 `verify-skill, pr`，发送仍带两技能；移除按钮有 `aria-label=移除技能 <name>`，程序聚焦后 `activeElement` 为移除按钮 | 未用 Tab 导航到 chip / Enter/Space 激活移除；焦点环可见未做像素确认 |
-| 3 | 部分通过 [ ] | 新建任务发送 `first skill test`：成功后 chips 清空、输入框清空；`tasks.json` 首轮 `ChatTurn.skills=["verify-skill","pr"]`（顺序保留、重复选择未重复）；续说发送 `second plain`（不带 skills）：chips 为空，第二个 user turn `skills=[]`，Trace 仍只有 1 条 `skills_injected`（下一轮不再注入），模型历史保留首轮注入块。续说成功后 chips 清空 | 未在浏览器走查「新建自动切任务时在途新选的 chip 保留」「主动切任务与 `/new` 清空」「同名移除后重选不被成功回调误清」子句（纯函数 `isCreatedTaskSwitch` / `clearSentSkills` 有单测） |
-| 4 | 部分通过 [ ] | 选 `verify-skill` 后临时移走其 `SKILL.md` 再发送：界面显示 `unknown skill: verify-skill`（400），chips 仍为 `verify-skill`、草稿 `fail then retry` 保留；恢复文件后点发送成功，chips 清空、气泡显示标签与正文 | 未测试网络失败（断网）分支；单 chip 场景下「只清已发送项」未用多 chip 复核 |
-| 5 | **通过 [x]** | 首轮用户气泡显示技能标签 `verify-skill`、`pr` 与原话；`document.body.innerText` 不含 `<skill name` 或技能正文 marker（`BODY-MARKER-404`）。Trace 回放页（打开完整 Trace）出现「技能注入」事件，摘要 `verify-skill, pr 等 · 3987 字节`，计入「任务事件 8」；trace JSONL 的 3 条 `llm_call` 记录均含 `<skill name=` 注入块 | — |
-| 6 | 未运行 [ ] | — | 未做 420px 视口下长技能名 / chips 换行 / 不撑破布局的走查 |
-| 7 | **通过 [x]** | Trace `skills_injected.skills` 顺序为 `verify-skill/workspace` → `pr/home` → `pr/workspace`（同名两层 home 先、workspace 后）；`big-skill` 正文 9072 字节，发送后审计 `bytes=8190, truncated=true`，注入块含 `[truncated: 仅保留前 8192 字节]`，内容无 `\ufffd` 替换符；Trace 正文以 `<skill name="big-skill" layer="workspace">` 开头 | — |
-| 8 | 部分通过 [ ] | 独立隔离后端（`PLUGINS_PRESET=minimal`，无 `skills` 包）上 `POST /api/tasks {"input":"off test","skills":["missing"]}` 返回 200 并创建任务；`tasks.json` 首轮 `skills=[]`、`skills_injected` 0 条、trace 全文无 `<skill name=` | 未在浏览器设置页关闭 `skills` 包并重启后走查 UI；仅在隔离实例用 API 验证等价行为 |
+| 序 | 状态 | 已观测证据 |
+|---|---|---|
+| 1 | **通过 [x]** | 第一轮：`/verify` 过滤出 `verify-skill`（workspace）；选中后输入框插入 `使用技能「verify-skill」：` 并出现 chip；再选 `pr`（菜单标 `home + workspace`），chips 顺序 `verify-skill, pr`；重复选 `verify-skill` 不新增 chip（仍 2 个按钮）。第二轮：`/verify` 后按真实 Enter 键选中（`KeyboardEvent.isTrusted=true`），chips 与引用文本同时可见 |
+| 2 | **通过 [x]** | 第二轮：焦点在 textarea 按 Shift+Tab，`activeElement` 为 `移除技能 pr` 按钮（`aria-label` 可读）；`:focus-visible` 匹配，computed `outline: 2px solid rgb(76, 141, 255)`、`outline-offset: 2px`，截图 [`404-focus-ring.png`](404-focus-ring.png) 可见焦点环；按真实 Enter 键后 `pr` chip 被移除、输入框两处引用文字保留；再验焦点顺序 Shift+Tab → `移除技能 verify-skill`、Tab → textarea（任务输入）、Tab → 发送按钮。清空输入框全部文字后 chip `verify-skill` 仍在；输入 `tab enter remove test` 按 Enter 发送，任务 `525966b3` 的 `ChatTurn.skills=["verify-skill"]`，Trace `skills_injected` 1 条 `verify-skill/workspace`，3 条 `llm_call` 均含 `<skill name=` 注入块 |
+| 3 | **通过 [x]** | 新建：第一轮 `first skill test` 落盘首轮 `ChatTurn.skills=["verify-skill","pr"]`（保序、重复选择未重复）；第二轮 `0a94990e` 同样 `["verify-skill","pr"]`。续说：第二轮在已停任务 `d4e459ce` 选 `verify-skill` + `pr` 续说 `continue with skills`，第二个 user turn `skills=["verify-skill","pr"]`，Trace 新增 1 条 `skills_injected`（`verify-skill/workspace` → `pr/home` → `pr/workspace`），该轮 3 条 `llm_call` 含注入块；成功后续说分支 chips 清空、输入框清空。在途保留：`Network.emulateNetworkConditions` latency 6000ms 下新建发送（发送时 chips `verify-skill, pr`，busy 期间 send 禁用）；在途移除 `verify-skill` 再重选同名（新 id）、再选 `big-skill`，在途 chips 为 `pr, verify-skill, big-skill`；响应后自动切到新任务 `0a94990e`，chips 只剩 `verify-skill, big-skill`（已发送的旧 `verify-skill` 与 `pr` 被清，在途重选的同名技能与新选 `big-skill` 保留），在途草稿保留。主动切任务：从 `verify-skill, big-skill` 点侧栏另一任务 `tab enter remove test`，chips 变空。`/new`：选中 `big-skill` 后输入 `/new` 按 Enter（菜单项 `/new 新建任务并清空输入`），chips 清空、输入框清空、回到新任务空态。下一轮不注入：第一轮续说 `second plain` 与第二轮在 `d4e459ce` 的第三次续说 `third plain no skills` 均无新 `skills_injected`（该任务仍 1 条），`ChatTurn.skills=[]`；模型历史仍保留前一轮注入块（按设计随 checkpoint 持久化） |
+| 4 | **通过 [x]** | 第二轮多 chip（`verify-skill, pr`）+ 草稿 `multi chip retry test`：`Network.emulateNetworkConditions offline=true` 点发送，界面 `#composer-reason` 显示 `发送失败：无法连接后台；确认服务在运行后再试。`，chips 两个都在、草稿原样、发送按钮恢复可用；恢复在线后临时移走 `verify-skill/SKILL.md` 再发送，显示 `unknown skill: verify-skill`（400），chips 两个都在、草稿原样；恢复文件后重试成功，chips 清空、草稿清空，任务 `bb047b36` 首轮 `skills=["verify-skill","pr"]`、Trace `skills_injected` 3 条（含 `pr` 两层）。第一轮单 chip 400 保留 / 重试成功同口径 |
+| 5 | **通过 [x]** | 第一轮：首轮用户气泡显示技能标签 `verify-skill`、`pr` 与原话；`document.body.innerText` 不含 `<skill name` 或技能正文 marker（`BODY-MARKER-404`）。Trace 回放页（打开完整 Trace）出现「技能注入」事件，摘要 `verify-skill, pr 等 · 3987 字节`，计入「任务事件 8」；trace JSONL 的 3 条 `llm_call` 记录均含 `<skill name=` 注入块。第二轮 `d4e459ce` 气泡同样只显示原话 + 标签（见 [`404-slash-menu-skills-off.png`](404-slash-menu-skills-off.png) 对话区），Trace 注入事件与 `llm_call` 块同前 |
+| 6 | **通过 [x]** | 第二轮 `Emulation.setDeviceMetricsOverride` 420×800（读回 `innerWidth=420`）：`/layout-check` 菜单项 `title` 含完整长名 + 描述 + `workspace`，名称 span `clientWidth=163 < scrollWidth=409` 截断，选项 rect 21–399 在视口内（[`404-420-menu.png`](404-420-menu.png)）；选中长名 + `verify-skill` + `pr` 后 chips 组宽 388（16–404）、高 62 = 两行换行，长名 chip 宽 388、label `clientWidth=344 < scrollWidth=378` 截断且 `title` 等于完整名，`verify-skill` / `pr` 在第二行；textarea 16–360、composer 0–420，`document.documentElement.scrollWidth=420=innerWidth` 无横向溢出（[`404-420-chips.png`](404-420-chips.png)） |
+| 7 | **通过 [x]** | 第一轮：Trace `skills_injected.skills` 顺序为 `verify-skill/workspace` → `pr/home` → `pr/workspace`（同名两层 home 先、workspace 后）；`big-skill` 正文 9072 字节，发送后审计 `bytes=8190, truncated=true`，注入块含 `[truncated: 仅保留前 8192 字节]`，内容无 `\ufffd` 替换符；Trace 正文以 `<skill name="big-skill" layer="workspace">` 开头。第二轮 `0a94990e` / `bb047b36` / `d4e459ce` 的审计顺序同为 workspace → home → workspace |
+| 8 | **通过 [x]** | 第二轮浏览器设置页：打开 设置 → 能力，`skills` 覆盖由 `跟随预设` 改为 `强制关` 并点 `保存能力配置`，提示 `已保存的配置与当前生效面不同；重启后台后生效。` / `能力配置已保存。`，`<verify_tmp>/data/plugins.json` = `{"preset":"full","overrides":{"skills":false}}`。重启隔离后端后 `GET /api/plugins` 生效面 5 包（files、shell、web-search、subagent、mcp）、工具无 `load_skill`，`restart_required=false`；重开设置页显示 `当前生效（后台已加载） 5 个能力包 · 9 个工具`、`当前生效面与已保存配置一致，无需重启。`、skills 下拉为 `强制关`。页面不刷新（chips 仍在 `layout-check-…`、`verify-skill`、`pr`）追加 `skills off browser test` 发送：请求带显式 `skills`，任务 `d4e459ce` 创建并跑完、无错误提示、chips 清空；落盘首轮 `ChatTurn.skills=[]`、Trace 无 `skills_injected`、3 条 `llm_call` 均无 `<skill name=` 块。`/` 菜单技能组显示 `技能能力包已关闭；可在 设置 → 能力 打开` 且无技能行（[`404-slash-menu-skills-off.png`](404-slash-menu-skills-off.png)）；`GET /api/skills` 返回 `enabled=false`。随后在设置页把 `skills` 改回 `跟随预设` 保存并再次重启：`GET /api/plugins` 恢复 6 包 10 工具（含 `load_skill`），设置页能力区显示 `当前生效（后台已加载） 6 个能力包 · 10 个工具`、skills 为 `跟随预设`（[`404-settings-skills-follow.png`](404-settings-skills-follow.png)）；`d4e459ce` 续说带技能注入成功（见 #3），证明恢复生效 |
 
 ## 汇总
 
-- **通过 [x]**：3 条（#1、#5、#7）。
-- **部分通过 / 未运行（保持 [ ]）**：#2、#3、#4、#8 部分子项通过；#6 未运行。
-- **真实模型**：未运行；MockLLM 不能证明真实模型对注入技能的使用效果。
-- 后端行为证据（tasks.json / traces JSONL）与页面 DOM/截图一致；无虚勾。
+- **通过 [x]**：8 条（#1–#8）。
+- **真实模型**：未运行；MockLLM 只证明注入链路与前端交互，不证明真实模型对注入技能的使用效果。
+- 后端行为证据（`tasks.json` / `traces/*.jsonl`）与页面 DOM/截图一致；无虚勾。
+- 第一轮（dsh-cua 临时 Edge 窗口）曾只在临时窗口调用过一次 `activate()`；第二轮 headless Edge 全程未激活、未占用用户前台窗口。

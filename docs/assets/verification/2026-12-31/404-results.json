@@ -1,17 +1,17 @@
 {
   "date": "2026-12-31",
   "ticket": 404,
-  "base": "f05d990",
-  "method": "dsh-cua temp-profile Edge window + CDP DOM/execCommand + MockLLM isolated backend",
+  "base": "7bc63d3",
+  "method": "pass 1: dsh-cua temp-profile Edge window + CDP DOM/execCommand; pass 2: temp-profile Edge 159 headless + CDP trusted key events, network emulation, 420px viewport override, screenshots; isolated backend with MockLLM",
   "real_model": "not_run",
   "items": [
-    {"id": 1, "status": "pass", "note": "slash menu two skills, chips order, duplicate no new chip"},
-    {"id": 2, "status": "partial", "note": "click remove, aria-label, delete text keeps chip and send; Tab/Enter and focus ring not run"},
-    {"id": 3, "status": "partial", "note": "new + continue send, order/dedupe via tasks/trace, chips cleared, next round no injection; in-flight/switch//new/same-name reselect UI not run"},
-    {"id": 4, "status": "partial", "note": "unknown skill 400 keeps chips/draft, retry succeeds; network failure and multi-chip not run"},
+    {"id": 1, "status": "pass", "note": "slash menu two skills, chips order, duplicate no new chip; trusted Enter pick"},
+    {"id": 2, "status": "pass", "note": "Shift+Tab lands on remove button, focus-visible 2px outline screenshot, Enter removes chip keeping reference text, Tab order textarea->send, cleared text keeps chip and send carries skill (task 525966b3)"},
+    {"id": 3, "status": "pass", "note": "new send order [verify-skill, pr]; continue with skills on d4e459ce injects once; in-flight remove+same-name re-pick+new pick survive auto switch (task 0a94990e); active switch clears; /new clears draft+chips; plain next rounds add no skills_injected"},
+    {"id": 4, "status": "pass", "note": "offline failure keeps chips+draft and shows readable error; unknown skill 400 keeps chips+draft; multi-chip retry success clears both and injects (task bb047b36)"},
     {"id": 5, "status": "pass", "note": "bubble tags only, no skill body; Trace event 技能注入 and llm_call request contain block"},
-    {"id": 6, "status": "not_run", "note": "420px layout"},
+    {"id": 6, "status": "pass", "note": "420px: menu option title full name + name truncated; chips wrap to 2 rows, long chip truncated with full title; doc scrollWidth 420 no overflow"},
     {"id": 7, "status": "pass", "note": "home before workspace; 9072B truncated to 8190B with marker, no replacement char"},
-    {"id": 8, "status": "partial", "note": "minimal preset API accepts skills without injection/error; browser settings-off restart not run"}
+    {"id": 8, "status": "pass", "note": "browser settings set skills override off + save, backend restart: active 5 packages/9 tools, page send with chips ignored (skills=[], no skills_injected, no <skill block), slash menu disabled note; reverted to follow + restart restores 6 packages/10 tools and injection"}
   ]
 }

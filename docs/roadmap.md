@@ -44,3 +44,4 @@
 - 2026-12-23：阶段 1 第一批 A1 / A3 / A2a 经 PR #397 合入 master（自动关闭 #394 / #395 / #396）；同批合并 PR #393（vite 抬至 8.4.5，修 critical Dependabot 告警）。浏览器手测与真机验收按阶段 2 时机另跑，未虚勾。
 - 2026-12-24：阶段 1 A2b-shell（shell 写入进 Changes，#400）经 PR #401 合入 master（自动关闭 #400）；合并前已在内置浏览器 + Mock LLM 下补验纯 shell 出卡/失败 shell/删除/忽略目录不出卡/review 文案（证据见 PR #401 评论），真实模型验证留发布前。A2b 剩余「技能 Phase 2 强制注入」（#404）另列。
 - 2026-12-30：阶段 1 A2b-skill（显式技能轮首强制注入，#404）经 PR #405 合入 master（自动关闭 #404）；前后端门禁与 CI 全绿，浏览器手测清单未运行、如实未勾。
+- 2026-12-31：#404 手测清单在隔离后端 + Mock LLM + 临时配置 Edge（dsh-cua 窗口 + headless CDP）下补完 8/8，证据 `docs/assets/verification/2026-12-31/404-browser-verification.md`；真实模型未运行（留阶段 2）。
