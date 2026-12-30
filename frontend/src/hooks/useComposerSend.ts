@@ -2,7 +2,12 @@ import { useCallback, useRef, useState } from "react";
 import { apiErrorText, createTask, sendMessage } from "../api/client";
 import { clearedDraft, composerView } from "../lib/composerState";
 import { BACKEND_UNREACHABLE } from "../lib/copy";
-import { clearSentSkills, skillPayload, type SelectedSkill } from "../lib/skillCatalog";
+import {
+  clearSentSkills,
+  isCreatedTaskSwitch,
+  skillPayload,
+  type SelectedSkill,
+} from "../lib/skillCatalog";
 import { useTaskStore } from "../store/taskStore";
 import type { Task, TaskMode } from "../types";
 
@@ -60,7 +65,7 @@ export function useComposerSend({
     createdTaskIdRef.current = id;
   }, []);
   const consumeCreatedTask = useCallback((id: string | null) => {
-    const created = id !== null && createdTaskIdRef.current === id;
+    const created = isCreatedTaskSwitch(id, createdTaskIdRef.current);
     if (created) createdTaskIdRef.current = null;
     return created;
   }, []);

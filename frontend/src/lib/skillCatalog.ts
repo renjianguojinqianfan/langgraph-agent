@@ -152,6 +152,14 @@ export function addSelectedSkill(
     : [...selected];
 }
 
+/** #404: the task-id effect after createTask must preserve in-flight picks. */
+export function isCreatedTaskSwitch(
+  currentTaskId: string | null,
+  createdTaskId: string | null
+): boolean {
+  return currentTaskId !== null && currentTaskId === createdTaskId;
+}
+
 /** Clear only the picks accepted by the server; later picks with the same name survive. */
 export function clearSentSkills(
   selected: readonly SelectedSkill[],

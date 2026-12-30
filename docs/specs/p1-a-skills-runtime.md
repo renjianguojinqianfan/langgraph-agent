@@ -82,7 +82,7 @@ def discover_skills(home_dir: Path, sandbox_root: Path) -> List[SkillEntry]:
 ```
 
 - 层与顺序与 P1-A′ 完全一致：`{home}/.agents/skills/*/SKILL.md` → `{sandbox_root}/.agents/skills/*/SKILL.md`。
-- 读取容错沿用 `_read_text`（`OSError` / `UnicodeDecodeError` 视为不存在）；坏 YAML / 缺 name 整项丢弃。
+- 读取容错沿用 `inject.py` 的 `read_skill_text`（`OSError` / `UnicodeDecodeError` 视为不存在）；坏 YAML / 缺 name 整项丢弃。
 - `_render_skills` 改为消费 `discover_skills`（过滤 `description` 非空 + 既有 `_fit_budget` 预算），**section 标题、卡片文本、顺序、预算行为全部不变**。
 - 工具与清单共用同一份名单：**清单中的每个名字必然可加载**（有测试锁死），反之不成立（缺 description / 被预算丢尾的仍可加载，#4）。
 

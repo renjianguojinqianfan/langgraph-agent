@@ -7,6 +7,7 @@ import {
   insertSkillReference,
   addSelectedSkill,
   clearSentSkills,
+  isCreatedTaskSwitch,
   skillPayload,
   skillCatalogFailure,
   skillGroupView,
@@ -50,6 +51,13 @@ describe("explicit skill selections / #404", () => {
     expect(clearSentSkills([alpha], [alpha])).toEqual([]);
     expect(clearSentSkills([alpha], [])).toEqual([alpha]);
     expect(clearSentSkills([alpha, beta, reselectedAlpha], [alpha])).toEqual([beta, reselectedAlpha]);
+  });
+
+  it("preserves picks only for the automatic switch to the created task", () => {
+    expect(isCreatedTaskSwitch("new-task", "new-task")).toBe(true);
+    expect(isCreatedTaskSwitch("other-task", "new-task")).toBe(false);
+    expect(isCreatedTaskSwitch(null, "new-task")).toBe(false);
+    expect(isCreatedTaskSwitch("new-task", null)).toBe(false);
   });
 });
 
