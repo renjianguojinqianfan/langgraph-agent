@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-31",
+  "base": "80a842c",
+  "method": "isolated real-model backend (start.py --backend-only --port 8792, mock_llm=false, default deepseek provider entry) + temp-profile Edge 159 headless via CDP; page DOM + tasks.json + traces JSONL",
+  "items": [
+    {"id": "full-self-use-chain", "scenarios": [1, 5], "status": "pass", "task": "885139b7", "note": "write hello.txt + shell git init && git status success; continue created second.txt; file panel lists both"},
+    {"id": "subagent-llm-call", "scenarios": [9], "status": "pass", "task": "255fa785", "note": "trace llm_call source=subagent owner=parent task; subtask list-files completed"},
+    {"id": "compaction-llm-call", "scenarios": [9], "status": "pass", "task": "9a2a4296", "note": "budget override 5000 + summarize; llm_call source=compaction step 7; context_compressed strategy=summarize dropped=3 context_tokens=521; settings restored"},
+    {"id": "explicit-git-bash", "scenarios": [], "status": "pass", "task": "83226858", "note": "shell=bash echo gitbash-ok success exit 0; previously blocked by harness, now runs"},
+    {"id": "minimal-preset-real-model", "scenarios": [10], "status": "pass", "task": "70b6181e", "note": "minimal active 2 packages 7 tools; task used write+read only; restored full 6 packages 10 tools"},
+    {"id": "anthropic-real", "scenarios": [9], "status": "not_run", "note": "no ANTHROPIC_API_KEY, no anthropic provider configured"}
+  ]
+}

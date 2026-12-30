@@ -45,3 +45,4 @@
 - 2026-12-24：阶段 1 A2b-shell（shell 写入进 Changes，#400）经 PR #401 合入 master（自动关闭 #400）；合并前已在内置浏览器 + Mock LLM 下补验纯 shell 出卡/失败 shell/删除/忽略目录不出卡/review 文案（证据见 PR #401 评论），真实模型验证留发布前。A2b 剩余「技能 Phase 2 强制注入」（#404）另列。
 - 2026-12-30：阶段 1 A2b-skill（显式技能轮首强制注入，#404）经 PR #405 合入 master（自动关闭 #404）；前后端门禁与 CI 全绿，浏览器手测清单未运行、如实未勾。
 - 2026-12-31：#404 手测清单在隔离后端 + Mock LLM + 临时配置 Edge（dsh-cua 窗口 + headless CDP）下补完 8/8，证据 `docs/assets/verification/2026-12-31/404-browser-verification.md`；真实模型未运行（留阶段 2）。
+- 2026-12-31（阶段 2 真机补跑）：隔离后端 + 真实模型 + headless Edge 补跑未运行项——完整自用链、子代理 `llm_call`、压缩 `llm_call`、显式 Git Bash、`minimal` 关包真机通过；Anthropic 真机未运行（无 Key）。证据 `docs/assets/verification/2026-12-31/phase2-real-model-verification.md`。
