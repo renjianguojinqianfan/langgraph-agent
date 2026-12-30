@@ -92,6 +92,7 @@ export function Composer() {
     setSkills,
     busy,
     reset: resetSend,
+    consumeCreatedTask,
     onSubmit,
     view,
   } = useComposerSend({
@@ -124,6 +125,7 @@ export function Composer() {
   const modelRef = useRef<HTMLSelectElement>(null);
   const helpRef = useRef<HTMLDialogElement>(null);
   const pendingCaretRef = useRef<number | null>(null);
+  const nextSkillIdRef = useRef(1);
   const [caret, setCaret] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [selected, setSelected] = useState(0);
@@ -134,7 +136,7 @@ export function Composer() {
   // not carry "操作失败" into the next conversation.
   useEffect(() => {
     resetControls();
-    resetSend();
+    resetSend({ preserveSkills: consumeCreatedTask(currentTaskId) });
     setCustomOpen(false);
     setCustomProviderId("");
     setCustomModel("");
@@ -146,7 +148,7 @@ export function Composer() {
     setSelected(0);
     setHelpOpen(false);
     setCommandNote(null);
-  }, [currentTaskId, resetControls, resetSend]);
+  }, [currentTaskId, resetControls, resetSend, consumeCreatedTask]);
 
   // #342: the help dialog is a native modal (focus trap / Esc / focus return
   // already come from the platform).
@@ -288,7 +290,8 @@ export function Composer() {
     setCommandNote(null);
     setDismissed(false);
     setText(next.text);
-    setSkills((prev) => addSelectedSkill(prev, name));
+    const skillId = nextSkillIdRef.current++;
+    setSkills((prev) => addSelectedSkill(prev, name, skillId));
     pendingCaretRef.current = next.caret;
     setCaret(next.caret);
     setSelected(0);
@@ -434,15 +437,15 @@ export function Composer() {
 
       {skills.length > 0 && (
         <div role="group" aria-label="已选技能" className="mb-2 flex flex-wrap gap-1.5">
-          {skills.map((name) => (
-            <span key={name} className="inline-flex h-7 max-w-full items-center gap-1 rounded-control border border-rule-strong bg-surface-hover pl-2 pr-0.5 text-meta text-secondary">
+          {skills.map(({ id, name }) => (
+            <span key={id} className="inline-flex h-7 max-w-full items-center gap-1 rounded-control border border-rule-strong bg-surface-hover pl-2 pr-0.5 text-meta text-secondary">
               <span className="truncate" title={name}>{name}</span>
               <IconButton
                 icon="close"
                 size="sm"
                 className="h-6 w-6 shrink-0 touch-manipulation"
                 aria-label={`移除技能 ${name}`}
-                onClick={() => setSkills((prev) => prev.filter((item) => item !== name))}
+                onClick={() => setSkills((prev) => prev.filter((item) => item.id !== id))}
               />
             </span>
           ))}

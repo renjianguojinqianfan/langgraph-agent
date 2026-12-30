@@ -11,6 +11,7 @@ import {
   skillCatalogFailure,
   skillGroupView,
   skillReference,
+  type SelectedSkill,
   type SkillCatalogSnapshot,
 } from "./skillCatalog";
 import { slashTokenAt } from "./slashCommands";
@@ -33,16 +34,22 @@ const ready = (
 
 describe("explicit skill selections / #404", () => {
   it("keeps selection order and ignores duplicate names", () => {
-    expect(addSelectedSkill(["alpha", "beta"], " beta ")).toEqual(["alpha", "beta"]);
-    expect(addSelectedSkill(["alpha"], "beta")).toEqual(["alpha", "beta"]);
-    expect(skillPayload([" beta ", "alpha", "beta"])).toEqual({ skills: ["beta", "alpha"] });
+    const alpha = { id: 1, name: "alpha" };
+    const beta = { id: 2, name: "beta" };
+    expect(addSelectedSkill([alpha, beta], " beta ", 3)).toEqual([alpha, beta]);
+    expect(addSelectedSkill([alpha], "beta", 2)).toEqual([alpha, beta]);
+    expect(skillPayload([beta, alpha, { id: 3, name: " alpha " }])).toEqual({ skills: ["beta", "alpha"] });
     expect(skillPayload([])).toEqual({});
   });
 
-  it("clears only successfully sent selections, preserving later picks", () => {
-    expect(clearSentSkills(["alpha", "beta"], ["alpha"])).toEqual(["beta"]);
-    expect(clearSentSkills(["alpha"], ["alpha"])).toEqual([]);
-    expect(clearSentSkills(["alpha"], [])).toEqual(["alpha"]);
+  it("clears only sent ids, preserving in-flight and same-name re-selections", () => {
+    const alpha: SelectedSkill = { id: 1, name: "alpha" };
+    const beta: SelectedSkill = { id: 2, name: "beta" };
+    const reselectedAlpha: SelectedSkill = { id: 3, name: "alpha" };
+    expect(clearSentSkills([alpha, beta], [alpha])).toEqual([beta]);
+    expect(clearSentSkills([alpha], [alpha])).toEqual([]);
+    expect(clearSentSkills([alpha], [])).toEqual([alpha]);
+    expect(clearSentSkills([alpha, beta, reselectedAlpha], [alpha])).toEqual([beta, reselectedAlpha]);
   });
 });
 

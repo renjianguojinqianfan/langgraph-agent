@@ -11,6 +11,7 @@ from typing import Any, List
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.core.agent import skill_injection
 from backend.core.llm.client import LLMResponse, MockLLMClient
 from backend.main import app
 from backend.services.auth import TokenIssuer
@@ -27,8 +28,8 @@ class CapturingLLM(MockLLMClient):
         return LLMResponse(content="ok")
 
 
-def _skill(root: Path, name: str, body: str) -> None:
-    path = root / ".agents" / "skills" / name / "SKILL.md"
+def _skill(root: Path, name: str, body: str, *, dir_name: str | None = None) -> None:
+    path = root / ".agents" / "skills" / (dir_name or name) / "SKILL.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         f"---\nname: {name}\ndescription: test\n---\n{body}\n", encoding="utf-8"
@@ -108,6 +109,64 @@ def test_unknown_create_is_400_without_path_leak(home, tmp_path):
     assert str(home) not in json.dumps(response.json())
 
 
+def test_frontmatter_name_not_directory_name_selects_skill(home, tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    _skill(home, "keepme", "HOME", dir_name="keep")
+    broken = workspace / ".agents" / "skills" / "keepme" / "SKILL.md"
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"not frontmatter")
+    client, tm, llm = _client(tmp_path)
+    try:
+        response = client.post("/api/tasks", json={
+            "input": "go", "workspace": str(workspace), "skills": ["keepme"],
+        })
+        assert response.status_code == 200
+        _wait(tm, response.json()["data"]["task_id"])
+    finally:
+        client.__exit__(None, None, None)
+    content = [m["content"] for m in llm.calls[0] if m["role"] == "user"][-1]
+    assert content == '<skill name="keepme" layer="home">HOME</skill>\n\ngo'
+
+
+def test_unselected_broken_directory_is_ignored(home, tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    _skill(home, "good", "GOOD")
+    broken = workspace / ".agents" / "skills" / "broken" / "SKILL.md"
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"\xff")
+    client, _tm, _llm = _client(tmp_path)
+    try:
+        response = client.post("/api/tasks", json={
+            "input": "go", "workspace": str(workspace), "skills": ["good"],
+        })
+    finally:
+        client.__exit__(None, None, None)
+    assert response.status_code == 200
+
+
+def test_skill_disappearing_after_discovery_is_400(home, tmp_path, monkeypatch):
+    _skill(home, "gone", "BODY")
+    monkeypatch.setattr(skill_injection, "read_skill_text", lambda _path: None)
+    with pytest.raises(ValueError, match="^unknown skill: gone$"):
+        skill_injection.resolve_skill_injection(["gone"], home, home)
+
+
+def test_selected_name_without_readable_layer_is_400(home, tmp_path):
+    broken = home / ".agents" / "skills" / "gone" / "SKILL.md"
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b"\xff")
+    client, _tm, _llm = _client(tmp_path)
+    try:
+        response = client.post("/api/tasks", json={"input": "go", "skills": ["gone"]})
+    finally:
+        client.__exit__(None, None, None)
+    assert response.status_code == 400
+    assert response.json()["detail"] == "unknown skill: gone"
+    assert str(home) not in json.dumps(response.json())
+
+
 def test_continue_once_then_plain_and_resume_keeps_injection(home, tmp_path):
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -140,23 +199,53 @@ def test_continue_once_then_plain_and_resume_keeps_injection(home, tmp_path):
     assert resumed and "<skill" in resumed[-1]
 
 
-def test_unreadable_same_name_workspace_layer_is_400(home, tmp_path):
+def test_resume_keeps_skill_audit_and_does_not_log_again(home, tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    _skill(workspace, "once", "BODY")
+    client, tm, llm = _client(tmp_path, checkpoint=True)
+    task_id = ""
+    try:
+        created = client.post("/api/tasks", json={
+            "input": "first", "workspace": str(workspace), "skills": ["once"],
+        })
+        task_id = created.json()["data"]["task_id"]
+        assert _wait(tm, task_id).status.value == "INTERRUPTED"
+        original = tm._checkpointer.get_tuple(tm._thread_config(task_id))
+        audit = original.checkpoint["channel_values"]["skill_injections"]
+        assert [item["name"] for item in audit] == ["once"]
+        assert client.post(f"/api/tasks/{task_id}/resume").status_code == 200
+        assert _wait(tm, task_id).status.value == "INTERRUPTED"
+        resumed = tm._checkpointer.get_tuple(tm._thread_config(task_id))
+        assert resumed.checkpoint["channel_values"]["skill_injections"] == audit
+    finally:
+        client.__exit__(None, None, None)
+
+    users = [[m["content"] for m in call if m["role"] == "user"] for call in llm.calls]
+    assert '<skill name="once" layer="workspace">BODY</skill>' in users[0][-1]
+    assert '<skill name="once" layer="workspace">BODY</skill>' in users[1][-1]
+    events = [json.loads(line) for line in Path(tm._trace.file_path(task_id)).read_text(encoding="utf-8").splitlines()]
+    assert len([event for event in events if event["type"] == "skills_injected"]) == 1
+
+
+def test_unreadable_same_name_workspace_layer_is_skipped(home, tmp_path):
     workspace = tmp_path / "ws"
     workspace.mkdir()
     _skill(home, "shared", "HOME")
     broken = workspace / ".agents" / "skills" / "shared" / "SKILL.md"
     broken.parent.mkdir(parents=True)
     broken.write_bytes(b"---\nname: shared\n---\n\xff")
-    client, _tm, _llm = _client(tmp_path)
+    client, tm, llm = _client(tmp_path)
     try:
         response = client.post("/api/tasks", json={
             "input": "go", "workspace": str(workspace), "skills": ["shared"],
         })
+        assert response.status_code == 200
+        _wait(tm, response.json()["data"]["task_id"])
     finally:
         client.__exit__(None, None, None)
-    assert response.status_code == 400
-    assert "shared" in response.json()["detail"]
-    assert str(workspace) not in json.dumps(response.json())
+    content = [m["content"] for m in llm.calls[0] if m["role"] == "user"][-1]
+    assert content == '<skill name="shared" layer="home">HOME</skill>\n\ngo'
 
 
 def test_unknown_continue_is_400_and_package_off_ignores(home, tmp_path):

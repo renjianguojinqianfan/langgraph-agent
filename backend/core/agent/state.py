@@ -56,7 +56,7 @@ def initial_agent_state(
 ) -> AgentState:
     """The one starting state for a fresh round (main task or subtask).
 
-    Both admission paths used to spell these 17 channels out by hand; one
+    Both admission paths used to spell these 21 channels out by hand; one
     factory keeps the defaults — and the key set every node assumes — from
     drifting between the manager and the sub-agent executor.
     """

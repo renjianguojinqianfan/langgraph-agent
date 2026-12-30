@@ -105,7 +105,7 @@
 
 - **#342**：`/` 在开头/空白后/标点后触发；URL/路径不触发；命令集 `/new`、`/stop`、`/plan`、`/build`、`/model`、`/resume`、`/tasks`、`/help`；无匹配按普通文本发送；执行命令清 token 不发消息；不做后端。
 - **#345**：`GET /api/skills`（task_id/workspace、尊重 `skills` 包、只回 name/description/layer、不回路径）；技能组；选中插入可见引用；Phase 1 靠现有 `load_skill`，真机 Trace 必须证明调用。
-- **#404（Phase 2）**：新建与续说请求可选 `skills: string[]`，是唯一权威，按选择顺序注入、同名去重、不限数量；省略 / 空数组保持旧行为。只生效一轮，下一条不带就不再注入。技能块位于用户原话前，形态 `<skill name="..." layer="home|workspace">正文</skill>`；同名两层都注入（home 先、workspace 后），去 frontmatter；单份正文超 8192 UTF-8 字节安全截断并标 `[truncated: 仅保留前 8192 字节]`。注入进入 LangGraph messages / checkpoint，续跑与崩溃恢复保留；`Task.conversation` 只存原话与技能名，界面不显示正文。未知 / 已删除 / 不可读名称在发送时 400（不回路径）；`skills` 包关闭时忽略字段、不校验、不注入。Trace 写一条仅日志的 `skills_injected`（正文 + 审计），checkpoint 轮首状态 `skill_injections` 存 name / layer / bytes / truncated / content_hash，不重复正文；不新增 SSE 事件。前端保留可见引用与已选 chips，删文字不取消选择，成功发送后清空、失败保留。
+- **#404（Phase 2）**：新建与续说请求可选 `skills: string[]`，是唯一权威，按选择顺序注入、同名去重、不限数量；省略 / 空数组保持旧行为。只生效一轮，下一条不带就不再注入。技能块位于用户原话前，形态 `<skill name="..." layer="home|workspace">正文</skill>`；同名两层都注入（home 先、workspace 后），去 frontmatter；单份正文超 8192 UTF-8 字节安全截断并标 `[truncated: 仅保留前 8192 字节]`。注入进入 LangGraph messages / checkpoint，续跑与崩溃恢复保留；`Task.conversation` 只存原话与技能名，界面不显示正文。未知 / 已删除名称（选中名无任何可读层）在发送时 400（不回路径）；单层不可读按缺省跳过，与 `load_skill` 一致。`skills` 包关闭时忽略字段、不校验、不注入。Trace 写一条仅日志的 `skills_injected`（正文 + 审计），checkpoint 轮首状态 `skill_injections` 存 name / layer / bytes / truncated / content_hash，不重复正文；不新增 SSE 事件。前端保留可见引用与已选 chips，删文字不取消选择，成功发送后只清已发送项、失败保留；新建成功后保留在途新选，主动切任务与 `/new` 清空。
 - **同名技能**：`load_skill` 会把 home 与 workspace 两层的同名 `SKILL.md` 都返回；菜单按 name 去重并标注「home + workspace」，选择后的可见引用只写 name（加载两层），不要暗示只选了一层。
 
 ## 7. 验收矩阵（跨票）

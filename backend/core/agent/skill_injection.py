@@ -8,8 +8,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, Dict, List
 
-from ..tools.skill_tool import _read_skill_text
-from .inject import SkillEntry, discover_skills, split_frontmatter
+from .inject import SkillEntry, discover_skills, read_skill_text, split_frontmatter
 
 SKILL_BODY_LIMIT = 8192
 TRUNCATION_MARKER = "[truncated: 仅保留前 8192 字节]"
@@ -39,37 +38,42 @@ def selected_skill_names(names: List[str]) -> List[str]:
 def resolve_skill_injection(
     names: List[str], home: Path, workspace: Path
 ) -> SkillInjection:
-    """Read selected skills (both layers), returning empty input on no match.
+    """Read selected skills (both layers) and omit their frontmatter.
 
-    Unknown or unreadable names are request errors and never contain paths.
-    Frontmatter is omitted, leaving only the trimmed skill body.
+    An unknown name, or one with no readable layer, raises ``ValueError``
+    without exposing paths. An unreadable layer counts as absent, matching
+    ``load_skill``; frontmatter is omitted, leaving only the trimmed body.
     """
     selected = selected_skill_names(names)
     if not selected:
         return SkillInjection("", ())
-    entries = discover_skills(home, workspace, strict_names=set(selected))
+    entries = discover_skills(home, workspace)
     blocks: List[str] = []
     audit: List[Dict[str, Any]] = []
     for name in selected:
         matches = [entry for entry in entries if entry.name == name]
         if not matches:
             raise ValueError(f"unknown skill: {name}")
+        appended = 0
         for entry in matches:
-            _append_entry(blocks, audit, entry)
+            appended += _append_entry(blocks, audit, entry)
+        if not appended:
+            raise ValueError(f"unknown skill: {name}")
     return SkillInjection("\n\n".join(blocks), tuple(audit))
 
 
 def _append_entry(
     blocks: List[str], audit: List[Dict[str, Any]], entry: SkillEntry
-) -> None:
-    text = _read_skill_text(entry.path)
+) -> int:
+    text = read_skill_text(entry.path)
     if text is None:
-        raise ValueError(f"unknown or unreadable skill: {entry.name}")
+        return 0
     meta, raw_body = split_frontmatter(text)
-    # Discovery already parsed this exact file; a concurrent rewrite can race us.
-    # Re-read only through the same strict path and refuse an unreadable result.
-    if meta is None:
-        raise ValueError(f"unknown or unreadable skill: {entry.name}")
+    # Discovery already parsed this file; a concurrent rewrite may remove it or
+    # change its identity before the body is appended.
+    name = meta.get("name") if meta is not None else None
+    if not isinstance(name, str) or name.strip() != entry.name:
+        return 0
     body = raw_body.strip()
     encoded = body.encode("utf-8")
     truncated = len(encoded) > SKILL_BODY_LIMIT
@@ -88,4 +92,5 @@ def _append_entry(
             "content_hash": hashlib.sha256(retained).hexdigest(),
         }
     )
+    return 1
 

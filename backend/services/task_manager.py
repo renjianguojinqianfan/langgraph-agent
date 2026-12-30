@@ -1755,8 +1755,11 @@ class TaskManager:
         # Budget is per round; step_index stays cumulative for record ids.
         restored["round_steps"] = 0
         restored["round_no"] = self._round_number(task)
-        restored["skill_injections"] = []
-        self._record_skill_injection(restored, injection)
+        if user_text is not None:
+            restored["skill_injections"] = []
+            self._record_skill_injection(restored, injection)
+        else:
+            restored.setdefault("skill_injections", [])
         return restored
 
     # ── control ──

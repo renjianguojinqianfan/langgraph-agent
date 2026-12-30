@@ -84,19 +84,12 @@ class SkillEntry:
     path: Path  # the SKILL.md path
 
 
-def discover_skills(
-    home_dir: Path,
-    sandbox_root: Path,
-    *,
-    strict_names: Optional[set[str]] = None,
-) -> List[SkillEntry]:
+def discover_skills(home_dir: Path, sandbox_root: Path) -> List[SkillEntry]:
     """Enumerate the two skills layers (home first, then workspace root).
 
     Layer-internal order is by directory name; an entry is returned only when
     its frontmatter parses to a non-empty string ``name``. A missing directory
     or an unreadable / undecodable file counts as absent (no warnings).
-    Explicit callers may pass ``strict_names``: an invalid file whose directory
-    name is selected becomes a readable ValueError instead of a silent miss.
     """
     entries: List[SkillEntry] = []
     for layer, root in (
@@ -107,18 +100,21 @@ def discover_skills(
             entry = _skill_entry(skill_dir / "SKILL.md", layer)
             if entry is not None:
                 entries.append(entry)
-            elif strict_names and skill_dir.name in strict_names:
-                raise ValueError(f"unknown or unreadable skill: {skill_dir.name}")
     return entries
 
 
 # ── internals ────────────────────────────────────────────────────────────────
-def _read_text(path: Path) -> Optional[str]:
-    """Read a UTF-8 text file; missing/undecodable counts as an absent layer."""
+def read_skill_text(path: Path) -> Optional[str]:
+    """Strict UTF-8 read; unreadable / undecodable counts as absent."""
     try:
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _read_text(path: Path) -> Optional[str]:
+    """Read a UTF-8 text file; missing/undecodable counts as an absent layer."""
+    return read_skill_text(path)
 
 
 def _render_agents_md(home_dir: Path, sandbox_root: Path) -> str:

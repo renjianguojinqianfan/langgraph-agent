@@ -26,7 +26,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ...config import Settings, get_settings
-from ..agent.inject import SKILLS_LAYER_SUBPATH, SkillEntry, discover_skills
+from ..agent.inject import (
+    SKILLS_LAYER_SUBPATH,
+    SkillEntry,
+    discover_skills,
+    read_skill_text,
+)
 from ..runtime_context import workspace_root
 from .base import BaseTool, ToolResult
 from .registry import register
@@ -78,7 +83,7 @@ class LoadSkillTool(BaseTool):
         entries = discover_skills(home, sandbox)
         documents: List[Dict[str, str]] = []
         for entry in [e for e in entries if e.name == name]:
-            content = _read_skill_text(entry.path)
+            content = read_skill_text(entry.path)
             if content is not None:
                 documents.append({"layer": entry.layer, "content": content})
 
@@ -87,14 +92,6 @@ class LoadSkillTool(BaseTool):
             return ToolResult(success=False, data={"error": message}, error=message)
 
         return ToolResult(success=True, data={"name": name, "documents": documents})
-
-
-def _read_skill_text(path: Path) -> Optional[str]:
-    """Strict UTF-8 read; unreadable / undecodable counts as absent (spec §3.3)."""
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
 
 
 def _miss_message(name: str, entries: List[SkillEntry], home: Path, sandbox: Path) -> str:
