@@ -22,7 +22,7 @@ harness（dsh / opencode / qoder）在受限模式下会挡住 MSYS 运行时与
 
 ## 2. 四态记录要求
 
-报告完成时区分 **通过 / 跳过 / 未运行 / 产物验收**；harness 内跑出的红一律标注「疑似环境」并附体外对照，`exit 0` ≠ 全验收。
+按 `AGENTS.md` 区分 **通过 / 跳过 / 未运行 / 产物验收**；harness 内红附体外对照，`exit 0` ≠ 全验收。
 
 ## 3. 临时树 / 预演合并跑门禁配方
 
@@ -131,8 +131,8 @@ playwright-core，**一条命令跑一个动作**：
   并替换相对 import（数量以取出的基线提交为准）；当前实现直接用 `backend/core/workspace_files.py`。
 - **plain 树防误识别**：设 `GIT_CEILING_DIRECTORIES` 指向树根父目录（或在仓外建树），防止仓内
   plain 树被 `git rev-parse` 命中主仓、静默测错分支。
-- **列表口径**：同时测全量枚举与列表；列表以 `FILES_MAX + 1` 作为 `limit`（`FILES_MAX` 见当前实现的
-  `backend/api/routes.py:694`，由 `:741` 的 `limit=FILES_MAX + 1` 消费；不硬编码旧值）。
+- **列表口径**：同时测全量枚举与列表；列表以 `FILES_MAX + 1` 作为 `limit`（`FILES_MAX` 是
+  `backend/api/routes.py` 的常量，由文件列表端点消费；不硬编码旧值）。
 - **交错轮次**：plain / git × 2k / 20k 四组同条件交替 5 轮，报中位与范围（min-max）；保留冷缓存
   首轮，离群值单独解释，不拿单点中位冒充范围。
 - **输出等价**：同树旧实现与新实现输出逐项等价；Gitignore / 嵌套仓库 / 符号链接 / junction / 越界 /

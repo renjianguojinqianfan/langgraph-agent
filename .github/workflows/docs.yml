@@ -18,6 +18,7 @@ on:
       - "scripts/check_design_tokens.py"
       - "backend/tests/test_doc_links.py"
       - "backend/tests/test_straight_quotes.py"
+      - "backend/tests/test_doc_governance.py"
       - ".github/workflows/docs.yml"
   pull_request:
     branches: [master]
@@ -35,6 +36,7 @@ on:
       - "scripts/check_design_tokens.py"
       - "backend/tests/test_doc_links.py"
       - "backend/tests/test_straight_quotes.py"
+      - "backend/tests/test_doc_governance.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -77,3 +79,8 @@ jobs:
 
       - name: Design token mirror
         run: python scripts/check_design_tokens.py
+
+      # Pure Markdown ADR / spec / domain.md changes only trigger this workflow,
+      # so the governance pytest file must run here as well as in ci.yml.
+      - name: Documentation governance tests
+        run: python -m pytest backend/tests/test_doc_governance.py -q

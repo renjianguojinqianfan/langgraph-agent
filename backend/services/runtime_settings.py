@@ -240,7 +240,7 @@ class RuntimeSettingsStore:
                 if tmp is not None:
                     try:
                         tmp.unlink(missing_ok=True)
-                    except OSError:  # pragma: no cover - best-effort cleanup
+                    except OSError:
                         pass
                 raise RuntimeSettingsWriteError(
                     f"保存失败：{exc}；旧文件未被修改（{path}）。"

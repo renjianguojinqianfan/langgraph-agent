@@ -38,7 +38,7 @@ _pid_file = os.environ.get("ECHO_PID_FILE")
 if _pid_file:
     try:
         Path(_pid_file).write_text(str(os.getpid()), encoding="utf-8")
-    except Exception:  # pragma: no cover - test helper
+    except Exception:
         pass
 
 # Optional: when ECHO_ENV_DUMP_FILE is set, dump the environment this child
@@ -49,7 +49,7 @@ if _env_dump_file:
         Path(_env_dump_file).write_text(
             json.dumps(dict(os.environ), ensure_ascii=False), encoding="utf-8"
         )
-    except Exception:  # pragma: no cover - test helper
+    except Exception:
         pass
 
 

@@ -35,7 +35,7 @@ ECHO_SERVER = str(Path(__file__).resolve().parent / "mcp_echo_server.py")
 
 def test_import_backend_main_succeeds():
     """The FastAPI app module imports without circular-import errors."""
-    import backend.main  # noqa: F401
+    import backend.main
 
     assert backend.main.app is not None
     assert backend.main.app.title == "LangGraph Autonomous Task Agent"

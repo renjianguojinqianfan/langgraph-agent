@@ -12,7 +12,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 > **Current state (2026-10-23):** root `GLOSSARY.md` exists as a pointer entry (vocabulary
 > authority stays in `backend/core/agent/state.py`; follows upstream's `GLOSSARY.md` convention
-> since #876). This repo is **single-context** —
+> since upstream #876). This repo is **single-context** —
 > one `GLOSSARY.md` + one `docs/adr/` at the root. No `GLOSSARY-MAP.md`, no per-package context dirs.
 >
 > **ADR 状态总表（单一日志；只放指针，理由在各 ADR 正文）**：
@@ -40,67 +40,13 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## File structure
 
-Single-context repo (this repo's layout):
-
-```
-/
-├── GLOSSARY.md                      ← glossary / ubiquitous language (pointer entry; authority in state.py)
-├── AGENTS.md                          ← agent operating manual (exists; short entry: positioning /
-│                                        safety boundaries / task routing / verification / Agent skills)
-├── docs/
-│   ├── adr/                           ← decisions (0001 live；0002 部分退役；0003–0007 已退役
-│   │                                     （见文首总表）；0008 single loop + plan/build two modes；
-│   │                                     0009 minimal-agent chapter；0010 daily form；
-│   │                                     0011 provider 双协议；0012 能力包 / 预设；
-│   │                                     0013 内核简化（S0–S12 已交付）)
-│   ├── specs/                         ← frozen spec / implementation-plan archive
-│   │                                     「冻结」只覆盖**已交付增量**的记录——不改写，现状写进权威段
-│   │                                     （README 能力 / architecture）；**未开工增量**的 spec 是活的设计
-│   │                                     权威，可以也应该改（如前置依赖清掉了就更新）
-│   │                                     frontend-redesign-plan.md ← #54 分片实施计划（F1–F9 + B1）
-│   ├── agents/                        ← this skill's output (issue-tracker / triage-labels / domain / workflow / verification-notes)
-│   ├── archive/                       ← 过时 / 点-时文档（git mv 保留历史；不作现役权威）
-│   ├── assets/                        ← README 截图等文档资产
-│   ├── architecture.md                ← 现役架构（2026-10-23 全量刷新）；§3.3 REST / §3.4 SSE / §5 共享约定是契约面（§3.4 有 check:sse 守卫）
-│   ├── usage.md                       ← 日常操作手册（启动 / 工作区 / 终端 / 计划 / 模型 / 能力包 / 排障；读者=使用者）
-│   ├── frontend-design.md             ← 前端设计基线（**已交付**；视觉 / 交互 / 组件规则权威，实施见 `specs/frontend-redesign-plan.md`；读者=改 frontend/src 的 agent）
-│   ├── manual-verification.md         ← 10 个真模型网页验收场景（发布前跑）
-│   ├── security.md                    ← 安全基线：威胁模型 / 密钥与暴露面 / 危险动作起步集
-│   ├── harness-bash-false-red.md      ← harness 内 MSYS bash 假红判据（换机器 / 换 harness 时读）
-│   ├── capability-registry-rescope.md ← 本章能力包线与切片决策日志（G-1…）
-│   ├── migration-langgraph-1x.md      ← 0.2 → 1.2.x migration, measured
-│   └── incremental-arch-p3-resume.md  ← stop / resume / durability 的说明（§4 已退役；其余以代码为准）
-├── backend/                           ← Python: api / core(agent,llm,tools,mcp) / services / utils
-└── frontend/                          ← React + Vite + TS: components / pages / store / hooks
-```
-
-> 2026-10-20 D1（#174）：v0 / 迭代期文档、PawBench / benchmark、调研快照与旧图表已 `git mv` 到
-> `docs/archive/`；根目录 `OVERVIEW.md` 也移入其中。ADR 不移动（退役的原地加标记），`docs/specs/` 保持冻结归档。
-
-Multi-context repo (presence of `GLOSSARY-MAP.md` at the root) — **not this repo**, kept for reference:
-
-```
-/
-├── GLOSSARY-MAP.md
-├── docs/adr/                          ← system-wide decisions
-└── src/
-    ├── ordering/
-    │   ├── GLOSSARY.md
-    │   └── docs/adr/                  ← context-specific decisions
-    └── billing/
-        ├── GLOSSARY.md
-        └── docs/adr/
-```
+本仓是单上下文仓库；用 `git ls-files docs/` 查看实时文档清单。
 
 ## Use the glossary's vocabulary
 
 When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `GLOSSARY.md`. Don't drift to synonyms the glossary explicitly avoids.
 
-If the concept you need isn't in the glossary yet, that's a signal — either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
-
-The vocabulary's authority lives in `backend/core/agent/state.py` / `graph.py` (node names) and
-the hard rules in `AGENTS.md`「跨任务安全边界」; the root `GLOSSARY.md` is the pointer entry to both —
-read it first, then follow its pointers rather than coining new terms.
+If the concept you need isn't in the glossary yet, either reconsider the invented language or note the gap for `/domain-modeling`. Vocabulary authority lives in `backend/core/agent/state.py` / `graph.py`; hard rules live in `AGENTS.md`「跨任务安全边界」.
 
 ## Flag ADR conflicts
 
@@ -108,43 +54,25 @@ If your output contradicts an existing ADR, surface it explicitly rather than si
 
 > _Contradicts ADR-0007 (event-sourced orders) — but worth reopening because…_
 
-`docs/adr/0001` (in-place migration over rewrite + resume-project positioning, decisions
-D1–D9), `0002` (moat discipline — **部分退役**：「受保护文件零改动」随 `0008` 解除，
-见 0008「三笔账」3),
-`0008` (single loop + plan/build two modes — **0005–0007 已随之退役；
-0003 随 C2 删除熔断后退役**),
-`0009` (minimal-agent chapter: pi-style tool face, plan file, one-command start),
-`0010` (daily form: launch dir = workspace owned by the task, one shared server, model profiles),
-`0011` (two provider protocols: OpenAI-compatible + Anthropic native adapter)
-and `0012` (plugin packages / presets: global presets + true-close assembly; P4-1 static
-manifest/assembly, P4-2 data/plugins.json + /api/plugins + settings page + --preset, P4-3 face
-snapshots / closed-face end-to-end / docs),
-`0013` (kernel simplification: compatibility fracture, shared backend + thin terminal client,
-PS7 default + explicit Git Bash, model calls merged into the existing task trace)
-are the live ADRs today. Beyond them, the equivalent
-frozen decisions are the hard rules in `AGENTS.md`「跨任务安全边界」 (conftest isolation,
-dependency matrix, quality-gate baseline). Treat a contradiction with those
-the same way — surface it, don't silently override.
+ADR 状态与退役 / 替代关系以文首状态总表为准。与 `AGENTS.md`「跨任务安全边界」冲突时同样必须明说，不得静默覆盖。
 
-## 文档归属（hard rule, 2026-09-15 起）
+## 文档归属（hard rule）
 
-决策 / 计划 / spec 类文档**一律落 `docs/`**；禁写各家 agent 专用目录（`.qoder/` / `.trae/` / `.mimosa/` 等，整体不入库）——换机器或换 agent 就丢，无法当交接的权威源。
+决策 / 计划 / spec 类文档**一律落 `docs/`**；禁写各家 agent 专用目录（`.qoder/` / `.trae/` / `.mimosa/` 等，整体不入库）。
 
 | 类型 | 去处 | 命名 |
 |---|---|---|
-| 决策记录（grilling 定居、定位 / 选型结论）| `docs/adr/` | `NNNN-英文-kebab-case.md`（4 位递增编号）|
+| 决策记录（定位 / 选型 / 已定居判断）| `docs/adr/` | `NNNN-英文-kebab-case.md`（4 位递增编号）|
 | spec / 实施方案 / 任务计划 | `docs/specs/` | `英文-kebab-case.md` |
-| 调研 / 对标 / 路线图 / 迁移评估 | `docs/` 根（过时后移入 `docs/archive/`）| 同上（沿用既有惯例）|
-| 设计基线（目标态 UI / 交互 / 组件规则；交付后按实施更新） | `docs/` 根（先例：`architecture.md`、`frontend-design.md`）| 英文-kebab-case |
-| 使用手册（日常操作 / 终端 / 模型 / 能力包 / 排障） | `docs/` 根（先例：`usage.md`）| 英文-kebab-case |
-| 安全基线（威胁模型 / 密钥与暴露面 / 危险动作规则） | `docs/` 根（先例：`security.md`）| 英文-kebab-case |
-| 验证环境笔记（沙箱判据 / 门禁配方等「怎么跑验证」的知识） | `docs/agents/` | `英文-kebab-case.md`（先例：`verification-notes.md`；判据：下一任在任意 harness 改本仓都要用，故不放用户级）|
-| 过时 / 点-时文档 | `docs/archive/` | 原文件名（`git mv` 保历史；不作现役权威）|
+| 调研 / 对标 / 路线图 / 迁移评估 | `docs/` 根（过时后移入 `docs/archive/`）| 英文-kebab-case |
+| 设计基线（UI / 交互 / 组件规则） | `docs/` 根 | 英文-kebab-case |
+| 使用手册（日常操作与排障） | `docs/` 根 | 英文-kebab-case |
+| 安全基线（威胁模型 / 密钥 / 危险规则） | `docs/` 根 | 英文-kebab-case |
+| 验证环境笔记（沙箱判据 / 门禁配方） | `docs/agents/` | 英文-kebab-case.md |
+| 过时 / 点-时文档 | `docs/archive/` | 原文件名（`git mv` 保历史）|
 | 技能组配置 | `docs/agents/` | 由 setup 技能生成 |
-| 记忆类（不迁） | 留原地：`.workbuddy/memory/`、teach 的 `MISSION.md`/`NOTES.md`/`RESOURCES.md`/`learning-records/`/`lessons/` | 各家 agent 自己消费 |
+| 记忆类（不迁） | 留原地（`.workbuddy/memory/`、teach 文件等）| 各家 agent 自己消费 |
 
-> **spec 例外**：`docs/specs/` 是冻结归档——**退役 spec 不移动**，只在原地加状态头（先例：`p1-b-rollback.md`、`second-tier-ci-guard-and-smoke.md`）；ADR 0010 决策 11 的「过时文档移 archive」不适用于 specs。
+> **spec 冻结说明**：`docs/specs/` 是冻结归档——已交付增量不改写，现状写进 README / architecture；未开工增量仍是活的设计权威，可随前置条件更新。退役 spec 不移动，只在原地加状态头。
 
-文件名用英文 kebab-case，内容中文照旧；迁移用 `git mv` 保历史（`git log --follow` 可追），并顺手改掉旧路径引用。每次文档整理后跑 `scripts/check_doc_links.py`（只校验 tracked Markdown 的相对链接；行内代码里的文件名不在校验面）。
-
-（本表此前在 `AGENTS.md`；下沉到这里后，`AGENTS.md`「任务路由」的开 issue / 文档归属行指向本文。）
+文件名用英文 kebab-case；迁移用 `git mv` 保历史并更新引用。整理后跑 `scripts/check_doc_links.py`。

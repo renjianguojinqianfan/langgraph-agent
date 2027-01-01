@@ -1,0 +1,278 @@
+"""Offline governance guards for ADR/spec naming, status and CI wiring.
+
+Checkers accept text or paths so each rule has a bad-sample test as well as a
+real-repository assertion. Failures name the offending file and the fix.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+from typing import Any, Mapping
+
+import pytest
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ADR_DIR = REPO_ROOT / "docs" / "adr"
+GOVERNED_DIRS = ("docs/adr", "docs/agents", "docs/specs")
+_KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\.md$")
+_ADR = re.compile(r"^(\d{4})-[a-z0-9]+(-[a-z0-9]+)*\.md$")
+_STATUS_WORD = re.compile(r"^(现役|部分退役|已退役)")
+_SPEC_STATUS = re.compile(
+    r"^>.*(?:已交付|已完成|已退役|已作废|退役提示|目标已由本次 grilling 确认"
+    r"|状态[：:].*(?:进行中|未开工|草案))",
+    re.MULTILINE,
+)
+_VENDOR_PREFIXES = (".qoder/", ".trae/", ".mimosa/")
+
+
+def _frontmatter_status(text: str) -> str | None:
+    if not text.startswith("---\n"):
+        return None
+    parts = text.split("---", 2)
+    if len(parts) != 3:
+        return None
+    match = re.search(r"^status:\s*(.+?)\s*$", parts[1], re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def check_adr_filenames(filenames: list[str]) -> list[str]:
+    """Names must be ADR-shaped, unique, and numbered consecutively from 1."""
+    issues: list[str] = []
+    numbers: list[int] = []
+    for name in filenames:
+        match = _ADR.fullmatch(name)
+        if match is None:
+            issues.append(f"docs/adr/{name}: ADR 文件名须匹配 ^\\d{{4}}-[a-z0-9]+(-[a-z0-9]+)*\\.md$；请改名")
+        else:
+            numbers.append(int(match.group(1)))
+    if len(numbers) != len(set(numbers)):
+        issues.append("docs/adr/: ADR 编号重复；每个编号只保留一个文件")
+    if numbers and set(numbers) != set(range(1, max(numbers) + 1)):
+        issues.append(f"docs/adr/: ADR 编号须从 1 连续到 {max(numbers)}，实测 {sorted(numbers)}；请补缺号或重排")
+    return issues
+
+
+def _table_statuses(text: str) -> tuple[list[tuple[int, str]], list[str]]:
+    rows: list[tuple[int, str]] = []
+    issues: list[str] = []
+    for line in text.splitlines()[:40]:
+        if not line.lstrip("> ").startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().removeprefix(">").strip().strip("|").split("|")]
+        numbers = [index for index, cell in enumerate(cells) if re.fullmatch(r"\d{4}", cell)]
+        statuses = [index for index, cell in enumerate(cells) if _STATUS_WORD.match(cell)]
+        if not numbers or not statuses:
+            continue
+        rows.append((int(cells[numbers[0]]), cells[statuses[0]]))
+    if not rows:
+        issues.append("docs/agents/domain.md: 文首 ADR 状态总表无法解析；保留四位数编号列与状态列")
+    return rows, issues
+
+
+def check_adr_statuses(frontmatters: Mapping[str, str], domain_text: str) -> list[str]:
+    """ADR front matter and the domain table must agree after status normalization."""
+    issues: list[str] = []
+    actual: dict[int, str] = {}
+    for name, text in frontmatters.items():
+        match = _ADR.fullmatch(name)
+        if match is None:
+            continue
+        raw = _frontmatter_status(text)
+        if raw is None:
+            issues.append(f"docs/adr/{name}: 缺 front matter status；请补 accepted / retired / superseded by ...")
+            continue
+        if raw.startswith("accepted"):
+            status = "现役"
+        elif raw.startswith("partially superseded"):
+            status = "部分退役"
+        elif raw.startswith("retired") or raw.startswith("superseded by"):
+            status = "已退役"
+        else:
+            issues.append(f"docs/adr/{name}: 未知 status {raw!r}；请补 domain.md 状态总表")
+            continue
+        number = int(match.group(1))
+        if number in actual:
+            issues.append(f"docs/adr/{name}: 编号 {number:04d} 重复")
+        actual[number] = status
+    rows, table_issues = _table_statuses(domain_text)
+    issues.extend(table_issues)
+    expected: dict[int, str] = {}
+    for number, status in rows:
+        if number in expected:
+            issues.append(f"docs/agents/domain.md: ADR {number:04d} 在状态总表重复")
+        expected[number] = next(match.group(1) for match in [_STATUS_WORD.match(status)] if match)
+    if set(actual) != set(expected):
+        issues.append(
+            f"docs/agents/domain.md: 状态总表编号 {sorted(expected)} 与 ADR 文件 {sorted(actual)} 不一致；请同步两处"
+        )
+    for number in sorted(set(actual) & set(expected)):
+        if actual[number] != expected[number]:
+            issues.append(
+                f"docs/adr/{number:04d}-*.md / docs/agents/domain.md: status 分别为 "
+                f"{actual[number]} / {expected[number]}；请同步状态总表"
+            )
+    return issues
+
+
+def check_markdown_filenames(filenames: list[str]) -> list[str]:
+    return [
+        f"{name}: Markdown 文件名须为 kebab-case（^[a-z0-9]+(-[a-z0-9]+)*\\.md$）；请改名"
+        for name in filenames
+        if not _KEBAB.fullmatch(name)
+    ]
+
+
+def check_vendor_prefixes(paths: list[str]) -> list[str]:
+    return [
+        f"{path}: 文档不得跟踪到 .qoder/、.trae/、.mimosa/；请移到 docs/ 并取消跟踪"
+        for path in paths
+        if path.startswith(_VENDOR_PREFIXES)
+    ]
+
+
+def check_spec_status_heads(specs: Mapping[str, str]) -> list[str]:
+    issues: list[str] = []
+    for name, text in specs.items():
+        head = "\n".join(text.splitlines()[:12])
+        if not _SPEC_STATUS.search(head):
+            issues.append(
+                f"docs/specs/{name}: 前 12 行须含引用块状态行（如 > 状态：已交付/进行中/草案、> 退役提示）；请在标题下补状态头"
+            )
+    return issues
+
+
+def check_ci_trigger_paths(triggers: Mapping[str, Any]) -> list[str]:
+    push = triggers.get("push", {}).get("paths")
+    pull = triggers.get("pull_request", {}).get("paths")
+    if not isinstance(push, list) or not isinstance(pull, list):
+        return [".github/workflows/ci.yml: on.push.paths 与 on.pull_request.paths 必须都是列表，不能删掉白名单"]
+    issues: list[str] = []
+    if push != pull:
+        issues.append(".github/workflows/ci.yml: on.push.paths 与 on.pull_request.paths 必须逐项相等；请同步两侧")
+    for required in ("**", "!docs/**", "docs/architecture.md"):
+        if required not in push:
+            issues.append(f".github/workflows/ci.yml: on.push.paths 缺 {required!r}；请保留架构文档的 CI 例外")
+    if not issues and not (push.index("**") < push.index("!docs/**") < push.index("docs/architecture.md")):
+        issues.append(
+            ".github/workflows/ci.yml: paths 顺序敏感，须满足 ** 在 !docs/** 之前、docs/architecture.md 在其之后收回"
+        )
+    return issues
+
+
+def _real_adr_frontmatters() -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in ADR_DIR.glob("*.md")}
+
+
+def _real_ci_triggers() -> Mapping[str, Any]:
+    ci = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    return ci.get("on", ci.get(True))
+
+
+def test_real_adr_filenames_are_valid_and_consecutive() -> None:
+    assert check_adr_filenames([path.name for path in ADR_DIR.glob("*.md")]) == []
+
+
+def test_real_adr_statuses_match_the_domain_table() -> None:
+    assert check_adr_statuses(
+        _real_adr_frontmatters(), (REPO_ROOT / "docs/agents/domain.md").read_text(encoding="utf-8")
+    ) == []
+
+
+def test_real_governed_markdown_filenames_are_kebab_case() -> None:
+    names = [path.name for directory in GOVERNED_DIRS for path in (REPO_ROOT / directory).glob("*.md")]
+    assert names, "治理目录没有 Markdown 文件，检查面可能失效"
+    assert check_markdown_filenames(names) == []
+
+
+def test_real_specs_have_status_heads() -> None:
+    specs = {path.name: path.read_text(encoding="utf-8") for path in (REPO_ROOT / "docs/specs").glob("*.md")}
+    assert specs, "docs/specs/ 没有匹配文件，检查面可能失效"
+    assert check_spec_status_heads(specs) == []
+
+
+def test_real_ci_trigger_paths_match_and_keep_architecture_exception() -> None:
+    assert check_ci_trigger_paths(_real_ci_triggers()) == []
+
+
+def test_no_vendor_agent_directory_is_tracked() -> None:
+    result = subprocess.run(
+        ["git", "ls-files", ".qoder/", ".trae/", ".mimosa/"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert check_vendor_prefixes(result.stdout.splitlines()) == []
+
+
+@pytest.mark.parametrize(
+    "filenames",
+    [
+        ["0002-Bad_Name.md"],
+        ["0001-valid.md", "0003-gap.md"],
+        ["0001-first.md", "0001-second.md"],
+    ],
+)
+def test_bad_adr_filename_samples_fail(filenames: list[str]) -> None:
+    issues = check_adr_filenames(filenames)
+    assert issues
+    assert all("docs/adr/" in issue for issue in issues)
+
+
+def test_adr_status_mismatch_sample_fails() -> None:
+    domain = "> | ADR | 状态 |\n> | 0001 | 已退役 |\n"
+    issues = check_adr_statuses({"0001-example.md": "---\nstatus: accepted\n---\n"}, domain)
+    assert issues and any("docs/adr/0001" in issue for issue in issues)
+
+
+def test_adr_status_duplicate_sample_fails() -> None:
+    domain = "> | ADR | 状态 |\n> | 0001 | 现役 |\n> | 0001 | 已退役 |\n"
+    assert any("重复" in issue for issue in check_adr_statuses({}, domain))
+
+
+def test_bad_markdown_filename_samples_fail() -> None:
+    issues = check_markdown_filenames(["Good_name.md", "UPPER.md"])
+    assert len(issues) == 2 and all("kebab-case" in issue for issue in issues)
+
+
+def test_vendor_prefix_sample_fails() -> None:
+    issues = check_vendor_prefixes([".qoder/rules.md", ".trae/note.md", ".mimosa/readme.md"])
+    assert len(issues) == 3 and all("docs/" in issue for issue in issues)
+
+
+def test_spec_without_status_head_fails() -> None:
+    issues = check_spec_status_heads({"example.md": "# Title\n\n> 目标已确认\n"})
+    assert issues and "docs/specs/example.md" in issues[0] and "状态头" in issues[0]
+
+
+def test_spec_status_keyword_matrix_is_covered() -> None:
+    for status in ("已交付", "已完成", "已退役", "已作废", "退役提示"):
+        assert check_spec_status_heads({"example.md": f"# Title\n\n> {status}\n"}) == []
+    for live in ("草案", "进行中", "未开工"):
+        assert check_spec_status_heads({"example.md": f"# Title\n\n> 状态：{live}\n"}) == []
+    assert check_spec_status_heads({"example.md": "# Title\n\n正文说部分依赖已交付，但无引用状态行\n"}) != []
+
+
+def test_existing_spec_grilling_decision_phrase_is_accepted() -> None:
+    assert check_spec_status_heads({"example.md": "# Title\n\n> 目标已由本次 grilling 确认\n"}) == []
+
+
+def test_ci_trigger_drift_and_missing_exception_fail() -> None:
+    issues = check_ci_trigger_paths(
+        {"push": {"paths": ["**"]}, "pull_request": {"paths": ["**", "!docs/**"]}}
+    )
+    assert any("sync" in issue or "相等" in issue for issue in issues)
+    assert any("docs/architecture.md" in issue for issue in issues)
+
+
+def test_ci_trigger_paths_removed_or_misordered_fails() -> None:
+    none_paths = {"push": {"paths": None}, "pull_request": {"paths": None}}
+    assert check_ci_trigger_paths(none_paths)
+    for bad in (
+        ["!docs/**", "**", "docs/architecture.md"],
+        ["**", "docs/architecture.md", "!docs/**"],
+    ):
+        assert check_ci_trigger_paths({"push": {"paths": bad}, "pull_request": {"paths": bad}})

@@ -1145,7 +1145,7 @@ def mcp_servers(request: Request, _auth: str = Depends(verify_token)) -> ApiResp
         return _envelope(data={"servers": []})
     try:
         statuses = manager.status_list()
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:
         logger.warning("mcp status_list failed: %s", exc)
         return _envelope(data={"servers": []})
     return _envelope(
@@ -1319,7 +1319,7 @@ def put_plugins(
         raise HTTPException(status_code=400, detail=str(exc)) from None
     try:
         active = _active_plugins(request)
-    except PluginsConfigError as exc:  # pragma: no cover - valid file just written
+    except PluginsConfigError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from None
     return _envelope(data=_plugins_data(settings, saved, active))
 

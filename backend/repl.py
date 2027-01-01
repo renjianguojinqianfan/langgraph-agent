@@ -318,7 +318,7 @@ class ReplSession:
         self._output("\n… 已请求停止")
         try:
             self.client.stop_task(self.task_id)
-        except Exception:  # pragma: no cover - stop must never trap the user
+        except Exception:
             logger.exception("stop after interrupt failed")
         self._settle()
 

@@ -135,7 +135,7 @@ class _McpSession:
         self.loop = loop
         try:
             loop.run_until_complete(self._connect())
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             self._start_error = str(exc)
             logger.warning("MCP session %s failed to connect: %s", self.cfg.name, exc)
         if self._start_error is not None:
@@ -151,7 +151,7 @@ class _McpSession:
                         self._stdio = None
 
                 loop.run_until_complete(_abort())
-            except Exception:  # pragma: no cover - defensive
+            except Exception:
                 pass
             self._ready.set()
             self._shutdown_loop(loop)
@@ -179,11 +179,11 @@ class _McpSession:
                 loop.run_until_complete(
                     asyncio.gather(*pending, return_exceptions=True)
                 )
-        except Exception:  # pragma: no cover - defensive
+        except Exception:
             pass
         try:
             loop.close()
-        except Exception:  # pragma: no cover - defensive
+        except Exception:
             pass
 
     async def _connect(self) -> None:
@@ -288,23 +288,23 @@ class _McpSession:
                     if self._session is not None:
                         await self._session.__aexit__(None, None, None)
                         self._session = None
-                except Exception as exc:  # pragma: no cover - defensive
+                except Exception as exc:
                     logger.debug("MCP session %s close error: %s", self.cfg.name, exc)
                 try:
                     if self._stdio is not None:
                         await self._stdio.__aexit__(None, None, None)
                         self._stdio = None
-                except Exception as exc:  # pragma: no cover - defensive
+                except Exception as exc:
                     logger.debug("MCP stdio %s close error: %s", self.cfg.name, exc)
 
             try:
                 fut = asyncio.run_coroutine_threadsafe(_close(), self.loop)
                 fut.result(timeout=self.connect_timeout)
-            except Exception as exc:  # pragma: no cover - defensive
+            except Exception as exc:
                 logger.warning("MCP session %s graceful close failed: %s", self.cfg.name, exc)
             try:
                 self.loop.call_soon_threadsafe(self.loop.stop)
-            except Exception:  # pragma: no cover - defensive
+            except Exception:
                 pass
 
         # The SDK stdio_client manages and terminates the stdio child process
@@ -314,7 +314,7 @@ class _McpSession:
         if self.thread is not None and self.thread.is_alive():
             try:
                 self.thread.join(timeout=self.connect_timeout)
-            except Exception:  # pragma: no cover - defensive
+            except Exception:
                 pass
 
 
@@ -339,10 +339,10 @@ class McpClientManager:
         implementation, which is out of scope for P2.
         """
         try:
-            import mcp  # noqa: F401
+            import mcp
 
             return mcp
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             raise ImportError(f"MCP SDK not available: {exc}") from exc
 
     def _parse_configs(self) -> List[McpServerConfig]:

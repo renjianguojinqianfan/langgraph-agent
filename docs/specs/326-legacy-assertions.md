@@ -1,5 +1,7 @@
 # 326 S0：现状基线与旧断言迁移清单
 
+> 状态：已交付（S0 现状基线；历史实施记录，非现役契约权威）
+
 > 2026-11-18 由 S0（[#327](https://github.com/renjianguojinqianfan/langgraph-agent/issues/327)）产出。
 > 权威输入：[#326](https://github.com/renjianguojinqianfan/langgraph-agent/issues/326)、
 > [ADR 0013](../adr/0013-kernel-simplification.md)、

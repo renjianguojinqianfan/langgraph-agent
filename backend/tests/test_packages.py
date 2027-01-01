@@ -77,7 +77,7 @@ from backend.tests.conftest import make_manager, make_settings
 
 def _fake_tool(name: str = "fake_echo") -> BaseTool:
     class _Fake(BaseTool):
-        def run(self, **kwargs: Any) -> ToolResult:  # pragma: no cover - not run
+        def run(self, **kwargs: Any) -> ToolResult:
             return ToolResult(success=True, data="ok")
 
     tool = _Fake()

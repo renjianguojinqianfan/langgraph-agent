@@ -90,7 +90,7 @@ def test_run_releases_the_lock_when_uvicorn_raises(tmp_path):
         )
     except RuntimeError:
         pass
-    else:  # pragma: no cover - the failure must propagate to uvicorn's caller
+    else:
         raise AssertionError("run() must not swallow uvicorn failures")
 
     assert server_lock.read_lock(lock_file) is None

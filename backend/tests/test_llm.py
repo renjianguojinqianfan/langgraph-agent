@@ -561,7 +561,7 @@ def test_anthropic_client_defaults_and_per_call_overrides():
 
 
 def test_anthropic_client_refuses_thinking_and_reasoning_effort():
-    def handler(request):  # pragma: no cover - must never be called
+    def handler(request):
         raise AssertionError("no request expected")
 
     transport = httpx.MockTransport(handler)
@@ -676,7 +676,7 @@ def test_anthropic_timeout_connection_and_bad_json_are_readable():
 
 
 def test_anthropic_client_rejects_unsupported_input_shapes():
-    def handler(request):  # pragma: no cover - validation happens before I/O
+    def handler(request):
         raise AssertionError("no request expected")
 
     client = AnthropicClient(

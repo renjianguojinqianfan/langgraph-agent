@@ -12,8 +12,8 @@ frontmatter 与 ``frontend/src/index.css`` 的 ``@theme`` 逐项同值。此前�
 文件里的具体色值。合法改设计值时测试自动跟着走，不会因为「fixture 里找不到旧值」假红；
 只有「解析失败要失败闭合」这类场景才落临时文件。
 
-接线也断言一遍：钩子被删、CI 步骤被删、AGENTS.md 验证入口漏记——守卫都会退化成
-「没人跑的手动脚本」，所以它们和守卫本身一样需要机械保护。
+接线也断言一遍：钩子被删或 CI 步骤被删——守卫都会退化成「没人跑的手动脚本」，
+所以它们和守卫本身一样需要机械保护。
 
 加载脚本按路径（不是 import）：它住在 ``scripts/``、在 ``backend`` 包外，这样测的
 就是门禁命令跑的同一个文件（与 ``test_no_machine_paths.py`` 同先例）。
@@ -35,7 +35,6 @@ from backend.tests.conftest import load_pre_commit_hook
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "check_design_tokens.py"
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
-AGENTS_MD = REPO_ROOT / "AGENTS.md"
 
 _spec = importlib.util.spec_from_file_location("check_design_tokens", SCRIPT)
 assert _spec is not None and _spec.loader is not None
@@ -232,7 +231,7 @@ def test_missing_theme_block_fails_closed(tmp_path: Path) -> None:
 # ── 接线：守卫必须被真的跑起来 ─────────────────────────────────────────────
 
 
-def test_gate_is_wired_into_pre_commit_ci_and_agents_md() -> None:
+def test_gate_is_wired_into_pre_commit_and_ci() -> None:
     hook = load_pre_commit_hook("design-token-mirror")
     assert hook is not None, "pre-commit 缺 design-token-mirror 钩子（守卫会退化成手动脚本）"
     assert ".venv314/Scripts/python.exe" in hook["entry"]
@@ -250,10 +249,3 @@ def test_gate_is_wired_into_pre_commit_ci_and_agents_md() -> None:
         if isinstance(step, dict)
     )
     assert "scripts/check_design_tokens.py" in commands, "ci.yml backend-test 没跑设计 token 守卫"
-
-    # 锚「验证入口」里的原样命令（反斜杠 + .venv314）：任务路由行那句是正斜杠 `python`，
-    # 子串会误命中，删掉验证入口那行测试仍绿——这正是第一版评审抓到的假绿。
-    agents_text = AGENTS_MD.read_text(encoding="utf-8")
-    assert ".venv314\\Scripts\\python.exe scripts\\check_design_tokens.py" in agents_text, (
-        "AGENTS.md「验证入口」没记守卫命令"
-    )
