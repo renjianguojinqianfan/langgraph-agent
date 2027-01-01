@@ -951,7 +951,7 @@ def test_discover_rejects_oversized_non_json_and_wrong_shapes():
 
 
 def test_discover_anthropic_protocol_is_refused_before_any_request():
-    def handler(request):  # pragma: no cover - must never be called
+    def handler(request):
         raise AssertionError("no request expected")
 
     with pytest.raises(ProviderDiscoveryError, match="协议暂不支持发现"):

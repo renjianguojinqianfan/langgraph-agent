@@ -365,7 +365,7 @@ def _pump(pipe: Any, sink: _TailBuffer, stop: threading.Event) -> None:
             _pump_windows(fd, sink, stop)
         else:
             _pump_posix(fd, sink, stop)
-    except Exception:  # pragma: no cover - pipe closed under us at teardown
+    except Exception:
         pass
 
 
@@ -380,7 +380,7 @@ def _taskkill(pid: int) -> None:
             check=False,
             creationflags=hidden_process.hidden_creationflags(),
         )
-    except Exception:  # pragma: no cover - taskkill missing / wedged
+    except Exception:
         logger.warning("taskkill failed for pid %s", pid, exc_info=True)
 
 
@@ -412,7 +412,7 @@ class _ProcessContainer:
             return False
         except PermissionError:
             return True
-        except Exception:  # pragma: no cover - defensive
+        except Exception:
             return False
 
     def terminate(self) -> None:
@@ -429,15 +429,15 @@ class _ProcessContainer:
                 killpg(self.proc.pid, sigkill)
             except ProcessLookupError:
                 pass
-            except Exception:  # pragma: no cover - defensive
+            except Exception:
                 logger.warning("killpg failed for pid %s", self.proc.pid, exc_info=True)
         try:
             self.proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:  # pragma: no cover - last resort
+        except subprocess.TimeoutExpired:
             self.proc.kill()
             try:
                 self.proc.wait(timeout=5)
-            except Exception:  # pragma: no cover - defensive
+            except Exception:
                 pass
 
     def stop_pumps(self) -> None:
@@ -447,7 +447,7 @@ class _ProcessContainer:
         for pipe in self.pipes:
             try:
                 pipe.close()
-            except Exception:  # pragma: no cover - defensive
+            except Exception:
                 pass
         self.pipes = []
         self.pumps = []
@@ -490,7 +490,7 @@ def _make_job() -> Any:
         from ...utils.winjob import WindowsJob
 
         return WindowsJob()
-    except Exception:  # pragma: no cover - OS-facing
+    except Exception:
         logger.warning(
             "Windows Job Object unavailable; background tree cleanup falls back to taskkill",
             exc_info=True,
@@ -574,7 +574,7 @@ class ShellTool(BaseTool):
             return False
         try:
             return bool(checker())
-        except Exception:  # pragma: no cover - a broken watcher must not hang a command
+        except Exception:
             logger.warning("shell stop checker failed", exc_info=True)
             return False
 
@@ -622,7 +622,7 @@ class ShellTool(BaseTool):
             for entry in entries:
                 try:
                     stopped = bool(entry.context.run(entry.checker))
-                except Exception:  # pragma: no cover - a broken watcher must not wedge the reaper
+                except Exception:
                     stopped = False
                 if stopped:
                     entry.container.terminate()
@@ -710,7 +710,7 @@ class ShellTool(BaseTool):
         workdir = workspace_root(settings)
         try:
             workdir.mkdir(parents=True, exist_ok=True)
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             return ToolResult(success=False, error=f"cannot create workspace root: {exc}")
 
         env = build_child_env()
@@ -747,17 +747,17 @@ class ShellTool(BaseTool):
             assigned = True
             try:
                 job.assign(proc)
-            except Exception:  # pragma: no cover - job assignment is OS-facing
+            except Exception:
                 assigned = False
                 logger.warning("job assignment failed; background cleanup is best effort", exc_info=True)
             try:
                 job.resume(proc)
-            except Exception as exc:  # pragma: no cover - OS-facing
+            except Exception as exc:
                 job.close()
                 proc.kill()
                 try:
                     proc.wait(timeout=5)
-                except Exception:  # pragma: no cover - defensive
+                except Exception:
                     pass
                 return ToolResult(success=False, error=f"failed to resume {shell}: {exc}")
             if not assigned:
@@ -821,7 +821,7 @@ class ShellTool(BaseTool):
             container.close()
 
         exit_code = proc.poll()
-        if exit_code is None:  # pragma: no cover - terminate reaps, belt and braces
+        if exit_code is None:
             container.terminate()
             exit_code = proc.wait(timeout=5)
 

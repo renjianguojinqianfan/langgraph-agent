@@ -505,7 +505,7 @@ class SubAgentExecutor:
                 status="failed",
                 error=message,
             )
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             message = self.tm.redact(str(exc))
             logger.error("subtask %s crashed: %s", spec.subtask_id, message)
             return SubTaskResult(

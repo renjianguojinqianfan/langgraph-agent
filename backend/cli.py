@@ -118,7 +118,7 @@ def _open_when_ready(
             if browser is not None:
                 try:
                     browser(url)
-                except Exception as exc:  # pragma: no cover - OS/browser-facing
+                except Exception as exc:
                     print(f"[qianfan] 打开浏览器失败（{exc}）；请手动打开 {url}")
                     # The backend is up; a browser failure is not a startup
                     # failure and must not tear it down.
@@ -402,7 +402,7 @@ def ensure_backend(
             child.terminate()
             try:
                 child.wait(timeout=5)
-            except Exception:  # pragma: no cover - defensive
+            except Exception:
                 child.kill()
             print(f"[qianfan] 后台未就绪，已终止本次启动；日志：{log_path}")
         else:

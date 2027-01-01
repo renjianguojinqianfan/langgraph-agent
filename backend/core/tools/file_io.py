@@ -187,7 +187,7 @@ class ReadTool(_SandboxedTool):
 
         try:
             text = target.read_text(encoding="utf-8", errors="replace")
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("read failed")
             return ToolResult(success=False, error=str(exc))
 
@@ -264,7 +264,7 @@ class WriteTool(_SandboxedTool):
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("write failed")
             return ToolResult(success=False, error=str(exc))
 
@@ -341,7 +341,7 @@ class EditTool(_SandboxedTool):
                 success=False,
                 error=f"{path} is not valid UTF-8; edit refused to avoid corrupting it.",
             )
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("edit read failed")
             return ToolResult(success=False, error=str(exc))
 
@@ -374,7 +374,7 @@ class EditTool(_SandboxedTool):
             # universal newlines so a model-supplied "\n" old_string still
             # matches CRLF files.
             target.write_text(new_text, encoding="utf-8")
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("edit write failed")
             return ToolResult(success=False, error=str(exc))
 
@@ -434,7 +434,7 @@ class GlobTool(_SandboxedTool):
                         continue
                     # workspace_files already resolved and escape-filtered it.
                     found.add(p.relative_to(root).as_posix())
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("glob failed")
             return ToolResult(success=False, error=str(exc))
 
@@ -540,7 +540,7 @@ class GrepTool(_SandboxedTool):
                         files_matched.add(rel)
                     if truncated:
                         break
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("grep failed")
             return ToolResult(success=False, error=str(exc))
 
@@ -599,7 +599,7 @@ class LsTool(_SandboxedTool):
                 }
                 for p in sorted(target.iterdir())
             ]
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("ls failed")
             return ToolResult(success=False, error=str(exc))
 

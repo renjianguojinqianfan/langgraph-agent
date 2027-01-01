@@ -107,7 +107,7 @@ class McpTool(BaseTool):
             error="" if not is_error else "mcp error (isError=true)",
         )
 
-    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+    def __repr__(self) -> str:
         return (
             f"<McpTool name={self.name!r} server={self._server_name!r} "
             f"tool={self._tool_name!r}>"

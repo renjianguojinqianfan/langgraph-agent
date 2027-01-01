@@ -211,7 +211,7 @@ def _http_request(request: Any, redact: Optional[Redactor]) -> Dict[str, Any]:
 def _http_response(response: Any, redact: Optional[Redactor]) -> Dict[str, Any]:
     try:
         response.read()
-    except Exception:  # pragma: no cover - a broken stream is still an answer
+    except Exception:
         pass
     body = _decode_body(response.content or b"")
     return {
@@ -272,7 +272,7 @@ class LLMCallRecorder:
         """A request is about to leave: keep an aborted placeholder first."""
         try:
             snapshot = _http_request(request, self.scope.redact)
-        except Exception:  # pragma: no cover - capture must never block I/O
+        except Exception:
             snapshot = {"error": "request capture failed"}
         with self._lock:
             if self._finished:
@@ -294,7 +294,7 @@ class LLMCallRecorder:
         """A response arrived; finalize it when the SDK ends or retries."""
         try:
             snapshot = _http_response(response, self.scope.redact)
-        except Exception:  # pragma: no cover - capture must never block I/O
+        except Exception:
             snapshot = {"error": "response capture failed"}
         with self._lock:
             if self._finished or not self._attempts:
@@ -309,7 +309,7 @@ class LLMCallRecorder:
         """Finalize the call; never raises into the model result."""
         try:
             self._finish(status, error)
-        except Exception:  # pragma: no cover - recording is best-effort
+        except Exception:
             logger.exception("llm_call finalize failed for %s", self.call_id)
 
     def _finish(self, status: str, error: Optional[str]) -> None:
@@ -397,5 +397,5 @@ class LLMCallRecorder:
         }
         try:
             publisher(payload)
-        except Exception:  # pragma: no cover - SSE is best-effort
+        except Exception:
             logger.exception("llm_call summary publish failed for %s", self.call_id)

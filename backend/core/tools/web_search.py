@@ -89,7 +89,7 @@ class WebSearchTool(BaseTool):
                 {"title": o.get("title", ""), "snippet": o.get("snippet", ""), "url": o.get("link", "")}
                 for o in data.get("organic_results", [])
             ]
-        except Exception as exc:  # pragma: no cover - network dependent
+        except Exception as exc:
             logger.warning("SerpAPI search failed: %s", exc)
             return [{"title": "SerpAPI error", "snippet": str(exc), "url": ""}]
 
@@ -140,7 +140,7 @@ class WebSearchTool(BaseTool):
                 }
                 for r in data.get("results", [])
             ]
-        except Exception as exc:  # pragma: no cover - network dependent
+        except Exception as exc:
             # Header-validation errors can embed the header value; keep the key
             # out of the tool result and the log even then.
             message = str(exc)
@@ -162,6 +162,6 @@ class WebSearchTool(BaseTool):
             else:
                 results = self._search_duckduckgo(query, max_results)
             return ToolResult(success=True, data={"query": query, "results": results})
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             logger.exception("web_search failed")
             return ToolResult(success=False, error=str(exc))

@@ -61,13 +61,13 @@ def _echo_settings(tmp_path: Path, **overrides) -> Settings:
 
 
 def _kill_pid(pid: int) -> None:
-    if os.name == "nt":  # pragma: no cover - Windows
+    if os.name == "nt":
         subprocess.run(
             ["taskkill", "/F", "/PID", str(pid)],
             capture_output=True,
             timeout=10,
         )
-    else:  # pragma: no cover - POSIX
+    else:
         # getattr 而不是直接 signal.SIGKILL：mypy 按当前平台解析 signal 常量，
         # 在 Windows 上 SIGKILL 不存在会让类型闸变红（而这条分支只在 POSIX 跑）。
         # 两个平台上运行时语义完全相同。

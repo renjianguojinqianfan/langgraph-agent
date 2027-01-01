@@ -520,7 +520,7 @@ class TestPersistenceDurability:
                         updated_at=now,
                     )
                     persistence.save_task(t)
-            except Exception as exc:  # pragma: no cover - diagnostic
+            except Exception as exc:
                 errors.append(exc)
 
         threads = [threading.Thread(target=save, args=(i,)) for i in range(8)]

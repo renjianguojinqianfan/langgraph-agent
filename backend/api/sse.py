@@ -74,11 +74,11 @@ def sse_response(task_id: str, event_bus: EventBus, request: Request) -> Streami
                 )
             try:
                 queue.get_nowait()
-            except asyncio.QueueEmpty:  # pragma: no cover - consumer drained it first
+            except asyncio.QueueEmpty:
                 pass
             try:
                 queue.put_nowait(event)
-            except asyncio.QueueFull:  # pragma: no cover - the loop serialises puts
+            except asyncio.QueueFull:
                 pass
 
         def on_event(event: Event) -> None:
@@ -88,7 +88,7 @@ def sse_response(task_id: str, event_bus: EventBus, request: Request) -> Streami
             # the 15s heartbeat timeout).
             try:
                 loop.call_soon_threadsafe(enqueue, event)
-            except RuntimeError:  # pragma: no cover - loop closed after disconnect
+            except RuntimeError:
                 pass
 
         # Subscribe before replaying: the bus registers the callback and

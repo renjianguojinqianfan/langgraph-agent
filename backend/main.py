@@ -189,7 +189,7 @@ def create_app(settings: Settings) -> FastAPI:
         logger.info("app shutdown: releasing task manager resources")
         try:
             runtime.task_manager.shutdown()
-        except Exception:  # pragma: no cover - defensive
+        except Exception:
             logger.exception("task_manager.shutdown failed")
 
     app = FastAPI(title="LangGraph Autonomous Task Agent", version="0.1.0", lifespan=lifespan)

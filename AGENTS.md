@@ -18,7 +18,7 @@
 | 计划 / 执行两模式 | 一个任务 = 同一 `thread_id` 的多轮对话；一条 loop 一个 `agent` 节点；默认执行、显式切计划且开关黏性。计划 = 任务目录 `.qianfan/plans/<task_id>.md`，唯一来源。权威见 `graph.py`、`nodes.py`、`plan_file.py`、`task_manager.py` 与 [ADR 0008](docs/adr/0008-single-loop-plan-build-modes.md)。 |
 | 工具挂载与失败回传 | 工具面按能力包 / 预设装配，保存态 `data/plugins.json` 重启生效；关包即不装配。工具每次调用只执行一次，失败原样回模型；无自动重试 / 熔断。见 `capability_packages.py`、`plugins_store.py`、`task_manager.py` 与 [ADR 0012](docs/adr/0012-plugin-packages-and-presets.md)。 |
 | 密钥 | Key 只存仓库外 `~/.qianfan/credentials.json` 或环境变量；`.env` 的 `llm_api_key` 留空；不进仓库、日志、trace、SSE，不打印明文。见 `model_store.py`、`.env.example` 与 [`docs/security.md`](docs/security.md) §2。 |
-| 质量门禁 | `ruff check backend scripts start.py` 与 `mypy` 必须 0 错；用真实签名修复，不留 ignore / `noqa` / override。规则与取舍见 `pyproject.toml`，改配置前先读。 |
+| 质量门禁 | `ruff check backend scripts start.py` 与 `mypy` 必须 0 错；类型错误用真实签名修复，不留 `type: ignore` / override。规则与取舍见 `pyproject.toml`，改配置前先读。 |
 | 测试隔离 | 离线测试不受本地 `.env` 影响；隔离靠 [`backend/tests/conftest.py`](backend/tests/conftest.py)（代码即权威）。**跑离线套件时不要同时开后台服务**。 |
 | 依赖面 | 新依赖说明理由；抬版走独立 chore + 人工评估（含 Dependabot）；运行期依赖以 [`requirements.txt`](requirements.txt) 为源，注释保持 ASCII。 |
 | 真实模型验证 | 发布前 / 换供应商按 [`docs/manual-verification.md`](docs/manual-verification.md) 启服务、网页端手跑；CI 不跑真模型，README 不记跑过的时间与模型。 |

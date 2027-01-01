@@ -528,7 +528,7 @@ class TestPreMigrationStoreGuard:
         从未被证明过；按本仓库的格式判据，拒绝挂载比赌一把更诚实。
         """
         older = CHECKPOINT_FORMAT_VERSION - 1
-        if older < 1:  # pragma: no cover - only if the stamp ever resets to 1
+        if older < 1:
             pytest.skip("no older stamped format exists")
         settings = make_settings(tmp_path, checkpoint_enabled=True)
         db = _write_legacy_store(settings.checkpoint_path / "checkpoints.sqlite")

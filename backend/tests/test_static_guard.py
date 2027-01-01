@@ -57,7 +57,7 @@ def test_unsafe_paths_get_404(path: str, tmp_path: Path) -> None:
 
 
 def test_leading_separator_is_refused_before_realpath(monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom(path: str) -> str:  # pragma: no cover - only reached on regression
+    def boom(path: str) -> str:
         raise AssertionError("realpath must not run on a leading-separator path")
 
     # Patched for this test only; the guard must return before touching the resolver.

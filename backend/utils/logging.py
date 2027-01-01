@@ -33,7 +33,7 @@ def _redact_query_pair(pair: str) -> str:
     key, sep, _value = pair.partition("=")
     try:
         decoded_key = unquote(key).strip().lower()
-    except Exception:  # pragma: no cover - unquote is total for str input
+    except Exception:
         decoded_key = key.strip().lower()
     if sep and decoded_key == "token":
         # Keep the key exactly as logged (it may itself be percent-encoded);
@@ -126,7 +126,7 @@ def get_logger(name: str) -> logging.Logger:
         file_handler = logging.FileHandler(log_dir / "agent.log", encoding="utf-8")
         file_handler.setFormatter(fmt)
         logger.addHandler(file_handler)
-    except Exception:  # pragma: no cover - logging must never crash the app
+    except Exception:
         pass
 
     logger.propagate = False
