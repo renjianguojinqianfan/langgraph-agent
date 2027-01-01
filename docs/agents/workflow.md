@@ -72,7 +72,7 @@
 - 评审侧提出返工 → 实施侧在**同一分支**修 → push → CI 复绿。
 - 复核口径分两档：**纯注释 / docs 返工** → 评审读返工 diff + 新 head CI 全绿 + `mergeable` 即可收口合并；**含代码的返工** → 回到步 7 完整口径（受影响面的门禁 + 相关测试至少重跑一轮）。
 - **契约变更改既有断言的口径**：契约性变更（如 `TokenIssuer` fail-closed 这类收紧）**允许**改既有断言，但 PR 必须逐条列出「旧断言 → 新断言 → 为什么是契约变化而非放宽」，评审侧对照「既有测试只增不减」红线核账；没有这份清单的断言修改一律按放宽打回。
-- **复盘**：合并后（或返工超一轮时）建议用户显式 `/retro`（该 skill 带 `disable-model-invocation: true`，agent 不能自动加载）；agent 可先提出复盘候选——机械错误变确定性检查、判断变编码规范，落点回写 `AGENTS.md` / `pyproject.toml` / 门禁（对应全局 AGENTS.md §5「反熵」一节，即让工作区比来时整洁、文档与事实同步；上游主流程把 retro 放在 code-review 之后）。`diagnosing-bugs` 修完硬 bug 同样跑一次，问「什么检查本可以防住它」。
+- **复盘**：合并后（或返工超一轮时）建议用户显式 `/retro`（该 skill 带 `disable-model-invocation: true`，agent 不能自动加载）；agent 可先提出复盘候选——机械错误变确定性检查、判断变编码规范，落点回写 `AGENTS.md` / `pyproject.toml` / 门禁（对应全局 AGENTS.md §5「反熵」一节，即让工作区比来时整洁、文档与事实同步；上游主流程把 retro 放在 code-review 之后）。`diagnosing-bugs` 修完硬 bug 同样跑一次，问「什么检查本可以防住它」。账本与候选总表（C1–C43 的现状与「机械 / 文档」分类）见 [`.agents/retros/README.md`](../../.agents/retros/README.md)。
 
 ## 证据与重复返工
 
