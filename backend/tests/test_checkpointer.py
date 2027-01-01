@@ -70,7 +70,6 @@ def _config(task_id: str) -> Dict[str, Any]:
 
 
 def _full_state() -> AgentState:
-    """An AgentState with every field populated to a meaningful value."""
     return {
         "task_id": "t-full",
         "mode": "build",
@@ -85,9 +84,12 @@ def _full_state() -> AgentState:
         "steps": [{"index": 0, "action": "tool_call", "tool": "web_search"}],
         "status": "RUNNING",
         "stop_requested": False,
+        "round_no": 1,
         "step_index": 3,
         "round_steps": 2,
         "final_answer": "",
+        "stop_reason": "",
+        "skill_injections": [],
         "error": "",
         "compressed": False,
         "context_tokens": 512,
@@ -95,6 +97,16 @@ def _full_state() -> AgentState:
         "_current_tool_calls": [],
         "subtasks": [],
     }
+
+
+def test_full_state_populates_every_agent_state_field() -> None:
+    expected = set(AgentState.__annotations__)
+    missing = expected - _full_state().keys()
+    unexpected = _full_state().keys() - expected
+    assert not missing and not unexpected, (
+        f"_full_state() 与 AgentState 顶层字段不一致；"
+        f"缺失 {sorted(missing)}，多余 {sorted(unexpected)}；请同步 backend/tests/test_checkpointer.py"
+    )
 
 
 class TestCheckpointRoundTrip:

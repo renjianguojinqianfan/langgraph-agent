@@ -49,6 +49,7 @@ extend-exclude = [
 # 最小高信号集：pyflakes（死 import / 未用变量 / 重定义）+ import 与语句误用 +
 # 语法级错误 + isort。接入时实测 55 处违规，全部已修，零排除。
 select = ["E4", "E7", "E9", "F", "I"]
+extend-select = ["RUF100"]
 
 # 刻意不启用的规则族（不是欠债，是量过之后的取舍）：
 #   UP（pyupgrade）        —— 2026-10-24 重测（#141）：`ruff check backend scripts
@@ -67,11 +68,8 @@ select = ["E4", "E7", "E9", "F", "I"]
 #   RUF012                 —— 31 处 BaseTool.args_schema：类级 JSON schema 常量，
 #                             加 ClassVar 只为让 linter 满意，噪音大于收益。
 #   E501                   —— 仓库既有长行（最长 172 字符，多在测试）不属本次范围。
-# RUF100（unused-noqa）不启用是因为它与 select 集合耦合：现有 18 处 noqa 是
-# E402/F401/S310/ANN001，其中 14 处 E402 在本 select 下是**load-bearing** 的
-# （conftest.py 与 test_smoke.py 刻意把 import 放在环境隔离 / 路径引导之后）。
-# 启用 RUF100 会在有人调整 select 时把这批 noqa 判成死注释并自动删掉，进而炸出
-# E402——是陷阱不是护栏。
+# RUF100（unused-noqa）拦真正未使用的 noqa；现保留的 17 处 E402 noqa 是环境隔离后
+# 导入所需，启用后仍被识别为有效注释，不会误删。
 
 [tool.ruff.lint.isort]
 known-first-party = ["backend"]

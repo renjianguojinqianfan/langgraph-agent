@@ -339,7 +339,7 @@ class McpClientManager:
         implementation, which is out of scope for P2.
         """
         try:
-            import mcp  # noqa: F401
+            import mcp
 
             return mcp
         except Exception as exc:  # pragma: no cover - defensive
