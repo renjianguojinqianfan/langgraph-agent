@@ -33,7 +33,7 @@
 | 8 | 评审侧/用户 | 合并：按 `AGENTS.md`「验证入口与完成证据」+ [`docs/agents/issue-tracker.md`](issue-tracker.md)「Release conventions」走收尾门（机械验证 + 端到端验收）→ CI 全绿 + 评审通过 → merge commit（不 squash）；**合并前对账 PR body 与最终 head**（Summary / Evidence 至少含最后一个 fix commit 与验证四态，缺失先补 body 再合） |
 | 9 | 评审侧/用户（或实施侧按授权） | 合并后补票面声明的浏览器手测 / 真模型验证：PR 评论至少写任务 id、模型、通过 / 未覆盖项，证据落 PR 评论或 `docs/assets/verification/<日期>/`（本机临时目录不算共享证据）；PR body 的 Known limitations 随验证结果更新，不把「未运行」挂账到发布前 |
 
-步 9 只关闭「已声明缺口」，不替代发布前的 10 场景验收；组件手测清单仍以 [`docs/frontend-design.md`](../frontend-design.md) §6 为准。
+步 9 只关闭「已声明缺口」，不替代发布前的 10 场景验收；组件判据以 [`docs/frontend-design.md`](../frontend-design.md) 为准，历史逐票清单见 [`docs/archive/frontend-manual-checklists.md`](../archive/frontend-manual-checklists.md)。
 
 ## 技能调用语义
 
@@ -93,7 +93,7 @@
 - **并行段只到步 4**：代码简化（步 4）只碰本 worktree 源文件、不写文档，可与实施同段并行；步 5 文档收尾、开 PR、评审、合并一律**串行**（由主会话逐张做）。撞车面从来不在源文件，在权威文档面
 - **ADR 发号由合并门统一**：两个 agent 各建 `docs/adr/0005-<不同slug>.md` 时路径不同 → git 不报冲突、rebase 也不报，合出来就是两个 0005，而 AGENTS.md/README 里所有 `docs/adr/0005` 指向同时失效。这条对机械门禁**隐形**，只能靠发号顺序
 - **master 在并行批中间前进，两点 diff 会多出一条假改动（hunk）**：各票分支都起于当时的 master，此后任何先落地的小改（docs-only 直推、先合的 PR）都会让**两点** diff（`git diff master <head>`）比出一条「本分支回退了那行」的假改动——分支是**没带**那个 commit，不是改了它。实证：#96 被要求「拿掉 p1.md 的 hunk」，而 `/pulls/96/files` 只有 2 个文件、`mergeable_state=clean`。**diff 一律走三点口径**（`git diff master...<head>` / `gh pr diff <n> --name-only`），报返工前先核 `gh api repos/<owner>/<repo>/pulls/<n>/files`
-- **工具链共享**：worktree 是干净检出、没有 `.venv314`——门禁用仓库相对 `.venv314/Scripts/python.exe`；worktree 里需自备 `.venv314`（可 junction 主检出）或回主检出跑门禁。前端可 junction 主检出 `node_modules` 免 `npm ci`（CI 仍以 `npm ci` 口径终裁）。**摘除这类临时树是危险动作**：`git worktree remove` 会跟随 junction 删空主检出目标，必须先断链接并断言 reparse 计数为 0，安全序列见 [`verification-notes.md`](verification-notes.md) §3
+- **工具链共享**：worktree 是干净检出、没有 `.venv314`——门禁用仓库相对 `.venv314/Scripts/python.exe`；worktree 里需自备 `.venv314`（可 junction 主检出）或回主检出跑门禁。前端可 junction 主检出 `node_modules` 免 `npm ci`（CI 仍以 `npm ci` 口径终裁）。**摘除这类临时树是危险动作**，安全序列见 [`verification-notes.md`](verification-notes.md) §3
 - **brief 纪律**：委托 prompt 要短，且显式授权「依据缺失就停下问，不许猜」——试水中两次源头截断都靠这条救回
 - **禁改文档的子代理要另答一题「你的改动让哪句现有声明失效了」**：并行段把步 5 收归主会话，等于让子代理**只改代码**；而 push 前三断言拦得住「越界改文档」，拦不住「改了代码让文档过期」。实证（#119 / PR #128）：给 executor 的 system 尾部加计划块后，README 那句「`context_inject_enabled=false` 一键回到旧行为（零回归锚：system 与改造前逐字节相同）」当场失准，而子代理全绿交回、一字未提——因为既有零回归锚断的是 `_build_messages` 的**默认形态**而非真实调用点，**测试与文档可以同时「没坏」，漂移却在门禁照不到的地方发生**。做法：任务卡边界段之后加这条必答项（没有就答「无」），汇报里点名；主会话收到后判归属——改文档措辞 / 补一条钉真实调用点的测试 / 加开关，**别默认加开关**（本次按事实改写 README 并在 PR 里列为请裁项，因为「关掉 AGENTS.md 注入」与「关掉计划供给」不是一个概念）
 - **派活前按 AC 跨层数估工作量**：一条 AC 动一层，五条 AC 动五层（判定→协议→配置→事件→测试）≈ 顶到一轮子代理预算上限——#57 就这么中断的（AC1-4 完成、AC5-7 半路）。超三层先拆再派，或按语义边界直接拆两张 PR
@@ -110,15 +110,10 @@
 - **会话边界**：同一片返工复用原实施会话（保留已有判据与踩坑）；下一片开**新**实施会话，避免继承上一片的范围假设。审查始终在独立上下文进行，不复用实施会话。新会话只带短交接：目标 / 基线 commit / 已拍板项 / 参考 / 范围 / 验收；回执只留结论 / 改动 / 验证 / 风险 / 下一步，长证据给链接（PR / commit / 文件）。状态由主会话维护。
 - **状态不单独开 PR**：进度与状态随证据 PR 走；纯文本证据（评审结论、验证记录）可只留 PR 评论，不新开 PR。
 - **预演合并 + 树等价证明**：实合前在临时 worktree 按序真合一遍，让冲突 / 解谱 / 门禁问题前置暴露；合并后 `git diff <预演树> master` 必须为空——证明「实合结果 = 已验证树」
-- **同点追加类冲突解谱 = 都留 + 逐行核对**：两边各自追加的行全部保留，按核对清单逐行验。清单类同点追加已有机械守卫（Windows 冒烟清单双址：`backend/tests/test_smoke_list_parity.py`，漂移即红）；目前仍靠人的只剩 `docs/security.md` §8 变更记录一种
+- **同点追加类冲突解谱 = 都留 + 逐行核对**：两边各自追加的行全部保留，按核对清单逐行验；清单类冲突优先交给机械守卫
 - **合并后 master 复跑门禁**：合完在 master 上复跑受影响面的门禁，再合下一张
 - **分支清理**：合并后删本地已合并分支（默认动作）；删远端分支前先确认
 
 ## 备注
 
-- 该分工自 2026-09-26 起为现役约定（#58 的单工具交付是此前形态，非本工作流的样板）。
-- 文档收尾步（`neat-freak`，现步 5）同日为 #56 补入：评审发现的失同步（README 仍画已删节点、`.env.example` 仍承诺已失去执行点的超时）若不在这一步清掉，就会带着过期文档进 PR。
-- 两侧共享同一技能组（`~/.agents/skills`：mattpocock 工程技能 implement / code-review / tdd 等，以及 `code-simplifier`），但**共享目录不等于同调用权限**：带 `disable-model-invocation: true` 的 skill 只能用户显式 `/name` 调用，见「技能调用语义」。
-- 2026-11-21（#347 复盘）：文档收尾步补「README 能力节逐条对账」；评审步明确评审结论与返工项落 PR 评论（handoff 只作会话交接）；合并后验证步补浏览器手测 / 真模型验证的证据与 Known limitations 收口；边界补「用户显式授权的评审侧返工例外」。
-- 2026-11-25：角色统一为**实施侧 / 评审侧**；工具只是承载，不构成分工规则。独立性按同一 PR 的实施上下文算，不按产品名算。
-- 2026-11-29：步骤改为**整数编号**，并在自评审后补**代码简化**步（`code-simplifier`，现步 4；文档收尾顺延为步 5，PR / 评审 / 合并 / 合并后验证顺延为步 6–9）。理由：`code-review` 只判断不修，`neat-freak` 只管文档与孤儿，两者之间缺一个「不改行为、只降复杂度」的收口；简化放在返工后，清的是最终逻辑，自评审的缺口由终审兜底。边界：只碰本 PR 三点 diff，测试断言 / 契约面不动，独立 commit 便于单独 revert；架构性重复仍走 issue/ADR。历史 retro / spec 里的旧编号按当时版本理解，不追溯改写。
+共享技能目录不等于同调用权限：带 `disable-model-invocation: true` 的 skill 只能用户显式 `/name` 调用，见「技能调用语义」。历史 retro / spec 里的旧步骤编号按当时版本理解，不追溯改写。

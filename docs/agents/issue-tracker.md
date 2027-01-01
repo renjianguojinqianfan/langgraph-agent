@@ -2,7 +2,7 @@
 
 Issues and specs for this repo live as GitHub issues in
 [`renjianguojinqianfan/langgraph-agent`](https://github.com/renjianguojinqianfan/langgraph-agent).
-Use the `gh` CLI (v2.96.0+ verified installed) for all operations.
+Use the `gh` CLI for all operations.
 
 > 本仓库既有约定：开 issue 时沿用现有的 `[Feature]` / `[后续候选#N]` 标题前缀风格与
 > `enhancement` / `bug` / `spec` 标签。发布与合并惯例见下文「Release conventions」。
@@ -43,7 +43,7 @@ Infer the repo from `git remote -v` — `gh` does this automatically when run in
 
 ### Windows / PowerShell notes (this repo's actual dev environment)
 
-- The dev shell is Windows PowerShell 5.1: `&&` is **not** a statement separator — use `;`.
+- Native Windows PowerShell 5.1 notes below apply when running PowerShell; the OpenCode harness shell is git-bash (`.sh`) — see `.agents/retros/README.md` C21. In PowerShell, `&&` is **not** a statement separator — use `;`.
 - Multi-line `--body` via heredoc is a bash-ism. In PowerShell prefer
   `--body-file <path>` (write the body to a temp `.md` first) or a single-quoted
   here-string `@'...'@`. Never interpolate `$` inside double quotes when the body
