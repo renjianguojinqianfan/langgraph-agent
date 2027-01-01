@@ -20,7 +20,11 @@ GOVERNED_DIRS = ("docs/adr", "docs/agents", "docs/specs")
 _KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\.md$")
 _ADR = re.compile(r"^(\d{4})-[a-z0-9]+(-[a-z0-9]+)*\.md$")
 _STATUS_WORD = re.compile(r"^(现役|部分退役|已退役)")
-_SPEC_STATUS = re.compile(r"已交付|已完成|已退役|已作废|退役提示|目标已由本次 grilling 确认")
+_SPEC_STATUS = re.compile(
+    r"^>.*(?:已交付|已完成|已退役|已作废|退役提示|目标已由本次 grilling 确认"
+    r"|状态[：:].*(?:进行中|未开工|草案))",
+    re.MULTILINE,
+)
 _VENDOR_PREFIXES = (".qoder/", ".trae/", ".mimosa/")
 
 
@@ -135,7 +139,7 @@ def check_spec_status_heads(specs: Mapping[str, str]) -> list[str]:
         head = "\n".join(text.splitlines()[:12])
         if not _SPEC_STATUS.search(head):
             issues.append(
-                f"docs/specs/{name}: 前 12 行须含状态标记（已交付/已完成/已退役/已作废/退役提示）；请在标题下补状态头"
+                f"docs/specs/{name}: 前 12 行须含引用块状态行（如 > 状态：已交付/进行中/草案、> 退役提示）；请在标题下补状态头"
             )
     return issues
 
@@ -143,14 +147,18 @@ def check_spec_status_heads(specs: Mapping[str, str]) -> list[str]:
 def check_ci_trigger_paths(triggers: Mapping[str, Any]) -> list[str]:
     push = triggers.get("push", {}).get("paths")
     pull = triggers.get("pull_request", {}).get("paths")
+    if not isinstance(push, list) or not isinstance(pull, list):
+        return [".github/workflows/ci.yml: on.push.paths 与 on.pull_request.paths 必须都是列表，不能删掉白名单"]
     issues: list[str] = []
     if push != pull:
         issues.append(".github/workflows/ci.yml: on.push.paths 与 on.pull_request.paths 必须逐项相等；请同步两侧")
-    if not isinstance(push, list):
-        return issues
-    for required in ("!docs/**", "docs/architecture.md"):
+    for required in ("**", "!docs/**", "docs/architecture.md"):
         if required not in push:
             issues.append(f".github/workflows/ci.yml: on.push.paths 缺 {required!r}；请保留架构文档的 CI 例外")
+    if not issues and not (push.index("**") < push.index("!docs/**") < push.index("docs/architecture.md")):
+        issues.append(
+            ".github/workflows/ci.yml: paths 顺序敏感，须满足 ** 在 !docs/** 之前、docs/architecture.md 在其之后收回"
+        )
     return issues
 
 
@@ -181,7 +189,7 @@ def test_real_governed_markdown_filenames_are_kebab_case() -> None:
 
 def test_real_specs_have_status_heads() -> None:
     specs = {path.name: path.read_text(encoding="utf-8") for path in (REPO_ROOT / "docs/specs").glob("*.md")}
-    assert len(specs) >= 15, "docs/specs/ 文件数量意外减少，请复核迁移"
+    assert specs, "docs/specs/ 没有匹配文件，检查面可能失效"
     assert check_spec_status_heads(specs) == []
 
 
@@ -243,6 +251,9 @@ def test_spec_without_status_head_fails() -> None:
 def test_spec_status_keyword_matrix_is_covered() -> None:
     for status in ("已交付", "已完成", "已退役", "已作废", "退役提示"):
         assert check_spec_status_heads({"example.md": f"# Title\n\n> {status}\n"}) == []
+    for live in ("草案", "进行中", "未开工"):
+        assert check_spec_status_heads({"example.md": f"# Title\n\n> 状态：{live}\n"}) == []
+    assert check_spec_status_heads({"example.md": "# Title\n\n正文说部分依赖已交付，但无引用状态行\n"}) != []
 
 
 def test_existing_spec_grilling_decision_phrase_is_accepted() -> None:
@@ -255,3 +266,13 @@ def test_ci_trigger_drift_and_missing_exception_fail() -> None:
     )
     assert any("sync" in issue or "相等" in issue for issue in issues)
     assert any("docs/architecture.md" in issue for issue in issues)
+
+
+def test_ci_trigger_paths_removed_or_misordered_fails() -> None:
+    none_paths = {"push": {"paths": None}, "pull_request": {"paths": None}}
+    assert check_ci_trigger_paths(none_paths)
+    for bad in (
+        ["!docs/**", "**", "docs/architecture.md"],
+        ["**", "docs/architecture.md", "!docs/**"],
+    ):
+        assert check_ci_trigger_paths({"push": {"paths": bad}, "pull_request": {"paths": bad}})

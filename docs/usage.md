@@ -8,7 +8,7 @@
 - **历史与删除**：默认当前目录，可切「全部」；续说回任务自己的目录，目录被删后返回 409。删除只清任务记录、checkpoint、trace 与 changes sidecar，**不动工作区文件**；运行中任务拒绝删除，其名下后台进程会终止。
 - **文件工具**：`read` / `write` / `edit` / `ls` / `glob` / `grep` 限定任务工作区。
 - **`shell`**：Windows 默认 PowerShell 7，POSIX 默认 bash；Windows 显式 `shell="bash"` 走 Git Bash。以工作区为 cwd、白名单环境、默认 30s 超时（1–600s）；停止 / 超时回收本次调用进程组或 Job Object，自行脱离的进程不受管。输出只留尾部 30KB，无 CPU / 内存 / 磁盘 / 进程数上限。
-- **变更（Changes）**：每轮停下后展示 `write` / `edit` 成功与 `shell` 实际磁盘净变更；同一文件一轮只算一条。不是完整工作区 diff；sidecar 在 `data/changes/<task_id>/`，可能含原文。规则与限额见 `architecture.md` 与 `docs/specs/workspace-files-changes-ui.md`。
+- **变更（Changes）**：每轮停下后展示 `write` / `edit` 成功与 `shell` 实际磁盘净变更；同一文件一轮只算一条。不是完整工作区 diff；sidecar 在 `data/changes/<task_id>/`，可能含原文。限额常量见 `backend/services/changes.py`，设计契约见 `docs/specs/workspace-files-changes-ui.md`。
 - **`web_search`**：支持 duckduckgo / serpapi / exa；duckduckgo 不可达时设 `search_provider=exa` 并配 `EXA_API_KEY`。
 - **MCP**：stdio 只继承白名单环境；额外变量写 `mcp_servers[].env`，文件仍可读。只在 `mcp` 能力包启用时连接。
 - **子代理**：`spawn_subagent` 两档，只能收窄父任务工具面；见 [architecture §4.6](architecture.md#46-子任务)。

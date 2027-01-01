@@ -13,7 +13,7 @@
 - 存储：sqlite checkpoint + JSON 任务 / 模型 / 运行设置 + JSONL trace；`data/` 是本地运行态，Key 在仓库外。
 - 通信：REST + SSE。SSE 事件词汇表是机械契约，见 §3.4。
 
-**运行形态**：本机单用户、一个共享后台。默认只绑定回环；`qianfan` detach 拉起并通过 `data/server.json` 持单实例锁。日常入口 `qianfan` 确保服务后打开浏览器；开发入口 `python start.py` 用 Vite / `--reload`；`qianfan repl` 是只走 REST / SSE 的薄客户端。无实例标识的手工 uvicorn、非回环 host、空 / 占位认证 token 都在启动期拒绝。
+**运行形态**：本机单用户、一个共享后台。默认只绑定回环；`qianfan` detach 拉起并通过 `data/server.json` 持单实例锁。日常入口 `qianfan` 确保服务后打开浏览器；开发入口 `python start.py` 用 Vite / `--reload`；`qianfan repl` 是只走 REST / SSE 的薄客户端。无实例标识的手工 uvicorn、非回环 host 都在启动期拒绝；开启认证（`auth_enabled=true`）时空 / 占位认证 token 同样拒绝启动。
 
 ## 2. 目录结构与运行时组件
 
@@ -118,7 +118,7 @@ checkpoint 用 `SqliteSaver` + `durability="sync"`，格式戳 v2；v1 旧库拒
 
 ### 4.4 上下文供给链
 
-**两层 AGENTS.md 注入只读 home 层与任务目录**，不读盘根 / 中间层 / 子目录；实现 `backend/core/agent/inject.py`。技能目录与显式技能注入分别见 `skill_injection.py`。
+**两层 AGENTS.md 注入只读 home 层与任务目录**，不读盘根 / 中间层 / 子目录；实现 `backend/core/agent/inject.py`。技能目录见 `backend/core/agent/inject.py`，显式技能注入见 `backend/core/agent/skill_injection.py`。
 
 上下文处理顺序固定为**先驱逐、后压缩**：大工具结果先换占位，再按轮首冻结预算截断或摘要。预算来源与冻结见 `runtime_settings.py`，事件与估算见 `nodes.py` / `context.py`；显式 override 不静默 clamp。
 

@@ -33,6 +33,7 @@ DOCS_WORKFLOW_PATHS = [
     "scripts/check_design_tokens.py",
     "backend/tests/test_doc_links.py",
     "backend/tests/test_straight_quotes.py",
+    "backend/tests/test_doc_governance.py",
     ".github/workflows/docs.yml",
 ]
 
@@ -241,5 +242,6 @@ def test_docs_workflow_covers_markdown_only_push_and_pull_request() -> None:
         "scripts/check_no_machine_paths.py",
         "scripts/check_straight_quotes.py",
         "scripts/check_design_tokens.py",
+        "backend/tests/test_doc_governance.py",
     ):
         assert script in commands, f"docs workflow does not run {script}"

@@ -130,28 +130,40 @@ def _minor(version: str) -> str:
 def test_python_version_is_consistent_across_all_gate_surfaces() -> None:
     project = _toml()
     requires_python = project["project"]["requires-python"]
-    lower = requires_python.lstrip().removeprefix(">=").split(",", 1)[0]
+    assert requires_python.replace(" ", "") == ">=3.14,<3.15", (
+        f"pyproject.toml requires-python 须钉在 >=3.14,<3.15，抬上界需人工评估，实测 {requires_python!r}"
+    )
     ci = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))
+    docs_ci = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/docs.yml").read_text(encoding="utf-8")
+    )
     versions = {
         ".python-version": (REPO_ROOT / ".python-version").read_text(encoding="utf-8"),
-        "pyproject.toml requires-python": lower,
+        "pyproject.toml requires-python": "3.14",
         "pyproject.toml ruff target-version": project["tool"]["ruff"]["target-version"],
         "pyproject.toml mypy python_version": project["tool"]["mypy"]["python_version"],
     }
-    for job in ("backend-test", "backend-windows-smoke"):
+    setup_jobs = [
+        ("ci.yml", job, ci["jobs"][job]["steps"])
+        for job in ("backend-test", "backend-windows-smoke")
+    ]
+    for job, job_def in docs_ci["jobs"].items():
+        setup_jobs.append(("docs.yml", job, job_def["steps"]))
+    for workflow, job, steps in setup_jobs:
         setup = next(
-            step for step in ci["jobs"][job]["steps"]
+            step for step in steps
             if isinstance(step, dict) and step.get("uses", "").startswith("actions/setup-python@")
         )
-        versions[f"ci.yml {job} setup-python"] = setup["with"]["python-version"]
+        versions[f"{workflow} {job} setup-python"] = setup["with"]["python-version"]
     resolved = {source: _minor(version) for source, version in versions.items()}
     assert set(resolved.values()) == {"3.14"}, f"Python 次版本必须统一为 3.14：{resolved}"
 
 
 def test_packaging_has_one_build_requirement_and_requirements_dependency_source() -> None:
     project = _toml()
+    assert project["build-system"]["build-backend"] == "setuptools.build_meta"
     requires = project["build-system"]["requires"]
-    assert len(requires) == 1 and requires[0].startswith("setuptools"), (
+    assert len(requires) == 1 and re.fullmatch(r"setuptools(?:[<>=!~].*)?", requires[0]), (
         f"pyproject.toml [build-system].requires 应只保留 setuptools 一项，实测 {requires}"
     )
     assert "dependencies" in project["project"]["dynamic"], (
@@ -164,8 +176,12 @@ def test_packaging_has_one_build_requirement_and_requirements_dependency_source(
 def test_pre_commit_python_hooks_use_the_relative_environment_without_pins() -> None:
     config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
+    by_id = {hook["id"]: hook for hook in hooks}
     python_hooks = [hook for hook in hooks if ".venv314/Scripts/python.exe" in hook["entry"]]
-    assert python_hooks, ".pre-commit-config.yaml 没有使用仓库相对 .venv314 的 Python 钩子"
+    for core_id in ("ruff", "mypy"):
+        assert core_id in by_id, f".pre-commit-config.yaml 缺核心钩子 {core_id!r}"
+        if by_id[core_id] not in python_hooks:
+            python_hooks.append(by_id[core_id])
     for hook in python_hooks:
         entry = hook["entry"]
         assert hook["language"] == "system", (
@@ -180,6 +196,11 @@ def test_pre_commit_python_hooks_use_the_relative_environment_without_pins() -> 
     assert "commit-msg" in config["default_install_hook_types"], (
         ".pre-commit-config.yaml default_install_hook_types 必须包含 commit-msg"
     )
-    assert any("commit-msg" in hook.get("stages", []) for hook in hooks), (
-        ".pre-commit-config.yaml 至少一个钩子 stages 必须包含 commit-msg"
+    commit_msg_hook = by_id.get("commit-msg-format")
+    assert commit_msg_hook is not None, ".pre-commit-config.yaml 缺 commit-msg-format 钩子"
+    assert "scripts/validate_commit_msg.py" in commit_msg_hook["entry"], (
+        "commit-msg-format 必须调用 scripts/validate_commit_msg.py"
+    )
+    assert commit_msg_hook.get("stages") == ["commit-msg"], (
+        "commit-msg-format 的 stages 必须为 ['commit-msg']"
     )
