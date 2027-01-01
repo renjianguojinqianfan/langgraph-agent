@@ -1,23 +1,9 @@
-"""Persisted capability-package configuration (#67 P4-2, ADR 0012).
+"""Persist and resolve the global data/plugins.json capability configuration.
 
-Single read/write seam for data/plugins.json:
-
-    {"preset": "minimal|research|full", "overrides": {"<package-id>": true|false}}
-
-The file is global (service level), read at startup and after that only by the
-settings API. Missing file = default full + no overrides. Any unreadable /
-malformed content is a **startup error**: silently falling back to full would
-turn a typo into "half the tools disappeared and nobody knows why".
-
-Effective configuration priority (D-54):
-
-    CLI --preset (one-shot, never written) > data/plugins.json >
-    Settings.plugins_preset (env PLUGINS_PRESET, P4-1 compatibility) > full
-
-Overrides always ride on top of the chosen preset (true forces a package on,
-false forces it off). Changing the file requires a restart to take effect; the
-API reports restart_required by comparing the saved file with the running
-configuration.
+Schema: {"preset": "minimal|research|full", "overrides": {"<package-id>": bool}}.
+Priority is CLI --preset > plugins.json > Settings.plugins_preset > full;
+overrides apply on top. Missing files use full without overrides, while malformed
+files fail startup. Saved changes require a restart.
 """
 
 from __future__ import annotations
@@ -43,57 +29,40 @@ from ..core.capability_packages import (
     resolve_packages,
 )
 
-#: Env var through which the launcher passes a one-shot CLI preset to the web
-#: child process (the child resolves it as a CLI override, beating the file).
 PLUGIN_PRESET_OVERRIDE_ENV = "QIANFAN_PLUGIN_PRESET_OVERRIDE"
 
-#: File name under Settings.data_path.
 PLUGINS_FILE_NAME = "plugins.json"
 
-#: Serialize the write+replace critical section inside this process. Unique
-#: temp names keep concurrent savers from clobbering each other's temp file;
-#: the lock additionally avoids Windows "target briefly held" races between our
-#: own writers (parallel PUTs).
+# Serialize writers and use unique temp names for concurrent saves.
 _SAVE_LOCK = threading.Lock()
 
 
 class PluginsConfigError(ValueError):
-    """Unreadable / invalid plugins configuration (readable startup error)."""
+    """The plugins configuration is unreadable or invalid."""
 
 
 class PluginsWriteError(Exception):
-    """Persisting data/plugins.json failed (IO, not validation).
-
-    Kept separate from PluginsConfigError so the API can answer 500
-    (server/disk problem) instead of 400 (the caller's payload was invalid).
-    """
+    """Persisting plugins.json failed after validation, due to an I/O error."""
 
 
 @dataclass(frozen=True)
 class SavedPluginsConfig:
-    """What data/plugins.json currently holds."""
-
     preset: str
     overrides: Dict[str, bool]
-    #: False when the file does not exist (default full + no overrides).
     exists: bool
 
 
 @dataclass(frozen=True)
 class EffectivePluginsConfig:
-    """The configuration this process actually assembled at startup."""
-
     preset: str
     overrides: Dict[str, bool]
     packages: frozenset[str]
     tools: frozenset[str]
-    #: Where the preset came from: cli | file | env.
     source: str
     saved: SavedPluginsConfig
 
 
 def plugins_path(settings: Settings) -> Path:
-    """<data_path>/plugins.json (the repository-external runtime state)."""
     return settings.data_path / PLUGINS_FILE_NAME
 
 
@@ -106,7 +75,6 @@ def _fix_hint(settings: Settings) -> str:
 
 
 def _read_raw(settings: Settings) -> Optional[dict]:
-    """Read + shallow-validate the JSON object; None when the file is absent."""
     path = plugins_path(settings)
     if not path.exists():
         return None
@@ -176,10 +144,9 @@ def _validate_preset_and_overrides(
 
 
 def load_plugins_config(settings: Settings) -> SavedPluginsConfig:
-    """Load data/plugins.json; missing file = default full + no overrides.
+    """Load plugins.json; only a missing file uses full with no overrides.
 
-    Invalid content raises PluginsConfigError with the file path and a fix hint
-    (fail-fast, never a silent full fallback).
+    Invalid content raises PluginsConfigError with the path and a fix hint.
     """
     raw = _read_raw(settings)
     if raw is None:
@@ -198,11 +165,9 @@ def load_plugins_config(settings: Settings) -> SavedPluginsConfig:
 def save_plugins_config(
     settings: Settings, preset: str, overrides: Optional[Dict[str, bool]] = None
 ) -> SavedPluginsConfig:
-    """Validate + atomically write data/plugins.json.
+    """Validate and atomically replace plugins.json.
 
-    Validation happens before any write, so an invalid request never touches the
-    file. The write is tmp + os.replace (same pattern as tasks.json /
-    models.json), so a crash cannot leave a torn file.
+    Invalid requests never touch the existing file.
     """
     clean_overrides = dict(overrides or {})
     preset, clean_overrides = _validate_preset_and_overrides(
@@ -211,8 +176,6 @@ def save_plugins_config(
     path = plugins_path(settings)
     payload = {"preset": preset, "overrides": clean_overrides}
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    # Unique temp file per writer: a fixed temp name would let two concurrent
-    # PUTs clobber each other's partial write.
     tmp: Optional[Path] = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -223,9 +186,7 @@ def save_plugins_config(
             tmp = Path(tmp_name)
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
-            # Windows: AV scanners / a concurrent reader can hold the target
-            # open briefly. Same bounded-retry family as Persistence._dump,
-            # widened because the full offline suite adds disk load.
+            # Windows AV scanners or concurrent readers can briefly hold the target open.
             for attempt in range(5):
                 try:
                     os.replace(tmp, path)
@@ -238,7 +199,7 @@ def save_plugins_config(
         if tmp is not None:
             try:
                 tmp.unlink(missing_ok=True)
-            except OSError:  # pragma: no cover - best-effort cleanup
+            except OSError:
                 pass
         raise PluginsWriteError(
             f"保存失败：{exc}；旧文件未被修改（{path}）。"
@@ -250,7 +211,7 @@ def save_plugins_config(
 def resolve_effective_plugins(
     settings: Settings, *, preset_override: Optional[str] = None
 ) -> EffectivePluginsConfig:
-    """Resolve the effective configuration (CLI > file > env > default)."""
+    """Resolve effective packages using CLI > file > environment > default priority."""
     saved = load_plugins_config(settings)
     override = (
         preset_override
@@ -266,8 +227,6 @@ def resolve_effective_plugins(
     else:
         configured = settings.plugins_preset
         if configured is None or not str(configured).strip():
-            # P4-1 guard: an empty env/field is a configuration error, not a
-            # silent full fallback (an empty value normally means a broken .env).
             raise PluginsConfigError(
                 "PLUGINS_PRESET 为空/空白；"
                 f"expected one of {sorted(preset_names())}. "
@@ -293,9 +252,6 @@ def resolve_effective_plugins(
         preset=preset.strip(),
         overrides=overrides,
         packages=packages,
-        # Static face after the legacy gates. The web app replaces this with the
-        # actually assembled face (dynamic MCP tools included) once the
-        # TaskManager exists; see Runtime.plugins / GET /api/plugins active.
         tools=mounted_tool_names(
             packages, subagent_enabled=settings.subagent_enabled
         ),
@@ -305,11 +261,7 @@ def resolve_effective_plugins(
 
 
 def restart_required(active: EffectivePluginsConfig, saved: SavedPluginsConfig) -> bool:
-    """True when a *saved file* differs from what this process assembled.
-
-    No file means nothing needs restarting: the env/default settings are what is
-    already running, so the status can never get stuck on true.
-    """
+    """Return whether a saved file differs from the running configuration."""
     if not saved.exists:
         return False
     return (active.preset, dict(active.overrides)) != (
@@ -318,7 +270,6 @@ def restart_required(active: EffectivePluginsConfig, saved: SavedPluginsConfig) 
     )
 
 
-#: API catalogues (manifest order; kept here so the route stays presentation-only).
 def presets_catalog() -> List[dict]:
     return [
         {"id": preset_id, "packages": list(PRESETS[preset_id])}
