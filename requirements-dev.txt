@@ -15,11 +15,9 @@
 # langgraph packages in requirements.txt: the gate's judge must be stable;
 # upgrades go through human evaluation (run locally, clear new violations,
 # then change this file).
-#
-# Local usage:
-#   .venv314\Scripts\python.exe -m pip install -r requirements-dev.txt
-#   .venv314\Scripts\python.exe -m ruff check backend scripts start.py
-#   .venv314\Scripts\python.exe -m mypy
+# Exact pins keep CI rule sets and type inference stable; upgrades require local evaluation.
+# Runtime installs do not need these tools.
+
 ruff==0.16.7
 mypy==2.3.1
 pre-commit==4.6.2   # commit-time hook framework: config in .pre-commit-config.yaml (including the

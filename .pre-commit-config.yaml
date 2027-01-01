@@ -1,41 +1,19 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# 提交前钩子（#114）：把文档纪律变成机械门。
+# Pre-commit hooks: local mechanical gates; CI remains authoritative.
 #
-# 为什么是 pre-commit 框架而不是 Husky（setup-pre-commit 技能原样是 Husky +
-# lint-staged + Prettier，这里按本仓库现实改造，偏离理由）：
-#   1. 根目录没有 package.json（唯一的在 frontend/），Python 侧才是主战场——
-#      Husky 装不整齐，lint-staged 也管不到 .py；
-#   2. Prettier 不在本仓闸门里（pyproject 的 ruff select 无 format，格式化从来
-#      不是闸门），配了等于把全部存量文件重排成噪声 diff。hook 只跑检查、
-#      不改文件——与 CI 同口径。
+# Why pre-commit rather than Husky: the root has no package.json, Python is the
+# main surface, and Prettier is not a project gate. Hooks check only and never
+# rewrite files. pytest is intentionally excluded and covered by backend-test.
 #
-# Python 侧钩子一律 language: system + 仓库相对的 `.venv314` 解释器：配置里零版本号，
-# ruff/mypy 仍只钉在 requirements-dev.txt 一处（该文件「抬版走人评估」红线
-# 不变）；相对 entry 没有「自动回退主检出」这回事——worktree 是干净检出，
-# 需自备 `.venv314`（可 junction 主检出）或回主检出跑门禁，与
-# docs/agents/workflow.md「并行实施」节一致。另三个钩子（check:sse / frontend-tsc /
-# frontend-tsc-config）走 node，
-# 版本由 frontend/package.json 钉——「零第二版本源」的承诺只覆盖 Python 侧。
-# 本机绝对路径不进公开仓库：entry 一律用仓库相对路径（安装说明见 AGENTS.md「验证入口与完成证据」）。
+# Python hooks use language: system with repo-relative .venv314 entries; ruff and
+# mypy versions live only in requirements-dev.txt. Worktrees must provide their
+# own .venv314 or run equivalent gates from the main checkout.
 #
-# 实测（2026-10-07 初测，2026-11-07 补 doc-links 与双 tsc；本机，供后人调档位参考）：
-#   ruff ~1s · mypy 冷启 27s / 热 3s · check:sse 0.6s ·
-#   tsc（tsconfig.json）~2.8s · tsc（tsconfig.node.json）~1.7s（--all-files，含钩子开销）·
-#   doc-links ~0.6s（pre-commit 整体约 2.3s）· pytest 全量 93s——pytest 因此
-#   不进钩子，由 CI backend-test 兜底。
-#   no-machine-paths ~1.6s（2026-11-17，--all-files 三次 1.681/1.574/1.563s，含钩子开销）。
-#   doc-links 与 straight-quotes 覆盖全部 tracked Markdown；no-machine-paths 另扫描
-#   docs/ 证据、lessons/ 与 .pre-commit-config.yaml。docs/architecture.md 还触发 SSE 检查与 CI。
-#   CI paths 白名单不因此变化；纯 docs 变更由独立 docs workflow 在 CI 兜底（钩子仍先本地跑）。
+# Doc-link, straight-quote and no-machine-path hooks cover tracked Markdown;
+# architecture.md also triggers SSE and CI. Pure docs changes have a docs CI job.
 #
-# 逃生门：SKIP=<hook-id> 跳单个钩子；git commit --no-verify 全跳。
-# 技术开口不等于无记录——跳了要在 PR / 提交说明里写清为什么（[OVERRIDE] 文化）。
-#
-# 安装（每台机器一次；default_install_hook_types 已含 commit-msg）：
-#   .venv314\Scripts\python.exe -m pre_commit install
-# 手动全量：
-#   .venv314\Scripts\python.exe -m pre_commit run --all-files
-# ─────────────────────────────────────────────────────────────────────────────
+# Escape hatches: SKIP=<hook-id> skips one hook; --no-verify skips all. Always
+# record the reason in the PR or commit message and run equivalent checks by hand.
+# Install once per machine with the command in AGENTS.md.
 
 default_install_hook_types: [pre-commit, commit-msg]
 
