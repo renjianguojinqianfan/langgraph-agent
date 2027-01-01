@@ -115,3 +115,71 @@ def test_dev_tools_are_exactly_pinned() -> None:
         assert match is not None, f"dev tool is not exactly pinned: {line!r}"
         pins[match.group(1)] = match.group(2)
     assert {"ruff", "mypy", "pre-commit"} <= set(pins)
+
+
+def _minor(version: str) -> str:
+    text = version.strip()
+    if re.fullmatch(r"py\d+", text):
+        text = text[2:]
+        return f"{text[0]}.{text[1:]}"
+    match = re.match(r"^(\d+)\.(\d+)", text)
+    assert match is not None, f"无法解析 Python 版本：{version!r}"
+    return f"{match.group(1)}.{match.group(2)}"
+
+
+def test_python_version_is_consistent_across_all_gate_surfaces() -> None:
+    project = _toml()
+    requires_python = project["project"]["requires-python"]
+    lower = requires_python.lstrip().removeprefix(">=").split(",", 1)[0]
+    ci = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))
+    versions = {
+        ".python-version": (REPO_ROOT / ".python-version").read_text(encoding="utf-8"),
+        "pyproject.toml requires-python": lower,
+        "pyproject.toml ruff target-version": project["tool"]["ruff"]["target-version"],
+        "pyproject.toml mypy python_version": project["tool"]["mypy"]["python_version"],
+    }
+    for job in ("backend-test", "backend-windows-smoke"):
+        setup = next(
+            step for step in ci["jobs"][job]["steps"]
+            if isinstance(step, dict) and step.get("uses", "").startswith("actions/setup-python@")
+        )
+        versions[f"ci.yml {job} setup-python"] = setup["with"]["python-version"]
+    resolved = {source: _minor(version) for source, version in versions.items()}
+    assert set(resolved.values()) == {"3.14"}, f"Python 次版本必须统一为 3.14：{resolved}"
+
+
+def test_packaging_has_one_build_requirement_and_requirements_dependency_source() -> None:
+    project = _toml()
+    requires = project["build-system"]["requires"]
+    assert len(requires) == 1 and requires[0].startswith("setuptools"), (
+        f"pyproject.toml [build-system].requires 应只保留 setuptools 一项，实测 {requires}"
+    )
+    assert "dependencies" in project["project"]["dynamic"], (
+        "pyproject.toml project.dynamic 必须包含 dependencies，运行期依赖只从 requirements.txt 读"
+    )
+    assert project["tool"]["setuptools"]["dynamic"]["dependencies"]["file"] == ["requirements.txt"]
+    assert project["project"]["scripts"]["qianfan"] == "backend.cli:main"
+
+
+def test_pre_commit_python_hooks_use_the_relative_environment_without_pins() -> None:
+    config = yaml.safe_load((REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
+    python_hooks = [hook for hook in hooks if ".venv314/Scripts/python.exe" in hook["entry"]]
+    assert python_hooks, ".pre-commit-config.yaml 没有使用仓库相对 .venv314 的 Python 钩子"
+    for hook in python_hooks:
+        entry = hook["entry"]
+        assert hook["language"] == "system", (
+            f".pre-commit-config.yaml 钩子 {hook['id']} 必须用 language: system"
+        )
+        assert entry.startswith(".venv314/Scripts/python.exe"), (
+            f".pre-commit-config.yaml 钩子 {hook['id']} entry 必须以 .venv314/Scripts/python.exe 开头"
+        )
+        assert "==" not in entry, (
+            f".pre-commit-config.yaml 钩子 {hook['id']} 不得在解释器路径写版本号；版本只钉在 requirements-dev.txt"
+        )
+    assert "commit-msg" in config["default_install_hook_types"], (
+        ".pre-commit-config.yaml default_install_hook_types 必须包含 commit-msg"
+    )
+    assert any("commit-msg" in hook.get("stages", []) for hook in hooks), (
+        ".pre-commit-config.yaml 至少一个钩子 stages 必须包含 commit-msg"
+    )
