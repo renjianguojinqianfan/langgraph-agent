@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChatTurn, StepRecord } from "../types";
+import { ChatTurn, StepRecord, StepStatus } from "../types";
 import { isPlanNotice, splitRounds, stepsForRound, turnVerdict } from "./rounds";
 
 describe("splitRounds", () => {
@@ -49,7 +49,7 @@ describe("splitRounds", () => {
   });
 });
 
-function makeStep(index: number, round: number, status = "done"): StepRecord {
+function makeStep(index: number, round: number, status: StepStatus = "done"): StepRecord {
   return {
     index,
     round,
@@ -59,9 +59,6 @@ function makeStep(index: number, round: number, status = "done"): StepRecord {
   };
 }
 
-// #265 replaces the old `stepsRoundIndex` guess: steps now carry their own
-// round, so the two "which round owns the block" cases were deleted with the
-// helper. `Round.index` itself is still covered by the splitRounds cases above.
 describe("stepsForRound", () => {
   const steps = [makeStep(1, 1), makeStep(2, 2), makeStep(3, 1)];
 
