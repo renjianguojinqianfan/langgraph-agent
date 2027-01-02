@@ -87,14 +87,14 @@ def test_replay_buffer_is_bounded_and_drops_the_oldest():
 
 
 def test_replay_buffer_default_bound_is_explicit():
-    """#260 AC1: replay exposes exactly the newest DEFAULT_BUFFER_SIZE events."""
+    """#260 AC1: default replay window is the literal newest 1000 events."""
     bus = EventBus()
-    for seq in range(1, DEFAULT_BUFFER_SIZE + 6):
+    for seq in range(1, 1006):
         bus.publish("t1", "step_start", {"seq": seq})
 
     history = bus.replay("t1")
-    assert len(history) == DEFAULT_BUFFER_SIZE
-    assert [event["data"]["seq"] for event in history] == list(range(6, DEFAULT_BUFFER_SIZE + 6))
+    assert len(history) == 1000
+    assert [event["data"]["seq"] for event in history] == list(range(6, 1006))
     # Single source: the SSE outbox derives its cap from the same constant, so
     # the two bounds cannot drift apart (#260 rework).
     assert SSE_QUEUE_MAX == DEFAULT_BUFFER_SIZE

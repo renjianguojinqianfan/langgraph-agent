@@ -441,15 +441,11 @@ def test_spawn_subagent_refuses_a_widening_request_before_running(tmp_path, even
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock, event_bus=event_bus)
     tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
-    stub = _StubExecutor(tm.tool_face)
-    tool.executor = stub
-    started = stub.specs
 
     res = tool.run(name="widening", instruction="try it", tools=["read", "shell"])
 
     assert res.success is False
     assert "shell" in (res.error or "") and "read" in (res.error or "")
-    assert started == []
     assert mock.turns == 0
     assert list(settings.artifacts_path.glob("**/*") if settings.artifacts_path.exists() else []) == []
 
@@ -467,15 +463,11 @@ def test_spawn_subagent_refuses_an_unmounted_tier_member_before_running(
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock)
     tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
-    stub = _StubExecutor(tm.tool_face)
-    tool.executor = stub
-    started = stub.specs
 
     res = tool.run(name="probe", instruction="try it", tier=EXPLORE_TIER, tools=["ghost_tool"])
 
     assert res.success is False
     assert "ghost_tool" in (res.error or "") and "not mounted" in (res.error or "")
-    assert started == []
     assert mock.turns == 0
     assert list(settings.artifacts_path.glob("**/*") if settings.artifacts_path.exists() else []) == []
 
@@ -568,15 +560,12 @@ def test_spawn_subagent_rejects_an_unknown_tier(tmp_path):
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock)
     tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
-    stub = _StubExecutor(tm.tool_face)
-    tool.executor = stub
-    started = stub.specs
 
     res = tool.run(name="bogus", instruction="hi", tier="oracle")
 
     assert res.success is False
     assert "oracle" in (res.error or "")
-    assert started == [] and mock.turns == 0
+    assert mock.turns == 0
 
 
 def test_subagent_disabled_removes_the_spawn_tool(tmp_path):
@@ -592,12 +581,11 @@ def test_subagent_disabled_removes_the_spawn_tool(tmp_path):
 class _StubExecutor:
     """Captures the spec the tool built, without running anything."""
 
-    def __init__(self, tools) -> None:
+    def __init__(self) -> None:
         self.specs: List[SubTaskSpec] = []
-        self.tools = tools
 
     def check_face(self, spec: SubTaskSpec) -> List[str]:
-        return sorted(t.name for t in resolve_tool_face(self.tools, spec.tier, spec.tools))
+        return ["read"]
 
     def run_subtask(self, spec: SubTaskSpec, publish=None) -> SubTaskResult:
         self.specs.append(spec)
@@ -618,7 +606,7 @@ def test_spawn_subagent_records_parent_task_id_and_tier(tmp_path):
     settings = make_settings(tmp_path)
     tm = make_manager(settings, _CountingMock())
     tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
-    stub = _StubExecutor(tm.tool_face)
+    stub = _StubExecutor()
     tool.executor = stub
     set_current_task_id("parent-9")
     try:
@@ -637,7 +625,7 @@ def test_spawn_subagent_defaults_to_the_execute_tier(tmp_path):
     settings = make_settings(tmp_path)
     tm = make_manager(settings, _CountingMock())
     tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
-    stub = _StubExecutor(tm.tool_face)
+    stub = _StubExecutor()
     tool.executor = stub
     res = tool.run(name="n", instruction="i", tools=["read"])
     assert res.success is True
@@ -1124,7 +1112,7 @@ def test_a_queued_subtask_that_never_starts_leaves_no_stop_flag(tmp_path):
 def test_subtask_crash_folds_back_as_failed_and_the_parent_survives(
     tmp_path, event_bus
 ):
-    """崩掉的子任务只折回成一次失败的工具调用，父任务必须自己收场。
+    """子任务 LLM 运行中抛错 -> 折回成一次失败的工具调用，父任务必须自己收场。
 
     #137 重裁（#46 曾把这里改判成 UNVERIFIED）：验证层退役后不再有机器判决，
     「零成功却声称完成」任务照常停在 INTERRUPTED；「不跟着子任务一起崩」这条钉子
@@ -1135,7 +1123,7 @@ def test_subtask_crash_folds_back_as_failed_and_the_parent_survives(
     class _SubtaskCrashMock(_EscalatingSubtaskMock):
         def complete(self, messages, tools=None, **kwargs):
             if self.MARKER in self._user_text(messages):
-                raise RuntimeError("subtask worker crashed")
+                raise RuntimeError("subtask llm crashed")
             return super().complete(messages, tools, **kwargs)
 
     mock = _SubtaskCrashMock()

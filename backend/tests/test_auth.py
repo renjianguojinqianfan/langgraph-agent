@@ -199,14 +199,13 @@ def test_verify_rejects_tampered_token():
 def test_verify_rejects_expired_token(monkeypatch):
     from types import SimpleNamespace
 
+    now = [1000.0]
+    monkeypatch.setattr("backend.services.auth.time", SimpleNamespace(time=lambda: now[0]))
     issuer = TokenIssuer("secret", ttl_sec=86400)
-    real_now = time.time()
     token, _ = issuer.issue()
     assert issuer.verify(token) is True
 
-    monkeypatch.setattr(
-        "backend.services.auth.time", SimpleNamespace(time=lambda: real_now + 86401)
-    )
+    now[0] += 86401
     assert issuer.verify(token) is False
 
 

@@ -264,7 +264,7 @@ def test_background_output_stops_after_the_tree_is_reaped(settings):
     try:
         res = tool.run(
             command=(
-                f"(for i in 1 2 3 4 5 6 7 8; do echo tick >> '{marker.as_posix()}'; "
+                f"(for i in $(seq 1 40); do echo tick >> '{marker.as_posix()}'; "
                 "sleep 0.3; done) & echo started"
             ),
             timeout=30,

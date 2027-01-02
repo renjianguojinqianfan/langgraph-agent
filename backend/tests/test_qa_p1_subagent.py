@@ -284,7 +284,7 @@ def test_summary_events_land_on_parent_channel_not_subtask_channel(tmp_path, eve
 def test_subtask_failure_returns_through_the_tool_and_keeps_the_parent_alive(
     tmp_path, event_bus
 ):
-    """子任务崩溃 -> 一次失败的 spawn 工具回传；父任务自己收场，不跟着崩。
+    """子任务 LLM 抛错 -> 一次失败的 spawn 工具回传；父任务自己收场，不跟着崩。
 
     #137 重裁（#46 曾把这里改判成 UNVERIFIED）：验证层退役后不再有机器判决，父任务
     以 final_answer 收口，状态是 INTERRUPTED；本用例的钉子（不崩、失败经工具面
@@ -293,12 +293,17 @@ def test_subtask_failure_returns_through_the_tool_and_keeps_the_parent_alive(
     settings = make_settings(tmp_path)
 
     class _SubtaskCrashMock(_SpawnOnceMock):
+        def __init__(self):
+            super().__init__()
+            self.attempts = 0
+
         def complete(self, messages, tools=None, **kwargs):
             user = " ".join(
                 str(m.get("content") or "") for m in messages if m.get("role") == "user"
             )
             if SUBTASK_MARKER in user:
-                raise RuntimeError("subtask worker crashed")
+                self.attempts += 1
+                raise RuntimeError("subtask llm crashed")
             return super().complete(messages, tools, **kwargs)
 
     mock = _SubtaskCrashMock()
@@ -320,7 +325,7 @@ def test_subtask_failure_returns_through_the_tool_and_keeps_the_parent_alive(
     ]
     assert results and results[-1]["status"] == "failed"
     assert "crashed" in results[-1]["error"]
-    assert mock.subtask_turns == 0  # the crash happened before any subtask round
+    assert mock.attempts == 1  # the subtask LLM turn was entered and raised
 
 
 # ── a subtask's face is a declared tier, never the parent's ──────────────────
