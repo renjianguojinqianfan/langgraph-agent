@@ -22,6 +22,7 @@ class RoundSettings:
     context_budget_source: str
     context_window: int | None
     context_compress_strategy: str
+    llm: Optional[LLMClient] = None
 
 
 class AgentHost(Protocol):

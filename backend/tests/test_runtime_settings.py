@@ -720,6 +720,40 @@ def test_round_settings_lookup_and_thread_config_do_not_build_llm(tmp_path, monk
     assert config["configurable"]["thread_id"] == "non-running-task"
 
 
+def test_subagent_uses_frozen_client_or_falls_back_without_touching_pure_lookup(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from backend.core.agent.subagent import SubAgentExecutor, SubTaskSpec
+
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings)
+    task = _task(settings)
+
+    runtime = tm._build_runtime(task)
+    frozen = tm.round_settings_for(task.id)
+    assert frozen.llm is runtime.llm
+
+    calls: list[str] = []
+    original = tm.llm_for_model_id
+    monkeypatch.setattr(
+        tm,
+        "llm_for_model_id",
+        lambda mid: (calls.append(mid), original(mid))[1],
+    )
+    spec = SubTaskSpec(
+        subtask_id="sub-frozen", name="s", instruction="hi", parent_task_id=task.id
+    )
+    executor = SubAgentExecutor(tm, settings)
+
+    assert executor.run_subtask(spec).status == "completed"
+    assert calls == []
+
+    tm._round_settings[task.id] = replace(frozen, llm=None)
+    assert tm.round_settings_for(task.id).max_steps == frozen.max_steps
+    assert executor.run_subtask(spec).status == "completed"
+    assert calls == [frozen.model_id]
+
+
 def test_context_budget_freezes_at_round_start(tmp_path):
     """362b-AC9: a mid-round save cannot change the running round."""
     settings = make_settings(tmp_path, context_token_budget=64000)

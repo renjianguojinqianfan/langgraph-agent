@@ -1149,11 +1149,12 @@ class TaskManager:
             context_budget_source=snapshot.context_token_budget_source,
             context_window=context_window,
             context_compress_strategy=snapshot.context_compress_strategy,
+            llm=self._llm_for(task),
         )
         runtime = AgentRuntime(
             task_id=task.id,
             task_manager=self,
-            llm=self._llm_for(task),
+            llm=cfg.llm,
             tools=self._tools,
             tool_schemas=self._tool_schemas,
             max_steps=cfg.max_steps,
