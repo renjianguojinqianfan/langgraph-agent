@@ -142,6 +142,9 @@ def check_spec_status_heads(specs: Mapping[str, str]) -> list[str]:
     return issues
 
 
+_EXPECTED_CI_PATHS = ["**", "!docs/**", "!*.md"]
+
+
 def check_ci_trigger_paths(triggers: Mapping[str, Any]) -> list[str]:
     push = triggers.get("push", {}).get("paths")
     pull = triggers.get("pull_request", {}).get("paths")
@@ -150,12 +153,9 @@ def check_ci_trigger_paths(triggers: Mapping[str, Any]) -> list[str]:
     issues: list[str] = []
     if push != pull:
         issues.append(".github/workflows/ci.yml: on.push.paths 与 on.pull_request.paths 必须逐项相等；请同步两侧")
-    for required in ("**", "!docs/**", "docs/architecture.md"):
-        if required not in push:
-            issues.append(f".github/workflows/ci.yml: on.push.paths 缺 {required!r}；请保留架构文档的 CI 例外")
-    if not issues and not (push.index("**") < push.index("!docs/**") < push.index("docs/architecture.md")):
+    if push != _EXPECTED_CI_PATHS:
         issues.append(
-            ".github/workflows/ci.yml: paths 顺序敏感，须满足 ** 在 !docs/** 之前、docs/architecture.md 在其之后收回"
+            f".github/workflows/ci.yml: paths 必须精确为 {_EXPECTED_CI_PATHS}（纯文档走 docs.yml，不开 architecture.md 主 CI 例外）"
         )
     return issues
 
@@ -191,7 +191,7 @@ def test_real_specs_have_status_heads() -> None:
     assert check_spec_status_heads(specs) == []
 
 
-def test_real_ci_trigger_paths_match_and_keep_architecture_exception() -> None:
+def test_real_ci_trigger_paths_match_and_exclude_docs() -> None:
     assert check_ci_trigger_paths(_real_ci_triggers()) == []
 
 
@@ -261,19 +261,22 @@ def test_existing_spec_grilling_decision_phrase_is_accepted() -> None:
     assert check_spec_status_heads({"example.md": "# Title\n\n> 目标已由本次 grilling 确认\n"}) == []
 
 
-def test_ci_trigger_drift_and_missing_exception_fail() -> None:
+def test_ci_trigger_drift_and_wrong_paths_fail() -> None:
     issues = check_ci_trigger_paths(
         {"push": {"paths": ["**"]}, "pull_request": {"paths": ["**", "!docs/**"]}}
     )
     assert any("sync" in issue or "相等" in issue for issue in issues)
-    assert any("docs/architecture.md" in issue for issue in issues)
+    assert check_ci_trigger_paths(
+        {"push": {"paths": ["**"]}, "pull_request": {"paths": ["**"]}}
+    )
 
 
 def test_ci_trigger_paths_removed_or_misordered_fails() -> None:
     none_paths = {"push": {"paths": None}, "pull_request": {"paths": None}}
     assert check_ci_trigger_paths(none_paths)
     for bad in (
-        ["!docs/**", "**", "docs/architecture.md"],
-        ["**", "docs/architecture.md", "!docs/**"],
+        ["!docs/**", "**", "!*.md"],
+        ["**", "!docs/**"],
+        ["**", "!docs/**", "!*.md", "docs/architecture.md"],
     ):
         assert check_ci_trigger_paths({"push": {"paths": bad}, "pull_request": {"paths": bad}})

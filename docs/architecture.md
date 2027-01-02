@@ -2,7 +2,7 @@
 
 > 现役架构文档。本文讲「是什么、怎么连」；决策理由在 [`docs/adr/`](adr/)，能力在 [`README.md`](../README.md)，日常操作在 [`docs/usage.md`](usage.md)，硬规则在 [`AGENTS.md`](../AGENTS.md)，安全边界在 [`docs/security.md`](security.md)。
 >
-> **契约面先读**：§3.4 事件表由 `npm run check:sse` 与 `backend/tests/test_sse_publish_ast.py` 双向解析；改本文件会触发全套 CI。REST 以 `backend/api/routes.py` 与运行时 `/docs` 为准；拓扑以 `backend/core/agent/graph.py` 为准；数据模型以 `backend/api/schemas.py` 与 `backend/core/agent/state.py` 为准；配置以 `backend/config.py` 与 [`.env.example`](../.env.example) 为准。
+> **契约面先读**：事件类型由后端发布点与前端注册表互查（`npm run check:sse` 与 `backend/tests/test_sse_publish_ast.py`），不解析本文档表格；纯文档改动走 `docs.yml`。REST 以 `backend/api/routes.py` 与运行时 `/docs` 为准；拓扑以 `backend/core/agent/graph.py` 为准；数据模型以 `backend/api/schemas.py` 与 `backend/core/agent/state.py` 为准；配置以 `backend/config.py` 与 [`.env.example`](../.env.example) 为准。
 
 ## 1. 定位与技术栈
 
@@ -58,39 +58,13 @@
 
 ### 3.4 SSE 事件协议（步骤事件 schema）
 
-> ⚠️ **本表是现役事件清单的唯一权威，不写计数。**
-> v0.1 时只有 12 种；此后新增/退役都在下表行内标了来源。
-> **改本表的 PR 会触发全套 CI**（`ci.yml` 的 `paths` 白名单用末尾正模式把本文件单独收回）。
-> **守卫链**：`npm run check:sse`（前端 job）逐条比对「后端发布点 == 本表 == `EVENT_TYPES`」，并校验 `SSEventType` 联合 = `EVENT_TYPES ∪ trace 文件独有类型`、事件页中文标签表（`frontend/src/lib/eventLabels.ts`）的键集 = `EVENT_TYPES`；`backend/tests/test_sse_publish_ast.py`（backend job）用 AST 枚举发布调用，与上表第一列比对。两条路径都只认**字符串字面量**类型：经变量名传入的发布调用是共同盲区，必须手工同步四处。
-> **唯一不对称**：`trace_end` 只写 trace JSONL、不经 EventBus：进 `SSEventType` 联合、不进 `EVENT_TYPES` 订阅表。
-> 子智能体快照仍以 REST 的 `Task.subtasks` 为准；F7 起前端 reducer 同时消费父频道的 `subtask_*` 三条事件做实时态（`SubagentStrip`），两者只影响子智能体条，不进对话/步骤语义。`subtask_*` 三条只发在**父频道**，子任务自己的频道不带。
-> **投递语义**（#260 起为「有界窗口 + 丢最旧 + 丢件必留日志」）**缓冲**：单个发布者内的事件按发布顺序推送；跨发布者（worker 线程与 `stop()` 的 HTTP 线程）不保证顺序。每任务回放缓冲（`deque(maxlen=DEFAULT_BUFFER_SIZE)`）与每连接出站队列（`asyncio.Queue(maxsize=SSE_QUEUE_MAX)`，派生自同一常量故两闸不可能漂移）都有界。订阅即快照的原子性未变：`EventBus.subscribe` 在同一把锁里登记订阅并取回放快照，晚订阅者先收到缓冲区回放、再继续实时流（`backend/api/sse.py` 把 worker 线程的发布经 `call_soon_threadsafe` 投回事件循环），这个**回放→实时交接**仍不丢不重；改变的是积压超过窗口之后的语义。15s 心跳不变。
-> **丢弃**：积压超窗时丢**最旧**的已入队事件、流保持近实时；丢件不静默：首丢 WARNING（`sse outbox for task X overflowed (cap N); dropping oldest queued events`），流关闭时若有丢弃再 WARNING 汇总（`sse stream for task X closed after dropping N event(s)`）。
-> **恢复边界**：重连最多补回 bus 缓冲里最近的 ≤1000 条；已从出站队列与缓冲同时逐出的事件按设计不可恢复；替代方案（无界增长）正是该边界要消除的东西。
+事件清单与字段以**代码**为权威，不在文档维护事件表副本：
+- 事件类型集合由后端真实发布点（`self._publish("x", …)` / `publish(task_id, "x", …)` / `sse_format({"type": "x", …})` 的字符串字面量实参）与前端 `useSSE.ts` 的 `EVENT_TYPES` 直接互查；`SSEventType` 联合 = `EVENT_TYPES` ∪ trace 独有的 `trace_end`；`EVENT_LABELS` 键集 = `EVENT_TYPES`。
+- 机械守卫：`npm run check:sse`（前端 job 与 pre-commit）与 `backend/tests/test_sse_publish_ast.py`（AST 枚举后端发布点、直接与前端三处注册表比对）。发布类型必须写**字符串字面量**，变量名传类型不在枚举面内。
+- `trace_end` 只写 trace JSONL、不经 EventBus。`llm_call` 同名两类记录：SSE 只发轻量摘要与 `(task_id, call_id)` 指针；完整脱敏请求/响应按 attempt 写同任务 trace（字段见 `backend/core/llm/trace.py`），脱敏只改记录副本、不改真实请求，任务关闭后晚到写入不重建文件。
+- 非类型可表达的载荷/合并规则：事件修订元组为 `(round, step, plan_version)`（`subtask_*` 不带修订，只发在父频道）；`task_interrupted.stop_reason/limit` 是可选载荷而非修订字段，SSE 只更新任务级 `Task.stop_reason`、不反写逐轮 `ChatTurn.stop_reason`（优先级规则见 `stopReason.ts` 测试与 `frontend-design.md`）。`GET /api/tasks/{id}/events` 帧格式为 `event: <type>\ndata: <json>\n\n`。
 
-**模型调用记录（#333 S7）**：完整记录只进同任务 trace，不广播。`LLMClient.complete` 在调用点声明的不可变作用域（owner / `main`｜`subagent`｜`compaction` / round / step）下建立一个 `call_id`；两个适配器在真实 httpx request/response hook 上按 SDK 实际尝试记 `attempt=1..N`（不发请求的 Mock 明确标 `protocol=mock`）。每个 attempt 先追加一条 `pending=true` 的 `aborted` 占位（请求已离开进程、尚无响应），结束再追加同 `(call_id, attempt)` 的最终记录；读取方以最后一条为准，因此进程被杀时占位即「未完成/中断」证据，不补造响应。字段：`call_id`、`attempt`、`owner_task_id`、`source`、`round`、`step`、`model`、`protocol`、`started_at`、`ended_at`、`status`、`request`、`response`、`error`、`truncated`、`usage`、`pending`。请求副本脱敏且超过 128KiB 时截断并标 `truncated`；响应/错误完整保留；`usage` 只取实际返回，未知即 `null`。SSE 的 `llm_call` 仅含摘要与 `(task_id, call_id)` 指针。写入复用 `TraceRecorder` 的同一打开文件句柄（`log_event`），任务关闭/删除后的晚到写入返回失败且不重建文件。
-
-`GET /api/tasks/{id}/events` 推送 `event: <type>\ndata: <json>\n\n`：
-
-| event 类型 | data 字段 | 含义 |
-|------------|-----------|------|
-| `task_created` | `{task_id, title, status}` | 任务已创建 |
-| `step_start` | `{index, round, thought, model, model_profile}` | 一次 `agent` 调用（步）开始；一轮可含多步（工具往返），两种模式同形。`round` 是该步所属的 1 起对话轮次（#265，与 `StepRecord.round` 同源）；`model` / `model_profile` 是本次调用用的模型名与配置 id（M1 / ADR 0010） |
-| `tool_call` | `ToolCallRecord` | 即将/正在调用工具 |
-| `tool_result` | `ToolCallRecord`（含 `output/status`） | 工具返回 |
-| `final_answer` | `{answer:str, reasoning?:str}` | 本轮的文字回复（不是终态；下一轮会覆盖）。`reasoning` 为 D-38 可选字段：仅思考模型有，已脱敏 + ≤8000 字符；无 reasoning 时字段省略，前端不出空块；**不新增事件类型**（`check:sse` 词汇表不变） |
-| `task_failed` | `{task_id, error}` | 失败 |
-| `task_interrupted` | `{task_id, status, stop_reason?: "round_end" \| "user_stop" \| "step_budget", limit?: int}` | 停下：状态仍是 `INTERRUPTED`；`stop_reason` 区分正常轮末 / 用户停止 / 步数耗尽，`limit` 仅 `step_budget` 出现。旧事件没有这两个字段，按"原因未知"兼容；SSE 只更新任务级 `Task.stop_reason`，不反写 `Task.conversation` 的逐轮 `ChatTurn.stop_reason`（逐轮字段以 REST 快照为准，#395）。界面历史轮按逐轮字段；最新轮在 `FAILED` 时为空，`INTERRUPTED` 时优先取非空 `Task.stop_reason`、任务级为空才回落逐轮字段（其余状态按逐轮字段）（ADR 0008 决策 5 2026-12-03 补记；#395） |
-| `task_resumed` | `{task_id, status}` | 从检查点续跑 / 新消息续跑启动（P3；#139 起多轮对话共用） |
-| `tool_result_evicted` | `{tool_call_id, tool_name, original_chars, step_index}` | 旧的大段 tool 结果被换成占位（T1.4，全文留 trace） |
-| `context_compressed` | `{step_index, dropped, band_evicted, converged, context_tokens, strategy, budget, budget_source, context_window?, model, model_profile}` | 上下文压缩发生。#49 起含带内挤压：`band_evicted` = 保护带里被挤成便签的条数；`converged` = 结果是否已进预算，`false` = 角色闸门下够不到、已如实停手不空转；`strategy=summarize` 时同样可非 0，`dropped=0` 时也可非 0（#85：摘要与截断共享带内挤压）。#362b 起 `budget` = 本轮生效预算整数，`budget_source` 与 GET 共用 `file/env/model/default` 枚举；#362c 起自动推导可发 `model`，窗口已知时附 `context_window`（用于「可能超过安全预算」提示）。旧事件缺 `budget` / `budget_source` / `context_window` 时界面只显示压缩后估算并正常回退。 |
-| `subtask_start` | `{subtask_id, name, status, parent_task_id}` | 子任务已派生（#70 裁定 A 恢复；只发在父频道） |
-| `subtask_result` | `{subtask_id, name, status, summary, artifacts}` | 子任务 `completed` 的折叠回传（#70 裁定 A；父频道）。`artifacts` 是现役字段 |
-| `subtask_failed` | `{subtask_id, name, error}` | 子任务超时 / worker 崩溃 / 折回 `failed`（#70 裁定 A；父频道，与一条失败的 `tool_result` 并存、父任务不死） |
-| `llm_call` | `{call_id, status, summary, task_id, attempts, round, step, plan_version}` | 模型调用的**轻量摘要**（#333 S7）：只用于时间线关联；完整脱敏请求/响应/错误按 attempt 写在同任务 trace 的 `llm_call` 记录里，不经此频道。`status` = `ok` / `error` / `aborted`。修订字段随全部事件统一发布（见下段）。 |
-| `heartbeat` | `{}` | 保活（每 15s） |
-
-**事件修订元数据（#334 S8）**：运行期事件带显式修订，Web 合并据此判新旧，**不再用步骤数组长度当版本号**。`task_created` / `task_resumed` / `task_interrupted` / `task_failed` 带 `round` 与 `plan_version`；发布时知道步号的任务级事件（如运行中 `stop()`、终态收尾）也带 `step`。`task_interrupted` 的 `stop_reason` / `limit` 是**载荷**而不是修订字段：旧事件缺省按"原因未知 / 无 limit"处理，不会因缺省被判旧。`step_start` / `tool_call` / `tool_result` / `context_compressed` / `tool_result_evicted` / `final_answer` / `llm_call` 都带 `step`（累计步号）。`round` 与 `StepRecord.round` 同源（#265）；`plan_version` 是该事件产生时的计划版本。缺失这些字段的旧 trace 行 / 旧事件按 S8 之前的规则处理（同轮终态守卫、调用归属），不会因缺省被判旧。`subtask_*` 只动子任务条，不带修订。
+**投递语义**（实现：`backend/services/event_bus.py`、`backend/api/sse.py`）：单发布者内按发布顺序推送，跨发布者不保证顺序；每任务回放 deque 与每连接 `asyncio.Queue` 均有界且共享同一容量常量；订阅与取回放快照同锁保证回放→实时交接不丢不重；积压超窗丢最旧已入队事件并记 WARNING（首丢与关闭汇总各一次，15s 心跳保活），已从队列与缓冲同时逐出的事件按设计不可恢复。
 
 ### 3.5 错误口径与响应信封
 

@@ -6,31 +6,19 @@
  * 为什么要有这个脚本：EventSource 只把带 `event:` 字段的消息派发给 `addEventListener`
  * 注册过的类型，没注册的类型浏览器直接丢。所以注册表漂了不报错、不告警，只是时间线
  * 静默少一类事件（`task_resumed` / `task_rollback` / `tool_result_evicted`
- * 就这么漂了数周）。此前唯一的对照手段是 docs/architecture.md §3.4 旁边那句
- * 「未知类型自然忽略」，靠人自觉，于是没人对照。这里把「对照」变成一条机械断言。
- *
- * 权威源：`docs/architecture.md` §3.4 的事件表（以表为准、不写计数）。
+ * 就这么漂了数周）。这里把「对照」变成一条机械断言：代码权威，不读 Markdown 表。
  *
  * 断言（任一不成立 exit 1）：
- *   1. 后端 SSE 发布点集合 == §3.4 表行集合
- *   2. 后端 SSE 发布点集合 == `frontend/src/hooks/useSSE.ts` 的 `EVENT_TYPES`
- *      —— 少了 = 前端静默收不到（#92 的 bug）；多了 = 零发布点的死订阅，
- *         会误导下一个读代码的人以为那条事件流还在（退役的 subtask_* 就是这样）。
- *   3. `frontend/src/types/index.ts` 的 `SSEventType` 联合 == `EVENT_TYPES` ∪ trace 文件独有类型
- *      —— `trace_end` 由 `TraceRecorder.close()` 直写 JSONL、不经 EventBus，所以它进联合
- *         （trace 回放面要认它）、不进订阅表（SSE 流上永远不会出现它）。
- *   4. `frontend/src/lib/eventLabels.ts` 的 `EVENT_LABELS` 键集 == `EVENT_TYPES`
- *      —— 事件页的中文标签是显示投影、不是第五个权威源，但漏了同样静默：事件页会显示
- *         英文类型名而 CI 不报（#229）。少了 = 漏改标签；多了 = 订阅面上没有的类型。
- *   5. 两张表各自无重复条目 —— 挂两次就派发两次，时间线里会出现两行，正踩「出现一次」；
- *      Set 与 tsc 都会静默去重，只能在这儿明说。
+ *   1. 后端 SSE 发布点集合 == `frontend/src/hooks/useSSE.ts` 的 `EVENT_TYPES`
+ *   2. `frontend/src/types/index.ts` 的 `SSEventType` 联合 == `EVENT_TYPES` ∪ trace 文件独有类型
+ *      （`trace_end` 直写 JSONL 不经 EventBus，进联合、不进订阅表）
+ *   3. `frontend/src/lib/eventLabels.ts` 的 `EVENT_LABELS` 键集 == `EVENT_TYPES`
+ *   4. 各列表无重复条目（Set 与 tsc 会静默去重）
  *
  * 发布点怎么认：grep 三种现役写法的字符串字面量——
  *   `self._publish("x", …)` / `….publish(task_id, "x", …)` / `sse_format({"type": "x", …})`
- * 类型参数是变量名的调用认不出来；那种事件必须同时补进 §3.4 表，否则断言 1 与 2 会因
- * 两边不一致而变红（不会静默放过一个新类型进不了前端）。
- * `backend/tests/` 不参与统计：#56 退役的三个类型只在测试里被断言「不许出现」，
- * 只有非测试码真发的才算发布点。
+ * 类型参数是变量名的调用认不出来——事件类型必须写字符串字面量，后端 pytest AST 测试同口径。
+ * `backend/tests/` 不参与统计。
  *
  * 跑：`npm run check:sse`（CI frontend job 同一条命令，cwd 无关——路径按本文件位置解析）。
  */
@@ -93,16 +81,6 @@ function traceFileOnlyTypes() {
   return [...src.matchAll(/\{\s*"type":\s*"([a-z_]+)"/g)].map((m) => m[1]);
 }
 
-/** §3.4 表第一列的 event 类型（表区间：`### 3.4` 到下一个 `## 4.`）。 */
-function docTableTypes() {
-  const src = read("docs/architecture.md");
-  const start = src.indexOf("### 3.4");
-  const end = src.indexOf("\n## 4.", start);
-  if (start < 0 || end < 0) fail("docs/architecture.md 里找不到 §3.4 的事件表区间");
-  const section = src.slice(start, end);
-  return [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
-}
-
 /** useSSE.ts 的 EVENT_TYPES 数组成员。 */
 function subscribedTypes() {
   const src = stripLineComments(read("frontend/src/hooks/useSSE.ts"));
@@ -162,13 +140,12 @@ function diff(name, left, right, leftLabel, rightLabel, hint) {
 // ── 采集 ────────────────────────────────────────────────────────────────────
 const publish = backendSsePublishPoints();
 const backend = new Set(publish.keys()); // 同一类型多个发布点是常态（如 task_failed），不报重复
-const doc = unique("§3.4 表", docTableTypes());
 const listen = unique("EVENT_TYPES", subscribedTypes());
 const union = unique("SSEventType 联合", unionTypes());
 const traceOnly = unique("trace 文件独有类型", traceFileOnlyTypes());
 const labels = unique("EVENT_LABELS", eventLabelTypes());
 
-console.log(`后端 SSE 发布点 ${backend.size} 条 / §3.4 表 ${doc.size} 条 / ` +
+console.log(`后端 SSE 发布点 ${backend.size} 条 / ` +
   `EVENT_TYPES ${listen.size} 条 / SSEventType 联合 ${union.size} 条 / ` +
   `trace 文件独有 ${traceOnly.size} 条 / 事件页标签 ${labels.size} 条`);
 
@@ -187,14 +164,12 @@ for (const t of traceOnly) {
 // ── 断言 ────────────────────────────────────────────────────────────────────
 console.log("");
 const checks = [
-  diff("断言 1 后端发布点 vs §3.4 表", backend, doc, "后端代码", "§3.4 表",
-    "后端发了表里没有的 = 补表；表里列了后端不发的 = 删表行（表是权威，两边都得动）。"),
-  diff("断言 2 后端发布点 vs EVENT_TYPES", backend, listen, "后端代码", "EVENT_TYPES",
+  diff("断言 1 后端发布点 vs EVENT_TYPES", backend, listen, "后端代码", "EVENT_TYPES",
     "EVENT_TYPES 缺 = 该事件前端静默收不到；多 = 零发布点的死订阅。"),
-  diff("断言 3 EVENT_TYPES ∪ trace 独有 vs SSEventType 联合",
+  diff("断言 2 EVENT_TYPES ∪ trace 独有 vs SSEventType 联合",
     new Set([...listen, ...traceOnly]), union, "EVENT_TYPES ∪ trace 独有", "SSEventType 联合",
     "两处前端注册表必须同一份词汇，否则订阅面与类型面各漂各的。"),
-  diff("断言 4 事件页标签 vs EVENT_TYPES", labels, listen, "EVENT_LABELS", "EVENT_TYPES",
+  diff("断言 3 事件页标签 vs EVENT_TYPES", labels, listen, "EVENT_LABELS", "EVENT_TYPES",
     "标签缺 = 事件页静默显示英文类型名（#229）；标签多 = 订阅面上没有的类型。"),
 ];
 
