@@ -367,17 +367,26 @@ def test_deleted_file_means_no_plan(tmp_path):
     tm = make_manager(settings, llm)
     task_id = tm.create_task("p", "hi", workspace=str(settings.artifacts_path))
     task = _wait(tm, task_id)
+    assert task.status.value == "INTERRUPTED"
+    assert llm.transcripts
     workspace = Path(task.workspace)
     plan_file.write_plan(workspace, task_id, "# Plan\n\n1. first")
 
+    initial_count = len(llm.transcripts)
     tm.send_message(task_id, "go")
-    _wait(tm, task_id)
-    plan_file.plan_path(workspace, task_id).unlink()
+    planned = _wait(tm, task_id)
+    assert planned.status.value == "INTERRUPTED"
+    before_count = len(llm.transcripts)
+    assert before_count > initial_count
+    assert any(_plan_messages(transcript) for transcript in llm.transcripts)
 
-    llm.transcripts.clear()
+    plan_file.plan_path(workspace, task_id).unlink()
     tm.send_message(task_id, "again")
-    _wait(tm, task_id)
-    for transcript in llm.transcripts:
+    after_delete = _wait(tm, task_id)
+    assert after_delete.status.value == "INTERRUPTED"
+    assert after_delete.status.value != "FAILED"
+    assert len(llm.transcripts) > before_count
+    for transcript in llm.transcripts[before_count:]:
         assert _plan_messages(transcript) == []
 
 

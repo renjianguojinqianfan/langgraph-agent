@@ -32,7 +32,7 @@ def test_builtin_tool_face_has_no_removed_features(tmp_path):
     # The manager, not ``build_tools``: Git / plugin / OpenAPI tools used to be
     # appended there, so only this face can prove they no longer appear.
     tm = make_manager(make_settings(tmp_path), MockLLMClient(final_answer="ok"))
-    names = {t.name for t in tm._tools}
+    names = {t.name for t in tm.tool_face}
 
     assert not names & REMOVED_TOOL_NAMES
     assert not [n for n in names if n.startswith("git_")]

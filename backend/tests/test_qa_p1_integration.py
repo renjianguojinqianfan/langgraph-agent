@@ -100,7 +100,9 @@ def test_journey_subagent_spawn_summary_artifact(tmp_path, event_bus):
     assert spawn and spawn[0]["status"] == "success"
     # The folded summary rides back as the tool result, with the artifacts list.
     assert spawn[0]["output"]["status"] == "completed"
-    assert spawn[0]["output"]["summary"]
+    assert spawn[0]["output"]["summary"] == "研究完成"
+    assert spawn[0]["output"]["name"] == "研究子任务"
+    assert spawn[0]["output"]["subtask_id"] == task.subtasks[0].subtask_id
     # #70 裁定 A 重裁：汇总事件回到父频道。
     assert {"subtask_start", "subtask_result"} <= types
     assert "subtask_failed" not in types

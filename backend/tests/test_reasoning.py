@@ -15,7 +15,7 @@ from typing import Any, Dict, List
 
 from backend.core.agent.nodes import AgentRuntime
 from backend.core.llm.client import LLMClient, LLMResponse, MockLLMClient
-from backend.services.task_manager import REASONING_TRUNCATE_LIMIT
+from backend.services.persistence import Persistence
 from backend.tests.conftest import make_agent_host, make_manager, make_settings
 
 SENTINEL = "reasoning-key-sentinel-do-not-leak"
@@ -70,32 +70,30 @@ def test_redact_reasoning_redacts_keys_and_truncates_at_8000(tmp_path):
     tm.models.set_provider_key("default", SENTINEL)
 
     assert tm.redact_reasoning(SENTINEL + " plan") == "[redacted] plan"
-    assert tm.redact_reasoning("a" * REASONING_TRUNCATE_LIMIT) == (
-        "a" * REASONING_TRUNCATE_LIMIT
-    )
-    truncated = tm.redact_reasoning("a" * (REASONING_TRUNCATE_LIMIT + 1))
-    assert len(truncated) == REASONING_TRUNCATE_LIMIT
+    assert tm.redact_reasoning("a" * 8000) == "a" * 8000
+    assert tm.redact_reasoning("a" * 8001) == "a" * 8000
 
 
 def test_step_reasoning_is_redacted_and_truncated_on_persist(tmp_path):
-    settings = make_settings(tmp_path)
-    tm = make_manager(settings, MockLLMClient())
+    settings = make_settings(tmp_path, checkpoint_enabled=True)
+    llm = _ReasoningLLM(
+        [LLMResponse(content="done", reasoning_content=SENTINEL + "b" * 9000)]
+    )
+    tm = make_manager(settings, llm)
     tm.models.set_provider_key("default", SENTINEL)
 
-    step = tm._redact_step(
-        {
-            "index": 1,
-            "round": 1,
-            "thought": "answer",
-            "reasoning": SENTINEL + "b" * (REASONING_TRUNCATE_LIMIT + 100),
-            "tool_calls": [],
-            "status": "done",
-        }
-    )
+    task_id = tm.create_task("reasoning redaction", "go")
+    task = _wait_parked(tm, task_id)
+    assert task.status.value == "INTERRUPTED"
 
-    assert SENTINEL not in step["reasoning"]
-    assert "[redacted]" in step["reasoning"]
-    assert len(step["reasoning"]) == REASONING_TRUNCATE_LIMIT
+    reloaded = Persistence(settings).load_task(task_id)
+    assert reloaded is not None
+    reasoning_steps = [step for step in reloaded.steps if step.reasoning]
+    assert reasoning_steps
+    persisted = reasoning_steps[-1].reasoning
+    assert SENTINEL not in persisted
+    # 10-char "[redacted]" marker + 7990 chars = 8000-char cap.
+    assert persisted == "[redacted]" + "b" * 7990
 
 
 def test_final_answer_event_carries_optional_redacted_reasoning(tmp_path):

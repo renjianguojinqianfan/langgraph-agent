@@ -119,7 +119,7 @@ def test_mcp_tools_are_mounted(tmp_path):
         tools=build_tools(settings),
         model_store=ModelStore(settings, home_dir=settings.data_path / "home"),
     )
-    names = {t.name for t in tm._tools}
+    names = set(tm.assembled_tool_names)
     assert "mcp__echo__echo" in names
     assert "mcp__echo__write_file" in names
     tm.shutdown()

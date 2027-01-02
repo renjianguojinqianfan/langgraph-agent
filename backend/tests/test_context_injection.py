@@ -35,8 +35,9 @@ from backend.core.agent.inject import (
 from backend.core.agent.nodes import AgentRuntime
 from backend.core.agent.prompts import EXECUTOR_SYSTEM, PLANNER_SYSTEM
 from backend.core.agent.state import AgentState
-from backend.core.llm.client import LLMResponse
-from backend.tests.conftest import make_agent_host, make_isolated_settings, make_settings
+from backend.core.agent.subagent import SubAgentExecutor, SubTaskSpec
+from backend.core.llm.client import LLMResponse, MockLLMClient
+from backend.tests.conftest import make_agent_host, make_isolated_settings, make_manager, make_settings
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -565,16 +566,47 @@ def test_compress_budget_excludes_inject(tmp_path: Path, tmp_home: Path) -> None
 
 
 # ── 4.8 injection nodes ──────────────────────────────────────────────────────
-def test_subtask_runtime_shares(tmp_path: Path, tmp_home: Path) -> None:
+def test_subtask_runtime_shares_parent_context_injection(tmp_path: Path, tmp_home: Path) -> None:
+    class _RecordingSubtaskLLM(MockLLMClient):
+        def __init__(self) -> None:
+            super().__init__(final_answer="subtask done")
+            self.payloads: List[List[Dict[str, Any]]] = []
+
+        def complete(
+            self,
+            messages: List[Dict[str, Any]],
+            tools: Any = None,
+            **kwargs: Any,
+        ) -> LLMResponse:
+            self.payloads.append(messages)
+            return super().complete(messages, tools, **kwargs)
+
     settings = _settings(tmp_path)
     _write(_sandbox(settings) / "AGENTS.md", "ORIGINAL-SANDBOX")
-    main_rt = _runtime(settings)
-    # subagent.py 的构造路径：同一 tm/settings，同一个图（#138 后无 subtask 拓扑）
-    sub_rt = _runtime(settings, task_id="research:sub:abcd1234")
-    main_system = _system_of(main_rt, _state(), PLANNER_SYSTEM)
-    sub_system = _system_of(sub_rt, _state(), PLANNER_SYSTEM)
-    assert sub_system == main_system
-    assert "ORIGINAL-SANDBOX" in sub_system
+    llm = _RecordingSubtaskLLM()
+    tm = make_manager(settings, llm)
+    parent_system = _system_of(_runtime(settings), _state(), PLANNER_SYSTEM)
+    parent_inject = parent_system[len(PLANNER_SYSTEM) :]
+    assert parent_inject == build_inject_block(settings, home_dir=tmp_home)
+
+    result = SubAgentExecutor(tm, settings).run_subtask(
+        SubTaskSpec(
+            subtask_id="research:sub:abcd1234",
+            name="research",
+            instruction="research the task",
+            parent_task_id="t1",
+        )
+    )
+
+    assert result.status == "completed"
+    assert result.summary == "subtask done"
+    assert llm.payloads, "real subtask must call its LLM"
+    subtask_system = str(llm.payloads[0][0]["content"])
+    assert "ORIGINAL-SANDBOX" in subtask_system
+    assert AGENTS_SECTION in subtask_system
+    assert ENV_SECTION in subtask_system
+    # The subtask has its own base prompt, but receives the parent's exact inject suffix.
+    assert subtask_system.endswith(parent_inject)
 
 
 def test_summary_call_excludes_the_injected_block(tmp_path: Path, tmp_home: Path) -> None:

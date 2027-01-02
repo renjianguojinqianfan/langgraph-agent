@@ -66,7 +66,7 @@ def _write_tasks_file(settings: Settings, records: list[dict]) -> bytes:
     return payload
 
 
-def _sample_task(task_id="abc") -> Task:
+def _sample_task(task_id="abc", created_at="2025-01-01T00:00:00+00:00") -> Task:
     return Task(
         id=task_id,
         title="demo",
@@ -77,7 +77,7 @@ def _sample_task(task_id="abc") -> Task:
         steps=[StepRecord(index=1, round=1, thought="plan", tool_calls=[], status="done")],
         final_answer="done",
         error=None,
-        created_at="2025-01-01T00:00:00+00:00",
+        created_at=created_at,
         updated_at="2025-01-01T00:00:01+00:00",
     )
 
@@ -103,13 +103,13 @@ def test_load_missing_returns_none(settings):
 
 def test_list_tasks_returns_newest_first(settings):
     p = Persistence(settings)
-    p.save_task(_sample_task("t1"))
-    p.save_task(_sample_task("t2"))
+    p.save_task(_sample_task("middle", created_at="2025-01-01T00:00:01+00:00"))
+    p.save_task(_sample_task("oldest", created_at="2025-01-01T00:00:00+00:00"))
+    p.save_task(_sample_task("newest", created_at="2025-01-01T00:00:02+00:00"))
+
     tasks = p.list_tasks()
-    assert len(tasks) == 2
-    # list is sorted by created_at desc; both share the same timestamp here so
-    # just assert both ids are present.
-    assert {t.id for t in tasks} == {"t1", "t2"}
+
+    assert [t.id for t in tasks] == ["newest", "middle", "oldest"]
 
 
 def test_tasks_persisted_to_disk_and_reloadable(settings):
@@ -204,7 +204,14 @@ def test_failed_batch_keeps_memory_and_disk_on_the_old_records(settings, monkeyp
 # ── ADR 0013 decision 1: the current format is the only readable one ────────
 def test_current_record_round_trips_through_tasks_json(settings):
     """The current format reads back field for field and re-dumps identically."""
-    _write_tasks_file(settings, [_current_record()])
+    expected = _current_record()
+    # Defaults are spelled out independently of Pydantic/model_dump so a dump
+    # that drops a default-valued field (notably plan_hash) cannot hide here.
+    expected["stop_reason"] = ""
+    expected["steps"][0]["reasoning"] = ""
+    for turn in expected["conversation"]:
+        turn["skills"] = []
+    _write_tasks_file(settings, [expected])
 
     p = Persistence(settings)
     loaded = p.load_task("abc")
@@ -219,9 +226,15 @@ def test_current_record_round_trips_through_tasks_json(settings):
     assert loaded.steps[0].tool_calls[0].input == {"path": "a.txt"}
 
     assert p.save_task(loaded) is True
+    raw_records = json.loads((settings.data_path / "tasks.json").read_text(encoding="utf-8"))
+    assert len(raw_records) == 1
+    raw_record = raw_records[0]
+    # Exact disk contract including default-valued fields such as plan_hash.
+    assert raw_record == expected
+
     rebuilt = Persistence(settings).load_task("abc")
     assert rebuilt is not None
-    assert rebuilt.model_dump(mode="json") == loaded.model_dump(mode="json")
+    assert rebuilt.model_dump(mode="json") == expected
     assert not list(settings.data_path.glob("tasks.json.corrupt-*"))
 
 

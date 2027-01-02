@@ -255,26 +255,49 @@ def test_background_child_with_redirected_output_survives(settings):
     assert marker.exists(), "a redirected background child did not survive the return"
 
 
-def test_background_pumps_exit_after_the_tree_is_reaped(settings):
-    """While the child lives its pumps drain; a stop closes them and they exit."""
+def test_background_output_stops_after_the_tree_is_reaped(settings):
+    """Background writes continue after run() returns and stop once reaped."""
+    marker = settings.artifacts_path / "pump_ticks.txt"
     tool = ShellTool(settings)
     flag = threading.Event()
     tool.stop_checker = flag.is_set
     try:
-        res = tool.run(command="sleep 5 & echo started", timeout=30, **BASH)
+        res = tool.run(
+            command=(
+                f"(for i in $(seq 1 40); do echo tick >> '{marker.as_posix()}'; "
+                "sleep 0.3; done) & echo started"
+            ),
+            timeout=30,
+            **BASH,
+        )
         assert res.success is True, res.error
+        assert res.data["stdout"].strip() == "started"
 
-        pumps = [t for t in threading.enumerate() if t.name.startswith("shell-pump")]
-        assert pumps, "the returned call dropped the background pumps (its pipes would break)"
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if marker.exists() and marker.read_text(encoding="utf-8").count("tick") >= 2:
+                break
+            time.sleep(0.02)
+        assert marker.exists() and marker.read_text(encoding="utf-8").count("tick") >= 2, (
+            "background child stopped writing after the call returned"
+        )
     finally:
         flag.set()
 
+    # Wait for a settled 0.35s window (reaper finished), then verify 1s of silence.
     deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        if not any(t.name.startswith("shell-pump") for t in threading.enumerate()):
+    previous = marker.read_text(encoding="utf-8")
+    while True:
+        time.sleep(0.35)
+        current = marker.read_text(encoding="utf-8")
+        if current == previous:
             break
-        time.sleep(0.05)
-    assert not [t for t in threading.enumerate() if t.name.startswith("shell-pump")]
+        assert time.monotonic() < deadline, "background output never settled after stop"
+        previous = current
+    time.sleep(1.0)
+    assert marker.read_text(encoding="utf-8") == previous, (
+        "background output continued after the process tree was reaped"
+    )
 
 
 def test_stop_after_return_kills_the_background_process(settings):
@@ -730,7 +753,7 @@ def test_pwsh_stop_reaps_the_background_process_tree(settings):
 # ── wiring: the manager gives the tool a stop watcher ──────────────────────
 def test_task_manager_wires_shell_to_the_stop_flag(tmp_path):
     tm = make_manager(make_settings(tmp_path), MockLLMClient(final_answer="ok"))
-    shell = next(t for t in tm._tools if t.name == "shell")
+    shell = next(t for t in tm.tool_face if t.name == "shell")
     assert shell.stop_checker is not None
 
     from backend.core.runtime_context import set_current_task_id
@@ -738,11 +761,11 @@ def test_task_manager_wires_shell_to_the_stop_flag(tmp_path):
     set_current_task_id("task-1")
     try:
         assert shell.stop_checker() is False
-        tm._stop_flags["task-1"] = True
+        tm.request_stop("task-1")
         assert shell.stop_checker() is True
     finally:
         set_current_task_id(None)
-        tm._stop_flags.pop("task-1", None)
+        tm.clear_stop("task-1")
 
 
 def test_task_stop_ends_a_running_command(tmp_path):

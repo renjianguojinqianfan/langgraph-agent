@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from backend.config import Settings
 from backend.core.mcp.client import McpServerConfig
@@ -467,7 +468,10 @@ def test_mcp_cleanup_after_a_failing_step_kills_the_child(tmp_path, mcp_managers
 
 
 def test_mcp_manager_config_validation():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError) as excinfo:
         McpServerConfig(name="", command="x")
-    with pytest.raises(Exception):
+    assert excinfo.value.errors()[0]["loc"] == ("name",)
+
+    with pytest.raises(ValidationError) as excinfo:
         McpServerConfig(name="ok", command="")
+    assert excinfo.value.errors()[0]["loc"] == ("command",)

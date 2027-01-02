@@ -12,6 +12,7 @@ import threading
 from typing import Any, Dict, List
 
 import httpx
+import openai
 import pytest
 
 from backend.core.agent.nodes import AgentRuntime
@@ -146,7 +147,7 @@ def test_openai_http_error_records_the_response_and_error(caplog):
             sink=_sink(events),
             redact=lambda text: text.replace("sk-canary", "[redacted]"),
         ):
-            with pytest.raises(Exception):
+            with pytest.raises(openai.AuthenticationError):
                 client.complete([{"role": "user", "content": "hi"}])
 
     record = _final(events)
@@ -187,13 +188,13 @@ def test_timeout_is_recorded_as_an_error_without_inventing_a_response():
     events: List[Dict[str, Any]] = []
     client = _openai_client(handler)
     with llm_call_scope(owner_task_id="task-1", source="main", sink=_sink(events)):
-        with pytest.raises(Exception):
+        with pytest.raises(openai.APITimeoutError):
             client.complete([{"role": "user", "content": "hi"}])
 
     record = _final(events)
     assert record["status"] == "error"
     assert record["response"] is None
-    assert record["error"]
+    assert "timed out" in record["error"].lower()
 
 
 def test_anthropic_uses_the_same_record_contract():

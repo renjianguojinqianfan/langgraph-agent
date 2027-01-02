@@ -123,10 +123,12 @@ def test_web_search_returns_structured_results():
         tool = WebSearchTool(Settings(_env_file=None, search_provider="duckduckgo"))
         res = tool.run(query="latest AI agents", max_results=3)
     assert res.success is True
-    results = res.data["results"]
-    assert len(results) == 3
-    for r in results:
-        assert {"title", "snippet", "url"} <= set(r.keys())
+    assert res.data["query"] == "latest AI agents"
+    assert res.data["results"] == [
+        {"title": "r0", "snippet": "snippet 0", "url": "https://e0.test"},
+        {"title": "r1", "snippet": "snippet 1", "url": "https://e1.test"},
+        {"title": "r2", "snippet": "snippet 2", "url": "https://e2.test"},
+    ]
 
 
 def test_web_search_requires_query():

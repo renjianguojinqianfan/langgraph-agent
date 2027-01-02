@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -73,7 +74,7 @@ EXPLORE_MEMBERS = [
 # ── fixtures / helpers ───────────────────────────────────────────────────────
 @pytest.fixture(autouse=True)
 def _clear_task_ctx():
-    """``_exec_one`` re-seats the parent task id on the calling thread and never
+    """``run_subtask`` re-seats the parent task id on the calling thread and never
     restores it (harmless on the pool / worker threads it is built for, but not
     on pytest's one reused thread)."""
     set_current_task_id(None)
@@ -140,7 +141,7 @@ def _mounted_managers(tmp_path) -> List[Tuple[str, TaskManager, SubAgentExecutor
             # A real server would spawn a subprocess; TaskManager appends
             # discovered MCP tools to the same list the same way, so mount two.
             for tool_name in ("fetch", "create_issue"):
-                tm._tools.append(
+                tm.tool_face.append(
                     McpTool(
                         server_name="demo",
                         tool_name=tool_name,
@@ -235,7 +236,7 @@ def test_tier_face_names_intersect_with_the_loaded_face():
 
 def test_resolve_tool_face_narrows_but_never_widens(tmp_path):
     tm = make_manager(make_settings(tmp_path), _CountingMock())
-    tools = tm._tools
+    tools = tm.tool_face
     names = [t.name for t in tools]
 
     # subset=None -> the whole tier as it resolves against the real face.
@@ -265,11 +266,11 @@ def test_resolve_tool_face_refuses_a_tier_member_that_is_not_mounted(
     收窄不进去的档外名。清单是字面量，不用 ``tier_face_names`` 自算。
     """
     tm = make_manager(make_settings(tmp_path), _CountingMock())
-    names = [t.name for t in tm._tools]
+    names = [t.name for t in tm.tool_face]
     assert "ghost_tool" in TOOL_TIERS[EXPLORE_TIER] and "ghost_tool" not in names
 
     with pytest.raises(TierError) as excinfo:
-        resolve_tool_face(tm._tools, EXPLORE_TIER, ["ghost_tool"])
+        resolve_tool_face(tm.tool_face, EXPLORE_TIER, ["ghost_tool"])
     message = str(excinfo.value)
     assert "ghost_tool" in message
     assert "not mounted" in message
@@ -284,11 +285,11 @@ def test_out_of_tier_refusal_lists_the_loaded_face_too(tmp_path, ghost_tier):
     照旧点名，清单也照旧是字面量，不用 ``tier_face_names`` 自算。
     """
     tm = make_manager(make_settings(tmp_path), _CountingMock())
-    names = [t.name for t in tm._tools]
+    names = [t.name for t in tm.tool_face]
     assert "ghost_tool" in TOOL_TIERS[EXPLORE_TIER] and "ghost_tool" not in names
 
     with pytest.raises(TierError) as excinfo:
-        resolve_tool_face(tm._tools, EXPLORE_TIER, ["read", "shell"])
+        resolve_tool_face(tm.tool_face, EXPLORE_TIER, ["read", "shell"])
     message = str(excinfo.value)
 
     assert "shell" in message  # 拒的还是拒，被拒的名照旧在
@@ -303,7 +304,7 @@ def test_check_face_resolves_without_running_anything(tmp_path):
 
     assert ex.check_face(_spec(tier=EXECUTE_TIER, tools=["read"])) == ["read"]
     assert ex.check_face(_spec(tier=EXPLORE_TIER)) == tier_face_names(
-        [t.name for t in tm._tools], EXPLORE_TIER
+        [t.name for t in tm.tool_face], EXPLORE_TIER
     )
     assert mock.turns == 0  # a face query is not a run
 
@@ -316,7 +317,7 @@ def test_shell_and_spawn_subagent_are_outside_every_tier(tmp_path):
         assert "spawn_subagent" not in TOOL_TIERS[tier]
 
     for label, tm, ex in _mounted_managers(tmp_path):
-        names = [t.name for t in tm._tools]
+        names = [t.name for t in tm.tool_face]
         # 非空转前提：两个工具在父装配面上真的存在，只是进不了子任务。
         assert {"shell", "spawn_subagent"} <= set(names), f"{label} 装配面缺工具"
         for tier in (EXPLORE_TIER, EXECUTE_TIER):
@@ -338,7 +339,7 @@ def test_external_write_family_is_out_of_reach_in_every_tier(tmp_path):
     """档外即不可达：外部写 / 逃逸舱 / 生成型工具一个都进不了子任务。"""
     seen_mounted: set = set()
     for label, tm, ex in _mounted_managers(tmp_path):
-        names = {t.name for t in tm._tools}
+        names = {t.name for t in tm.tool_face}
         seen_mounted |= names
         for tier in (EXPLORE_TIER, EXECUTE_TIER):
             face = set(ex.check_face(_spec(subtask_id=f"{label}:sub:1", tier=tier)))
@@ -359,7 +360,7 @@ def test_spawned_subtask_face_carries_the_sandbox_writes_only(tmp_path):
 
     assert set(execute) - set(explore) == {"write", "edit"}
     assert "ls" in explore  # 目录可见性是只读档的原语（#17）
-    assert "file_io" not in {t.name for t in tm._tools}
+    assert "file_io" not in {t.name for t in tm.tool_face}
     assert "spawn_subagent" not in execute  # anti-recursion
     assert "web_search" in execute
 
@@ -374,13 +375,13 @@ def test_run_subtask_single_spec(tmp_path):
 
     assert res.status == "completed"
     assert "single done" in res.summary
-    assert res.tool_face == tier_face_names([t.name for t in tm._tools], DEFAULT_TIER)
+    assert res.tool_face == tier_face_names([t.name for t in tm.tool_face], DEFAULT_TIER)
     # The subtask was offered exactly its tier face, not the parent's whole face.
     assert mock.offered == res.tool_face
 
 
 def test_run_subtask_refuses_a_bad_request_without_a_single_round(tmp_path):
-    """TierError 在 `_exec_one` 里不开跑：零 LLM 轮次、零工具调用、零副作用。"""
+    """TierError 在 `run_subtask` 里不开跑：零 LLM 轮次、零工具调用、零副作用。"""
     settings = make_settings(tmp_path)
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock)
@@ -400,8 +401,7 @@ def test_spawn_subagent_tool_wired_and_runs(tmp_path):
     settings = make_settings(tmp_path)
     mock = _CountingMock(plan=["p"], final_answer="spawned done")
     tm = make_manager(settings, mock)
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
-    assert tool.executor is not None
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
 
     res = tool.run(name="research", instruction="collect facts")
     assert res.success is True
@@ -416,7 +416,7 @@ def test_spawn_subagent_tool_wired_and_runs(tmp_path):
 def test_spawn_subagent_advertises_the_two_tiers(tmp_path):
     settings = make_settings(tmp_path)
     tm = make_manager(settings, _CountingMock())
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
     props = tool.args_schema["properties"]
     assert props["tier"]["enum"] == [EXECUTE_TIER, EXPLORE_TIER]
     assert "tools" in props
@@ -427,7 +427,7 @@ def test_spawn_subagent_narrows_to_the_requested_subset(tmp_path):
     settings = make_settings(tmp_path)
     mock = _CountingMock(plan=["p"], final_answer="narrowed")
     tm = make_manager(settings, mock)
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
 
     res = tool.run(name="reader", instruction="read one file", tools=["read", "grep"])
     assert res.success is True
@@ -435,39 +435,23 @@ def test_spawn_subagent_narrows_to_the_requested_subset(tmp_path):
     assert "write" not in mock.offered  # narrower than the default tier
 
 
-def _recording_run(started: List[SubTaskSpec]):
-    """A stand-in ``run_subtask`` that only records — proves it never ran."""
-
-    def _fake(spec, publish=None):
-        started.append(spec)
-        return SubTaskResult(subtask_id=spec.subtask_id, name=spec.name, status="completed")
-
-    return _fake
-
-
-def test_spawn_subagent_refuses_a_widening_request_before_running(
-    tmp_path, event_bus, monkeypatch
-):
+def test_spawn_subagent_refuses_a_widening_request_before_running(tmp_path, event_bus):
     """越界的 `tools` 名字：工具直接 success=False + 理由，executor 一次都没被调用。"""
     settings = make_settings(tmp_path)
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock, event_bus=event_bus)
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
-    started: List[SubTaskSpec] = []
-    assert tm._subagent is not None
-    monkeypatch.setattr(tm._subagent, "run_subtask", _recording_run(started))
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
 
     res = tool.run(name="widening", instruction="try it", tools=["read", "shell"])
 
     assert res.success is False
     assert "shell" in (res.error or "") and "read" in (res.error or "")
-    assert started == []
     assert mock.turns == 0
     assert list(settings.artifacts_path.glob("**/*") if settings.artifacts_path.exists() else []) == []
 
 
 def test_spawn_subagent_refuses_an_unmounted_tier_member_before_running(
-    tmp_path, ghost_tier, monkeypatch
+    tmp_path, ghost_tier
 ):
     """#74: 档内但本次没装载的名字与档外同等处理——预检即拒，探子都不派。
 
@@ -478,16 +462,12 @@ def test_spawn_subagent_refuses_an_unmounted_tier_member_before_running(
     settings = make_settings(tmp_path)
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock)
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
-    started: List[SubTaskSpec] = []
-    assert tm._subagent is not None
-    monkeypatch.setattr(tm._subagent, "run_subtask", _recording_run(started))
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
 
     res = tool.run(name="probe", instruction="try it", tier=EXPLORE_TIER, tools=["ghost_tool"])
 
     assert res.success is False
     assert "ghost_tool" in (res.error or "") and "not mounted" in (res.error or "")
-    assert started == []
     assert mock.turns == 0
     assert list(settings.artifacts_path.glob("**/*") if settings.artifacts_path.exists() else []) == []
 
@@ -498,7 +478,7 @@ def test_unmounted_name_folds_the_same_reason_on_both_paths(tmp_path, ghost_tier
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock)
     ex = SubAgentExecutor(tm, settings)
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
 
     direct = ex.run_subtask(
         _spec(subtask_id="um:sub:1", tier=EXPLORE_TIER, tools=["ghost_tool"])
@@ -575,32 +555,36 @@ def test_refused_spawn_lands_the_reason_on_the_event_stream_and_starts_nothing(
     assert list(settings.artifacts_path.glob("**/*") if settings.artifacts_path.exists() else []) == []
 
 
-def test_spawn_subagent_rejects_an_unknown_tier(tmp_path, monkeypatch):
+def test_spawn_subagent_rejects_an_unknown_tier(tmp_path):
     settings = make_settings(tmp_path)
     mock = _CountingMock(plan=["p"], final_answer="never")
     tm = make_manager(settings, mock)
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
-    started: List[SubTaskSpec] = []
-    assert tm._subagent is not None
-    monkeypatch.setattr(tm._subagent, "run_subtask", _recording_run(started))
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
 
     res = tool.run(name="bogus", instruction="hi", tier="oracle")
 
     assert res.success is False
     assert "oracle" in (res.error or "")
-    assert started == [] and mock.turns == 0
+    assert mock.turns == 0
 
 
 def test_subagent_disabled_removes_the_spawn_tool(tmp_path):
     """`subagent_enabled=False` 现在摘的是工具本身，不再只是不挂执行器。"""
     settings = make_settings(tmp_path, subagent_enabled=False)
-    tm = make_manager(settings, _CountingMock())
-    names = {t.name for t in tm._tools}
+    mock = _CountingMock()
+    tm = make_manager(settings, mock)
+    names = {t.name for t in tm.tool_face}
     assert "spawn_subagent" not in names
-    assert "spawn_subagent" not in {s["function"]["name"] for s in tm._tool_schemas}
-    assert tm._subagent is None
     # The rest of the face is untouched.
     assert {"read", "write", "ls"} <= names
+
+    # What the LLM is actually offered must not advertise the disabled tool either.
+    task_id = tm.create_task(title="no spawn", user_input="do it")
+    assert tm.wait_for_idle(timeout=15.0)
+    assert tm.get_task(task_id).status.value == "INTERRUPTED"
+    assert mock.offered, "real round must offer tools to the LLM"
+    assert "spawn_subagent" not in mock.offered
+    assert {"read", "write", "ls"} <= set(mock.offered)
 
 
 class _StubExecutor:
@@ -630,7 +614,7 @@ def test_spawn_subagent_records_parent_task_id_and_tier(tmp_path):
     rollback ledger and the stop signal attached."""
     settings = make_settings(tmp_path)
     tm = make_manager(settings, _CountingMock())
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
     stub = _StubExecutor()
     tool.executor = stub
     set_current_task_id("parent-9")
@@ -649,7 +633,7 @@ def test_spawn_subagent_records_parent_task_id_and_tier(tmp_path):
 def test_spawn_subagent_defaults_to_the_execute_tier(tmp_path):
     settings = make_settings(tmp_path)
     tm = make_manager(settings, _CountingMock())
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
     stub = _StubExecutor()
     tool.executor = stub
     res = tool.run(name="n", instruction="i", tools=["read"])
@@ -757,8 +741,7 @@ def test_approved_spawn_cannot_reach_external_writes_and_has_no_side_effect(tmp_
     subtask_id = spawn_results[0]["output"]["subtask_id"]
 
     # 1) Not on the face: neither from the executor's side nor from the model's.
-    ex = tm._subagent
-    assert ex is not None
+    ex = SubAgentExecutor(tm, settings)
     face = ex.check_face(_spec(subtask_id=subtask_id, tier=EXECUTE_TIER))
     for name in ("shell", "spawn_subagent"):
         assert name not in face
@@ -874,30 +857,59 @@ class _SleepingMock(MockLLMClient):
         return super().complete(messages, tools, **kwargs)
 
 
-def _run_two_specs_through_the_pool(settings, tm):
-    """`subagent_max_concurrency` still sizes the executor's pool; the two
-    timing tests below keep the cap honest now that entry B no longer submits."""
+class _ConcurrentMock(MockLLMClient):
+    """Block each tool-calling LLM turn on one gate and signal 1st / 2nd arrival."""
+
+    def __init__(self) -> None:
+        super().__init__(plan=["p"], final_answer="done")
+        self.release = threading.Event()
+        self.first_entered = threading.Event()
+        self.second_entered = threading.Event()
+        self._calls = 0
+        self._lock = threading.Lock()
+
+    def complete(self, messages, tools=None, **kwargs):
+        if tools:
+            with self._lock:
+                self._calls += 1
+                call_number = self._calls
+            if call_number == 1:
+                self.first_entered.set()
+            elif call_number == 2:
+                self.second_entered.set()
+            assert self.release.wait(timeout=10), "test did not release the LLM turn"
+        return super().complete(messages, tools, **kwargs)
+
+
+def _run_two_subtasks(tm, mock, settings, *, expect_overlap: bool) -> None:
+    """Drive two external callers through run_subtask and assert LLM overlap."""
     ex = SubAgentExecutor(tm, settings)
     specs = [
         _spec(subtask_id=f"pool:sub:{i}", name=f"s{i}", instruction="think quietly")
         for i in range(2)
     ]
-    start = time.time()
-    futures = [ex._pool.submit(ex._exec_one, s) for s in specs]
-    results = [f.result(timeout=60) for f in futures]
-    return results, time.time() - start
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        try:
+            first = callers.submit(ex.run_subtask, specs[0])
+            assert mock.first_entered.wait(timeout=5), "first subtask never reached its LLM turn"
+            second = callers.submit(ex.run_subtask, specs[1])
+            if expect_overlap:
+                assert mock.second_entered.wait(timeout=5), "second LLM turn did not overlap"
+            else:
+                assert not mock.second_entered.wait(timeout=0.5), "LLM turns overlapped despite cap=1"
+            mock.release.set()
+            results = [first.result(timeout=30), second.result(timeout=30)]
+        finally:
+            mock.release.set()
+    assert all(r.status == "completed" for r in results)
 
 
 def test_parallel_subtasks_overlap(tmp_path):
     settings = make_settings(tmp_path, subagent_max_concurrency=2)
-    tm = make_manager(settings, _SleepingMock(sleep=0.4))
-    results, elapsed = _run_two_specs_through_the_pool(settings, tm)
+    mock = _ConcurrentMock()
+    tm = make_manager(settings, mock)
 
-    assert len(results) == 2
-    assert all(r.status == "completed" for r in results)
-    # #139: one 0.4s LLM round per subtask (the automatic planner round is
-    # gone). With 2 workers ~0.4s, not ~0.8s.
-    assert elapsed < 0.7, f"subtasks did not overlap (elapsed={elapsed:.2f}s)"
+    _run_two_subtasks(tm, mock, settings, expect_overlap=True)
 
 
 def test_run_subtask_is_bounded_by_the_wall_clock_timeout(tmp_path):
@@ -915,12 +927,10 @@ def test_run_subtask_is_bounded_by_the_wall_clock_timeout(tmp_path):
 
 def test_serial_subtasks_when_concurrency_1(tmp_path):
     settings = make_settings(tmp_path, subagent_max_concurrency=1)
-    tm = make_manager(settings, _SleepingMock(sleep=0.4))
-    results, elapsed = _run_two_specs_through_the_pool(settings, tm)
+    mock = _ConcurrentMock()
+    tm = make_manager(settings, mock)
 
-    assert len(results) == 2
-    # One 0.4s round each, serialized: ~0.8s. Parallel would be ~0.4s.
-    assert elapsed >= 0.7, f"subtasks ran in parallel despite concurrency=1 (elapsed={elapsed:.2f}s)"
+    _run_two_subtasks(tm, mock, settings, expect_overlap=False)
 
 
 # ── the shared graph, stop propagation and failure folding ───────────────────
@@ -931,8 +941,8 @@ def test_graph_compiles_without_a_confirm_node(tmp_path):
         task_id="sub",
         task_manager=tm,
         llm=tm._llm,
-        tools=tm._tools,
-        tool_schemas=tm._tool_schemas,
+        tools=tm.tool_face,
+        tool_schemas=[t.to_openai_schema() for t in tm.tool_face],
     )
     graph = build_graph(runtime)
     assert graph is not None
@@ -994,7 +1004,7 @@ def _run_stopped_subtask(tmp_path, stop_key: str, parent_task_id: str):
     settings = make_settings(tmp_path)
     mock = _KeepLoopingMock()
     tm = make_manager(settings, mock)
-    tm._stop_flags[stop_key] = True  # the authoritative signal nodes poll
+    tm.request_stop(stop_key)  # the authoritative signal nodes poll
     ex = SubAgentExecutor(tm, settings)
     spec = SubTaskSpec(
         subtask_id="p60:sub:1",
@@ -1023,7 +1033,7 @@ def test_timeout_fold_stops_the_worker_at_the_next_node_boundary(tmp_path):
     """#71 AC：超时折 failed 之后，池 worker 必须真的退出，而不是继续烧轮次。
 
     「旗标消失」是 worker 退出的**目击证人**而非定义：清旗挂在子任务 future 的 done
-    callback 上，回调在 ``_exec_one`` 返回后、同一池线程取下一件工作之前触发，所以
+    callback 上，回调在子任务执行返回后、同一池线程取下一件工作之前触发，所以
     等到旗标不见 = 等到那次退出 = 池位归还。（反向不成立：callback 抛异常会被
     concurrent.futures 吞掉，那时这里读到的是「还活着」。）
 
@@ -1057,7 +1067,7 @@ def test_timeout_fold_stops_the_worker_at_the_next_node_boundary(tmp_path):
             time.sleep(0.02)
         assert not tm.is_stop_flagged(sid), (
             "旗标没被清：worker 还没退出（done callback 没跑），"
-            "或子任务 id 泄漏在进程级 _stop_flags 里没人 pop"
+            "或子任务 id 泄漏在进程级 stop 标志里没人清"
         )
         # 在途那一轮的宽限；口径对齐 #60 的 `executor_calls < 5`。
         extra = mock.executor_calls - at_fold
@@ -1072,45 +1082,61 @@ def test_a_queued_subtask_that_never_starts_leaves_no_stop_flag(tmp_path):
     settings = make_settings(
         tmp_path, subagent_timeout_sec=1, subagent_max_concurrency=1
     )
-    mock = _CountingMock()
+    gate = threading.Event()
+    holder_started = threading.Event()
+    queued_started = threading.Event()
+
+    class _BlockingHolderMock(MockLLMClient):
+        def complete(self, messages, tools=None, **kwargs):
+            if tools and "hold the slot" in str(messages):
+                holder_started.set()
+                assert gate.wait(timeout=10), "test did not release the slot holder"
+            elif tools:
+                queued_started.set()
+            return super().complete(messages, tools, **kwargs)
+
+    mock = _BlockingHolderMock(plan=["p"], final_answer="done")
     tm = make_manager(settings, mock)
     ex = SubAgentExecutor(tm, settings)
-    gate = threading.Event()
-
-    def _hold_the_only_slot() -> str:
-        gate.wait(10)
-        return "released"
-
-    holder = ex._pool.submit(_hold_the_only_slot)  # 占住唯一池位 → 下面的 spec 只能排队
-    try:
-        res = ex.run_subtask(_spec(subtask_id=sid, instruction="never starts"))
-        assert res.status == "failed"
-        assert "timeout" in res.error
-        assert not tm.is_stop_flagged(sid), "排队未启动的 future 被误置旗"
-        assert mock.turns == 0, "被取消的排队项不该跑过一轮"
-    finally:
-        gate.set()
-        holder.result(timeout=10)
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        holder = callers.submit(
+            ex.run_subtask,
+            _spec(subtask_id="queue71:holder", instruction="hold the slot"),
+        )
+        try:
+            assert holder_started.wait(timeout=5), "slot holder never reached its LLM turn"
+            queued = callers.submit(
+                ex.run_subtask, _spec(subtask_id=sid, instruction="never starts")
+            )
+            res = queued.result(timeout=10)
+            assert res.status == "failed"
+            assert "timeout" in res.error
+            assert not tm.is_stop_flagged(sid), "排队未启动的 future 被误置旗"
+            assert not queued_started.is_set(), "被取消的排队项不该开跑"
+        finally:
+            gate.set()
+            holder.result(timeout=10)
 
 
 def test_subtask_crash_folds_back_as_failed_and_the_parent_survives(
-    tmp_path, event_bus, monkeypatch
+    tmp_path, event_bus
 ):
-    """崩掉的子任务只折回成一次失败的工具调用，父任务必须自己收场。
+    """子任务 LLM 运行中抛错 -> 折回成一次失败的工具调用，父任务必须自己收场。
 
     #137 重裁（#46 曾把这里改判成 UNVERIFIED）：验证层退役后不再有机器判决，
     「零成功却声称完成」任务照常停在 INTERRUPTED；「不跟着子任务一起崩」这条钉子
     没动（终态不是 FAILED、也没有异常）。
     """
     settings = make_settings(tmp_path)
-    mock = _EscalatingSubtaskMock()
+
+    class _SubtaskCrashMock(_EscalatingSubtaskMock):
+        def complete(self, messages, tools=None, **kwargs):
+            if self.MARKER in self._user_text(messages):
+                raise RuntimeError("subtask llm crashed")
+            return super().complete(messages, tools, **kwargs)
+
+    mock = _SubtaskCrashMock()
     tm = make_manager(settings, mock, event_bus=event_bus)
-    assert tm._subagent is not None
-
-    def _boom(spec, publish=None):
-        raise RuntimeError("subtask worker crashed")
-
-    monkeypatch.setattr(tm._subagent, "_exec_one", _boom)
     task_id = tm.create_task(title="crash", user_input="派一个子任务去探针")
     task = _run_until_done(tm, task_id)
 
@@ -1148,13 +1174,15 @@ def test_subtask_failure_reports_the_cause_not_a_silent_success(tmp_path):
             raise RuntimeError("simulated provider 403")
 
     tm = make_manager(settings, _CrashMock(plan=["p"]))
-    res = tm._subagent.run_subtask(_spec(subtask_id="fail:sub:1", tier=EXPLORE_TIER))
+    res = SubAgentExecutor(tm, settings).run_subtask(
+        _spec(subtask_id="fail:sub:1", tier=EXPLORE_TIER)
+    )
     assert res.status == "failed"
     assert "403" in res.error
     assert "403" in res.summary
     # The run did start, on the explore face only (no writes).
     assert res.tool_face == tier_face_names(
-        [t.name for t in tm._tools], EXPLORE_TIER
+        [t.name for t in tm.tool_face], EXPLORE_TIER
     )
     assert "write" not in res.tool_face
 

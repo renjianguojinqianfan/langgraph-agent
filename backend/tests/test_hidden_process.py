@@ -84,16 +84,29 @@ def test_install_is_a_noop_outside_windows(monkeypatch) -> None:
 
 def test_install_wraps_popen_on_windows(monkeypatch) -> None:
     monkeypatch.setattr(hidden_process, "_IS_WINDOWS", True)
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    class FakePopen:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            calls.append((args, kwargs))
+
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
     original = subprocess.Popen
 
     patch = _hidden_process.install_hidden_popen()
     try:
         assert patch.installed is True
         assert subprocess.Popen is not original
+        subprocess.Popen(["git", "status"], creationflags=0x4)
+        subprocess.Popen(["git", "status"])
     finally:
         patch.restore()
 
     assert subprocess.Popen is original
+    assert calls == [
+        ((["git", "status"],), {"creationflags": 0x4 | 0x08000000}),
+        ((["git", "status"],), {"creationflags": 0x08000000}),
+    ]
 
 
 def _fixture_info() -> dict[str, Any]:
