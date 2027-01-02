@@ -1,13 +1,13 @@
 # 能力包线 re-scope 取证（D6）
 
-> 状态：**已拍板**：§0 决策日志记全局规划访谈（2026-10-18 – 10-19）的逐条结论；权威以 [ADR 0009](adr/0009-minimal-agent-chapter.md) 为准，本节退为过程记录。§1 起是 2026-10-17 的证据与候选处置，与 §0 冲突处以 §0 为准。
+> 状态：**已拍板**：§0 决策日志记全局规划访谈（2026-10-18 – 10-19）的逐条结论；权威以 [ADR 0009](../adr/0009-minimal-agent-chapter.md) 为准，本节退为过程记录。§1 起是 2026-10-17 的证据与候选处置，与 §0 冲突处以 §0 为准。
 > 时点：2026-10-17，基线 `master` @ `bd3d6a5`（S0–S6 已合入）。
 > 范围：能力包线（#67 / #78 / #79 / #81 / #86 / #118）及其活 spec；顺带记录被同一批旧概念污染的票面。
 > 方法：读 16 张开放票正文 + `docs/specs/*` + `docs/adr/0008` + `docs/agents/domain.md`，用 `rg` 对照现役代码。
 
 ## 0. 决策日志（全局规划访谈，2026-10-18 起）
 
-> **工作日志**：逐条记访谈过程；结论已按 G-31 落 [ADR 0009](adr/0009-minimal-agent-chapter.md)（取代 G-3），权威以 ADR 为准。
+> **工作日志**：逐条记访谈过程；结论已按 G-31 落 [ADR 0009](../adr/0009-minimal-agent-chapter.md)（取代 G-3），权威以 ADR 为准。
 > 比方（全程沿用）：核 = 相机机身；可拆装的能力 = 镜头；镜头接到机身上的统一接口 = 卡口。
 
 | # | 日期 | 结论 | 理由 | 被否选项 |
@@ -105,9 +105,9 @@
 
 ### 0.9 本章切片（G-30）
 
-> **2026-10-20 当时排序**：C4 及以后当时按 `qianfan-daily-form-plan.md` §4 执行（已交付删除，正文留 git 历史；现役口径以 [ADR 0010](adr/0010-launch-dir-workspace-and-model-profiles.md) 与 `docs/architecture.md` 为准，spec #166）；本节正文冻结为 C1–C3 的过程记录，不再改。
+> **2026-10-20 当时排序**：C4 及以后当时按 `qianfan-daily-form-plan.md` §4 执行（已交付删除，正文留 git 历史；现役口径以 [ADR 0010](../adr/0010-launch-dir-workspace-and-model-profiles.md) 与 `docs/architecture.md` 为准，spec #166）；本节正文冻结为 C1–C3 的过程记录，不再改。
 >
-> **2026-10-23 复核补注**：下表 **C4–C7 行是当时的计划原样**，已被重排覆盖：C6 的计划路径实为 `.qianfan/plans/<task_id>.md` 且 `PUT /plan` 保留；C7 的真模型验收场景数为 9（2026-11-08 起为 10，新增场景 10；见 [`docs/manual-verification.md`](manual-verification.md)）。现役以 ADR 0009 / 0010 与 `docs/architecture.md` 为准（原实施计划已交付删除）。
+> **2026-10-23 复核补注**：下表 **C4–C7 行是当时的计划原样**，已被重排覆盖：C6 的计划路径实为 `.qianfan/plans/<task_id>.md` 且 `PUT /plan` 保留；C7 的真模型验收场景数为 9（2026-11-08 起为 10，新增场景 10；见 [`docs/manual-verification.md`](../manual-verification.md)）。现役以 ADR 0009 / 0010 与 `docs/architecture.md` 为准（原实施计划已交付删除）。
 
 串行，一片一个 PR；每片按 `docs/archive/pivot-plan-build.md` §纪律走（删测试逐条写明删的是哪个已删功能的测试；`AGENTS.md` 局部改动随片；C3 / C5 / C6 合前手跑一次真模型）。动到 SSE 事件的片跑 `npm run check:sse` 核对后端发布点与前端注册表（事件清单不在 `architecture.md` 维护表副本）。
 
@@ -125,7 +125,7 @@
 
 ### 0.10 下一步（按顺序）
 
-> 历史状态注（2026-11-08）：本章 C1–C7 已按 [ADR 0009](adr/0009-minimal-agent-chapter.md) 于
+> 历史状态注（2026-11-08）：本章 C1–C7 已按 [ADR 0009](../adr/0009-minimal-agent-chapter.md) 于
 > 2026-10-22 交付；本节保留为历史计划，不再执行。
 
 1. **docs PR**（本节 + ADR 0009 + 两份调研 + G-5 小修 + 两份 spec 退役抬头）。判据：PR 开出、CI 无关（docs 不进 CI）、用户或评审侧合并。
