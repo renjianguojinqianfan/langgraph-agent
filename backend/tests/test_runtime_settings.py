@@ -99,6 +99,18 @@ def _task(settings) -> Task:
 
 
 # ── 362c: pure derivation ────────────────────────────────────────────────
+def test_derive_context_budget_matches_frontend_shared_vectors():
+    fixture = (
+        Path(__file__).parent / "fixtures" / "window_safe_budget.json"
+    )
+    vectors = json.loads(fixture.read_text(encoding="utf-8"))
+    for vector in vectors:
+        assert derive_context_budget(vector["window"], None, None, 32000) == (
+            vector["safe"],
+            "model",
+        )
+
+
 def test_derive_context_budget_model_and_default():
     """362c-AC1: known window -> floor(0.8 * window); unknown -> default."""
     assert derive_context_budget(200000, None, None, 32000) == (160000, "model")

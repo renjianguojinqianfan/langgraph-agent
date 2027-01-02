@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import budgetVectors from "../../../backend/tests/fixtures/window_safe_budget.json";
 import {
   budgetOverrideWarning,
   buildRuntimeSettingsPatch,
@@ -8,6 +9,7 @@ import {
   parseMaxSteps,
   runtimeSourceLabel,
   shouldAdoptRuntimeSnapshot,
+  windowSafeBudget,
 } from "./runtimeSettings";
 import type { RuntimeSettingsData } from "../types";
 
@@ -30,6 +32,14 @@ const FILE_SNAPSHOT: RuntimeSettingsData = {
   context_token_budget_source: "file",
   context_compress_strategy_source: "file",
 };
+
+describe("windowSafeBudget shared backend vectors", () => {
+  it("matches derive_context_budget on every shared vector", () => {
+    for (const vector of budgetVectors) {
+      expect(windowSafeBudget(vector.window)).toBe(vector.safe);
+    }
+  });
+});
 
 describe("#364b runtime settings helpers", () => {
   it("accepts positive integers, including large values (no invented upper bound)", () => {

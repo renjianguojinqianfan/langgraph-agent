@@ -1,0 +1,10 @@
+[
+  { "window": 1, "safe": 1 },
+  { "window": 2, "safe": 1 },
+  { "window": 3, "safe": 2 },
+  { "window": 4, "safe": 3 },
+  { "window": 5, "safe": 4 },
+  { "window": 100, "safe": 80 },
+  { "window": 100000, "safe": 80000 },
+  { "window": 200000, "safe": 160000 }
+]
