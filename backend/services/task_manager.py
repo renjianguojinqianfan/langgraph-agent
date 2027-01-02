@@ -41,7 +41,6 @@ from ..core.capability_packages import (
     enabled_tool_names,
     injection_fragments,
     mcp_package_enabled,
-    mounted_tool_names,
     package_for_tool,
     subagent_package_enabled,
     validate_packages,
@@ -204,17 +203,8 @@ class TaskManager:
             self._tools = [t for t in self._tools if t.name != "spawn_subagent"]
         self._tool_schemas = [t.to_openai_schema() for t in self._tools]
         self._wire_injected_tools()
-        actual_names = {tool.name for tool in self._tools}
-        static_enabled = enabled_tool_names(self.packages)
-        mounted = mounted_tool_names(
-            self.packages,
-            subagent_enabled=self._subagent_enabled,
-            extra_names=(
-                name for name in actual_names if name not in static_enabled
-            ),
-        )
         self.assembled_tool_names: frozenset[str] = frozenset(
-            name for name in mounted if name in actual_names
+            tool.name for tool in self._tools
         )
         warn_unmatched_rules(
             DangerPolicy.from_settings(settings).rules,
