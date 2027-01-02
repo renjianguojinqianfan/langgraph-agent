@@ -56,6 +56,10 @@ cd frontend; npm run typecheck; npm test; npm run check:sse; npm run build
 代码零回退。结论：**harness 内不给 full-access 时，任何红都不能信**；看到红先对照本节签名，
 别急着改代码。
 
+- **pytest 缓存与后台节奏（C49）**：主检出串行迭代保留 pytest 缓存（不加 `-p no:cacheprovider`），
+  返工先用单文件或 `--lf` 快循环，全量确认跑一次并以 CI 终裁；确需后台跑全量时直接用
+  `background: true` 显式发起，后台期间只做只读或其他目录的工作，不编辑本工作树正在测的文件。
+
 ## 6. 真机手测：网页驱动与后台进程取证（2026-11-09 P5-1 retro）
 
 **应用内浏览器不可用时的网页驱动**：browser-use 的页面在未挂载 / 隐藏时视口为 0×0，截图与点击报

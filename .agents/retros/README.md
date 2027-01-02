@@ -1,9 +1,9 @@
-# Retro 账本：候选总表与处置分类（2026-12-31 整理）
+# Retro 账本：候选总表与处置分类（2026-12-31 整理，2027-01-03 更新索引）
 
 > 本目录是跨会话复盘的观察账本（规则起于 [`2026-10-11-langgraph-agent-76.md`](2026-10-11-langgraph-agent-76.md)）：
 > 每条候选记事实、影响、修法与定级；同一候选在 ≥2 个独立会话复现即提请用户决断。
-> 本文件是 10 份 retro（C1–C43）的**汇总索引与处置分类**，不替代原记录的细节与证据；
-> 状态按 2026-12-31 的 `master` 核对（`3437cbe`）。**分类是建议，不是决断。**
+> 本文件是 11 份 retro（C1–C49）的**汇总索引与处置分类**，不替代原记录的细节与证据；
+> 状态索引更新至 2027-01-03（`master` `28093d9`）；C1–C43 内未单独标注新日期的状态仍以原核对日（2026-12-31，`3437cbe`）为准，未逐条复核。**分类是建议，不是决断。**
 
 ## 一、文件索引
 
@@ -19,6 +19,7 @@
 | [`2026-10-31-langgraph-agent-254-delivery.md`](2026-10-31-langgraph-agent-254-delivery.md) | 2026-10-31 | #254 三切片交付与双轴评审 | C23–C31 |
 | [`2026-11-20-langgraph-agent-326-delivery.md`](2026-11-20-langgraph-agent-326-delivery.md) | 2026-11-20 | #326 内核简化 PR #340 评审与收尾 | C32–C37 |
 | [`2026-12-31-langgraph-agent-404-verify-phase2.md`](2026-12-31-langgraph-agent-404-verify-phase2.md) | 2026-12-31 | #404 手测补完、阶段 2 真机补跑、OpenCode Go §10 | C38–C43 |
+| [`2027-01-03-langgraph-agent-411.md`](2027-01-03-langgraph-agent-411.md) | 2027-01-03 | 测试行为改造 PR #412（Issue #411）实施至合并复盘 | C44–C49 |
 
 ## 二、处置分类口径
 
@@ -28,9 +29,9 @@
 - **文档 · 导航指针**：让下一次会话找得到权威源的一行触发词或链接（`AGENTS.md` / ADR）。
 - **工具脚本（非门禁）**：帮人跑得更顺的辅助脚本；不进 lint 门禁。
 
-## 三、全部候选总表（C1–C43）
+## 三、全部候选总表（C1–C49）
 
-| 编号 | 候选（一句话） | 类型 | 现状（2026-12-31 核对） | 落点 / 下一步 |
+| 编号 | 候选（一句话） | 类型 | 现状（未标新日期者按 2026-12-31 核对） | 落点 / 下一步 |
 |---|---|---|---|---|
 | C1 | PR 标题 / `Closes` 机械门 | 机械门 | **已决不做**（用户 2026-10-12；`Refs` 例外使门禁会逼误关） | 不再提；记录在原文 |
 | C2 | 决策票终裁不回写票面 | 判断规则 | 待决 · 文档 | `docs/agents/issue-tracker.md` |
@@ -49,10 +50,10 @@
 | C15 | `gh api` 写请求 `-f` 全当字符串 / 数组形态 | 配方 / 命令 | 待决 · 文档 | 并入取证小抄（写请求一律 `--input`） |
 | C16 | 评审子代理拿不到 diff | 信息通道 | **已落 · 用户级**（2026-10-26，`code-reviewer` Diff Contract + skill 物化 diff） | — |
 | C17 | 双轴评审没指定子代理类型，混用 `general` | 评审纪律 | **已落 · 用户级**（2026-10-26，两轴都派只读 `code-reviewer`） | — |
-| C18 | 评审后的返工没有再评审就差点推送 | 评审纪律 | 待决 · 用户级 skill 文本（code-review 无 post-review delta 步骤） | `~/.agents/skills/code-review` |
+| C18 | 评审后的返工没有再评审就差点推送 | 评审纪律 | **已落 · 用户级 skill + 文档**（2027-01-03：`code-review` Aggregate 后补 post-review delta 段；`workflow.md` 角色节同步） | #412 实证：返工后续用原评审会话 sessionID 做 delta 复核并续交其合并已跑通；机制已按此落地 |
 | C19 | 改图拓扑时没有 checkpoint 格式导航指针 | 导航指针 | 待决 · 文档 | ADR 0008 或切法文档加一行指 `docs/migration-langgraph-1x.md` §2 |
 | C20 | `_full_state()` 自称每字段都有，实为手写清单 | **机械门** | **待决 · 可机械化**：仍无断言；当前 fixture 18 键，`AgentState` 21 个注解，缺 `round_no` / `skill_injections` / `stop_reason` | `backend/tests/test_checkpointer.py` 加 `set(_full_state()) == set(AgentState.__annotations__)` |
-| C21 | 仓库取证命令文档全停在 pwsh，实际 shell 是 git-bash | 配方 / 命令 | 待决 · 文档（`issue-tracker.md` 仍写 "The dev shell is Windows PowerShell 5.1"） | 加 bash-on-Windows 一节并修正陈旧行 |
+| C21 | 仓库取证命令文档全停在 pwsh，实际 shell 是 git-bash | 配方 / 命令 | **部分已落（body-file 行已改；其余取证小抄仍待决）**（2027-01-03：heredoc 改 `--body-file`；OpenCode harness shell 已标 git-bash） | #412 再证：git-bash 下 `gh` 多行 body 用 `--body-file` 顺畅；另实测双引号 `python -c` 内反引号触发命令替换（见 C46）。剩余：取证小抄其余项并入一次小修 |
 | C22 | 批量连合 PR 时中间 merge 的 CI 被 concurrency 取消 | 配方 / 命令 | 待决 · 文档 | `workflow.md` / tracker 贴模式 |
 | C23 | 冒烟清单「双址」无机械守卫 | 机械门 | **已机械化**：`backend/tests/test_smoke_list_parity.py`（PR #278） | 已闭环 |
 | C24 | 沙箱验证矩阵与临时树配方未文档化 | 配方 | **已落 · 文档**：`docs/agents/verification-notes.md` + AGENTS 触发词指针 | 已闭环 |
@@ -75,6 +76,12 @@
 | C41 | 真机验收前没有供应商预检 | 配方 / 自动化 | 待决 · 文档（+ 可选脚本） | `manual-verification.md` 与 `opencode-go.md` §10 前置一句；可选 `scripts/probe_providers.py` |
 | C42 | shell 调用每次重抄 `cd … &&` 与 CDP 环境变量 | 工具经济 | 待决 · 文档 / 工具 | 配方写明 `workdir` 参数；`cdp.mjs` 默认值或 wrapper |
 | C43 | 浏览器原始日志含本机路径，入库前要筛 | 证据卫生 | 待决 · 文档一句（门禁 `check_no_machine_paths` 已兜底） | `verification-notes.md` §5 / §6.1 |
+| C44 | 只读评审未实跑的手算数值定为 CRITICAL 硬违规 | 判断规则 | **已落 · 文档**（2027-01-03 `workflow.md` 评审动作清单） | 已闭环（运行期断言需实证 + 实施侧最小复现） |
+| C45 | 变异未打对立面、Event/计数器伪锚点与同源 schema 自证 | 判断规则 | **已落 · 文档**（2027-01-03 `workflow.md` 变异反例口径） | 已闭环 |
+| C46 | `python -c "..."` 内 Markdown 反引号触发 bash 命令替换 | 规则修正 | **已落 · 用户级**（2027-01-03 OpenCode AGENTS 子代理进程卫生） | 已闭环（含多行/反引号/嵌套引号一律落盘 `.py`） |
+| C47 | 单会话授权跑全 workflow 的评审隔离与 delta 复核 | 判断规则 / 配方 | **已落 · 文档**（2027-01-03 `workflow.md` 角色节；skill 侧随 C18 落地） | 已闭环 |
+| C48 | `issue-tracker.md` heredoc 推荐与 git-bash 冲突 | 文档一致性 | **已落 · 文档**（2027-01-03 并入 C21） | 已闭环（`issue-tracker.md` Create an issue 行改 `--body-file`） |
+| C49 | 全量 pytest 关缓存反复跑、前台超时被动转后台 | 配方 / 工具经济 | **已落 · 文档**（2027-01-03 `verification-notes.md` §5） | 已闭环 |
 
 ## 四、分类结论
 
@@ -106,12 +113,15 @@
 
 C26 / C28 / C31（用户 2026-11-03 决定复盘线收尾，二批三批不做）；C1 / C4 已关闭。
 
+> 2027-01-03 新增 C44–C49 无新增机械门候选，均为判断规则 / 配方 / 文档一致性项，本批已全部落地；详见[新记录](2027-01-03-langgraph-agent-411.md)。
+
 ## 五、建议的下一批（待用户拍板）
 
 1. **C20 一行断言**（唯一机械门欠账）：`backend/tests/test_checkpointer.py` 断言 `set(_full_state()) == set(AgentState.__annotations__)`，并补齐 `round_no` / `skill_injections` / `stop_reason` 三个夹具值。
 2. **文档一批（仓库内 docs）**：C38 / C39 / C40 / C41 / C43（12-31 新候选）+ 旧待决里可顺手合并的取证小抄（C3 / C5 / C8 / C11 / C13 / C15 / C21 / C22，其中 C21 同时修正「dev shell 是 PowerShell 5.1」的陈旧行）。
 3. **可选脚本**：C41 probe；C38 / C42 `cdp.mjs` 入库。
-4. **用户级（需另拍板）**：C18（`code-review` 加 post-review delta 重审）；C14（全局 AGENTS 验证强度规则）。
+4. **用户级（需另拍板）**：C14（全局 AGENTS 验证强度规则）；C18 已于 2027-01-03 落地（见总表 C18 行）。
+5. **本次新增 C44–C49**：已在 2027-01-03 批内落地（见新记录文件）；上述 1–3 旧待决项仍按用户拍板推进，不因本次索引更新视为已决。
 
 ## 六、非候选记录
 

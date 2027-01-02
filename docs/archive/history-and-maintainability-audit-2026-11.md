@@ -1,7 +1,7 @@
 # Git 历史、接手成本与重复工程成本审计
 
 > 2026-11-17；代码基线 `bd1151afe3459bd3e1b1f63ebccd6ebcbe799c41`。架构追溯全部可达历史；近期窗口从 **2026-10-18 00:00 UTC** 到本次 GitHub 采集时刻。本文是有日期的审计快照，不替代现役 ADR、架构或测试命令。
-> 后续目标与四项裁定见 [#326](https://github.com/renjianguojinqianfan/langgraph-agent/issues/326) 与 [ADR 0013](adr/0013-kernel-simplification.md)；本文保留当时语境与纠错事实，不声称当时已实现那些目标。
+> 后续目标与四项裁定见 [#326](https://github.com/renjianguojinqianfan/langgraph-agent/issues/326) 与 [ADR 0013](../adr/0013-kernel-simplification.md)；本文保留当时语境与纠错事实，不声称当时已实现那些目标。
 
 ## 结论先行
 
@@ -13,9 +13,9 @@
 
 ### 阅读与证据
 
-- [97 个 PR 的逐项台账](assets/verification/history-audit-20261117-prs.md)：每项的变化、分类、返工可见性、周转和来源。
-- [完整度量证据](assets/verification/history-audit-20261117.json)：97 项 PR、363 项 CI 运行索引、采集口径和合成基准。
-- 现役决策入口：[ADR 状态表](agents/domain.md)、[架构](architecture.md)、[术语](../GLOSSARY.md)。
+- [97 个 PR 的逐项台账](../assets/verification/history-audit-20261117-prs.md)：每项的变化、分类、返工可见性、周转和来源。
+- [完整度量证据](../assets/verification/history-audit-20261117.json)：97 项 PR、363 项 CI 运行索引、采集口径和合成基准。
+- 现役决策入口：[ADR 状态表](../agents/domain.md)、[架构](../architecture.md)、[术语](../../GLOSSARY.md)。
 
 ## 1. 覆盖范围与结论强度
 
@@ -36,22 +36,22 @@
 | 阶段 | 当时要解决的问题 | 结果与今天的含义 | 一手证据 |
 |---|---|---|---|
 | 2026-08 初版 | 做一个能力完整的自主任务平台 | 确认、风险扫描、产物账本等机制同时存在，是若干残留字段的来源 | `637e70d`，初始提交 |
-| 2026-08～09 续跑与迁移 | 停下后重建进程仍能继续；LangGraph 0.2 升级到 1.2 | SQLite checkpoint、格式标记、同步持久化和恢复读取保护进入核心 | [ADR 0001](adr/0001-in-place-migration-and-resume-positioning.md)、`66bae29`、`d77df67`、`48f7ab0` |
-| 2026-09-15 恢复空读修复 | 已准入的 resume 在读状态时仍可能读空 | 加有限次重读；发生在引入 sync 之后，不能简单归类为"async 遗留" | `48fc1a2`；[迁移说明](migration-langgraph-1x.md) |
-| 2026-09～10 完成判定探索 | 试图由系统判定交付、验证和终态 | ADR 0005–0007 代表过一条真实路线，后来被整体转向取代 | [ADR 状态表](agents/domain.md)；[ADR 0008](adr/0008-single-loop-plan-build-modes.md) |
-| 2026-10-14～17 转向 | 降低完成验证栈与多节点编排的复杂度 | 一个任务是一段多轮对话；一条 loop、plan/build 两模式；正常回答后也是"停下" | `1fa0acb`、`7e130d2`；[ADR 0008](adr/0008-single-loop-plan-build-modes.md) |
-| 2026-10-19～22 最简与日常形态 | 降低工具面和启动成本，让工作区、计划与模型配置可日常使用 | 产物账本退役，工作区文件替代；计划落 Markdown；单后台与模型配置形成当前外壳 | [ADR 0009](adr/0009-minimal-agent-chapter.md)、[ADR 0010](adr/0010-launch-dir-workspace-and-model-profiles.md)；PR #176–#187 |
-| 2026-11-07 模型层 | 同时支持 Provider、模型条目、两种协议及旧数据 | 模型层复杂度增加有明确用途，但留下旧前端投影和旧 REST 合同 | [PR #296](https://github.com/renjianguojinqianfan/langgraph-agent/pull/296)、`e6c8b46`；[ADR 0011](adr/0011-model-config-two-protocols.md) |
-| 2026-11-08 能力包 | 关闭能力必须真关，而不是只隐藏按钮或 schema | manifest 决定实例化、schema、dispatch、注入和 MCP 连接；注册不再等于挂载 | `e3c9dc1`、`de55044`；[ADR 0012](adr/0012-plugin-packages-and-presets.md) |
+| 2026-08～09 续跑与迁移 | 停下后重建进程仍能继续；LangGraph 0.2 升级到 1.2 | SQLite checkpoint、格式标记、同步持久化和恢复读取保护进入核心 | [ADR 0001](../adr/0001-in-place-migration-and-resume-positioning.md)、`66bae29`、`d77df67`、`48f7ab0` |
+| 2026-09-15 恢复空读修复 | 已准入的 resume 在读状态时仍可能读空 | 加有限次重读；发生在引入 sync 之后，不能简单归类为"async 遗留" | `48fc1a2`；[迁移说明](../migration-langgraph-1x.md) |
+| 2026-09～10 完成判定探索 | 试图由系统判定交付、验证和终态 | ADR 0005–0007 代表过一条真实路线，后来被整体转向取代 | [ADR 状态表](../agents/domain.md)；[ADR 0008](../adr/0008-single-loop-plan-build-modes.md) |
+| 2026-10-14～17 转向 | 降低完成验证栈与多节点编排的复杂度 | 一个任务是一段多轮对话；一条 loop、plan/build 两模式；正常回答后也是"停下" | `1fa0acb`、`7e130d2`；[ADR 0008](../adr/0008-single-loop-plan-build-modes.md) |
+| 2026-10-19～22 最简与日常形态 | 降低工具面和启动成本，让工作区、计划与模型配置可日常使用 | 产物账本退役，工作区文件替代；计划落 Markdown；单后台与模型配置形成当前外壳 | [ADR 0009](../adr/0009-minimal-agent-chapter.md)、[ADR 0010](../adr/0010-launch-dir-workspace-and-model-profiles.md)；PR #176–#187 |
+| 2026-11-07 模型层 | 同时支持 Provider、模型条目、两种协议及旧数据 | 模型层复杂度增加有明确用途，但留下旧前端投影和旧 REST 合同 | [PR #296](https://github.com/renjianguojinqianfan/langgraph-agent/pull/296)、`e6c8b46`；[ADR 0011](../adr/0011-model-config-two-protocols.md) |
+| 2026-11-08 能力包 | 关闭能力必须真关，而不是只隐藏按钮或 schema | manifest 决定实例化、schema、dispatch、注入和 MCP 连接；注册不再等于挂载 | `e3c9dc1`、`de55044`；[ADR 0012](../adr/0012-plugin-packages-and-presets.md) |
 | 2026-11 后续稳定 | 补平台、生命周期、脱敏和测试基础设施缺口 | 很多近期"复杂代码"是已发生故障的保护，而不是可以随手删的补丁 | PR #317、#318、#320、[PR #325](https://github.com/renjianguojinqianfan/langgraph-agent/pull/325) |
 
 ### 有意为之，不应误删
 
-1. **同步 checkpoint 与降级守卫。** `48f7ab0` 明确选择 `sync`，同时明确保留双探；`48fc1a2` 又修了恢复状态空读。今天的检查入口见 [task_manager.py:1463](../backend/services/task_manager.py#L1463)。这支持"有意保留"，不等于本次重新证明了所有上游竞态；若要去掉等待，必须做故障注入和 stop/rebuild/resume 对照，不能只看默认 durability。
-2. **旧任务兼容。** `COMPLETED → INTERRUPTED`、旧 workspace、`round=0` 分别保护旧记录的状态、目录与展示。仓库之外各机器的数据存量未知，不能以当前代码不再写这些值为理由删除读取兼容。[persistence.py:48–69](../backend/services/persistence.py#L48)
-3. **Task、AgentState、trace 不合成一份。** 它们分别服务 API/持久化视图、模型与 checkpoint 状态、可观测事件；LangGraph 会复制 state，外部 stop 标记仍有独立必要性。[nodes.py:191–204](../backend/core/agent/nodes.py#L191)
+1. **同步 checkpoint 与降级守卫。** `48f7ab0` 明确选择 `sync`，同时明确保留双探；`48fc1a2` 又修了恢复状态空读。今天的检查入口见 [task_manager.py:1463](../../backend/services/task_manager.py#L1463)。这支持"有意保留"，不等于本次重新证明了所有上游竞态；若要去掉等待，必须做故障注入和 stop/rebuild/resume 对照，不能只看默认 durability。
+2. **旧任务兼容。** `COMPLETED → INTERRUPTED`、旧 workspace、`round=0` 分别保护旧记录的状态、目录与展示。仓库之外各机器的数据存量未知，不能以当前代码不再写这些值为理由删除读取兼容。[persistence.py:48–69](../../backend/services/persistence.py#L48)
+3. **Task、AgentState、trace 不合成一份。** 它们分别服务 API/持久化视图、模型与 checkpoint 状态、可观测事件；LangGraph 会复制 state，外部 stop 标记仍有独立必要性。[nodes.py:191–204](../../backend/core/agent/nodes.py#L191)
 4. **能力包的"真关"与旧附加开关。** `de55044` 是刻意补回 legacy 开关语义，不是无人理解的偶然分支。关闭配置的行为要由完整装配面断言保护。
-5. **`registers_artifact` 仍有消费者。** 主任务产物账本已退役，但子任务返回文件仍用这个标志；名字旧，不代表代码死。[base.py:36–44](../backend/core/tools/base.py#L36)
+5. **`registers_artifact` 仍有消费者。** 主任务产物账本已退役，但子任务返回文件仍用这个标志；名字旧，不代表代码死。[base.py:36–44](../../backend/core/tools/base.py#L36)
 6. **单后台锁、原子替换、启动孤儿收尾、SSE 有界缓冲。** 它们各自保护进程、落盘和资源生命周期；不能用"项目只有一个用户"跳过进程重启、多个页签与多个 worker 的现实。
 
 ## 3. 历史包袱：哪些可以安全地减
@@ -60,14 +60,14 @@
 
 | 候选 | 判定 | 简化与安全门槛 |
 |---|---|---|
-| `requires_confirm` | 优先候选：仍被 repr 和测试读到，但不再参与运行期裁决 | 删除惰性字段与误导性说明；确认模型 schema 不变，把相关旧断言逐条映射到现役工具档位/策略断言。不能整批无说明删测试。[base.py:35,54–66](../backend/core/tools/base.py#L35) |
-| MCP `danger_signal` / `classify_annotations` | 同簇候选：确认闸门的输入链已经不存在；当前只做惰性分类/调试显示 | 与上项一片退役，保留 MCP 连接、调用、错误和权限面测试。`1fa0acb` 当时为 #147 有意保留，但 [G-23](capability-registry-rescope.md) 已于 10-19 关闭 #147，原保留理由已经消失；这是有决策证据的退役候选，而不是假称"从来无用"。[mcp_tool.py:54–105](../backend/core/tools/mcp_tool.py#L54) |
-| 前端旧模型 CRUD 包装与 `entriesFromProfiles` | 仓内无生产调用，只有定义/专测/注释 | 优先删前端不再消费的投影；不顺带删 `/models/{id}/default`、`test`，也不推断仓外脚本不用旧 REST。[client.ts:243–261](../frontend/src/api/client.ts#L243)、[modelCatalog.ts:23](../frontend/src/lib/modelCatalog.ts#L23) |
-| Mock 的"无工具就是旧规划"分支 | 已复现的旧假设冲突，应该修而不是保留兼容借口 | 同一规划标记下，`tools=[]` 返回裸 JSON，非空工具返回 `<qianfan-plan>`；统一按模式标记决定输出，补空工具计划与执行模式用例。只证明了 Mock 响应形状，未跑网页计划落盘。[client.py:95–120](../backend/core/llm/client.py#L95) |
-| registry 自动挂载表述与无调用导出 | 文档认知债；`@register` 注册并不保证进入能力包 | 把说明改成"注册 + 入包 + 装配"；优先纠正文档，再判断 `list_tools` 等调试导出是否值得保留。不要重建一套自动插件发现。[registry.py](../backend/core/tools/registry.py)、[capability_packages.py](../backend/core/capability_packages.py) |
+| `requires_confirm` | 优先候选：仍被 repr 和测试读到，但不再参与运行期裁决 | 删除惰性字段与误导性说明；确认模型 schema 不变，把相关旧断言逐条映射到现役工具档位/策略断言。不能整批无说明删测试。[base.py:35,54–66](../../backend/core/tools/base.py#L35) |
+| MCP `danger_signal` / `classify_annotations` | 同簇候选：确认闸门的输入链已经不存在；当前只做惰性分类/调试显示 | 与上项一片退役，保留 MCP 连接、调用、错误和权限面测试。`1fa0acb` 当时为 #147 有意保留，但 [G-23](capability-registry-rescope.md) 已于 10-19 关闭 #147，原保留理由已经消失；这是有决策证据的退役候选，而不是假称"从来无用"。[mcp_tool.py:54–105](../../backend/core/tools/mcp_tool.py#L54) |
+| 前端旧模型 CRUD 包装与 `entriesFromProfiles` | 仓内无生产调用，只有定义/专测/注释 | 优先删前端不再消费的投影；不顺带删 `/models/{id}/default`、`test`，也不推断仓外脚本不用旧 REST。[client.ts:243–261](../../frontend/src/api/client.ts#L243)、[modelCatalog.ts:23](../../frontend/src/lib/modelCatalog.ts#L23) |
+| Mock 的"无工具就是旧规划"分支 | 已复现的旧假设冲突，应该修而不是保留兼容借口 | 同一规划标记下，`tools=[]` 返回裸 JSON，非空工具返回 `<qianfan-plan>`；统一按模式标记决定输出，补空工具计划与执行模式用例。只证明了 Mock 响应形状，未跑网页计划落盘。[client.py:95–120](../../backend/core/llm/client.py#L95) |
+| registry 自动挂载表述与无调用导出 | 文档认知债；`@register` 注册并不保证进入能力包 | 把说明改成"注册 + 入包 + 装配"；优先纠正文档，再判断 `list_tools` 等调试导出是否值得保留。不要重建一套自动插件发现。[registry.py](../../backend/core/tools/registry.py)、[capability_packages.py](../../backend/core/capability_packages.py) |
 | `_is_subtask` | 只写不读的状态键，但属于 checkpoint channel 形状 | 是退役线索，不能仅凭 grep 删除；先读旧 checkpoint fixture 做往返和未知 channel 验证，再决定是否删除。 |
-| `artifact_created` 的旧 trace 展示项 | 没有现役生产者，但旧 trace 仍可能有此事件 | 删除只节省很少代码，可能损失旧 trace 标签；保留或明确标 legacy 都比优先动它更合理。[TraceTab.tsx](../frontend/src/components/TraceTab.tsx) |
-| 文件工具硬编码旧目录兜底 | 条件候选，不是已证明不可达 | `BaseTool(settings=None)` 本来允许无 settings；收紧前必须查直接构造者与嵌入式用法，再统一 workspace 入口，不能为了简化随意改输入域。[file_io.py](../backend/core/tools/file_io.py) |
+| `artifact_created` 的旧 trace 展示项 | 没有现役生产者，但旧 trace 仍可能有此事件 | 删除只节省很少代码，可能损失旧 trace 标签；保留或明确标 legacy 都比优先动它更合理。[TraceTab.tsx](../../frontend/src/components/TraceTab.tsx) |
+| 文件工具硬编码旧目录兜底 | 条件候选，不是已证明不可达 | `BaseTool(settings=None)` 本来允许无 settings；收紧前必须查直接构造者与嵌入式用法，再统一 workspace 入口，不能为了简化随意改输入域。[file_io.py](../../backend/core/tools/file_io.py) |
 | 旧 `/api/models` 服务端合同、未消费的 `stream()` | 有意兼容/预留，不是即删清单 | REST 在文档中承诺过；`stream()` 体现双协议支持边界但图尚未消费。前者需消费方/迁移决策，后者应随真实流式需求重裁，不为"以后可能用"继续扩写。 |
 
 **最小删除顺序**：先纠正注册与挂载的说明、移除前端孤儿投影；再单独做惰性确认元数据退役；Mock 错误分支作为独立 bug 修复。旧数据兼容、checkpoint 等待和安全路径检查不在第一批。
@@ -84,21 +84,21 @@
 
 ### 4.2 最短阅读路线
 
-1. [README](../README.md) → [GLOSSARY](../GLOSSARY.md) → [ADR 0008](adr/0008-single-loop-plan-build-modes.md)：先理解任务、轮次、模式和停下。
-2. [runtime.py](../backend/runtime.py) + [main.py](../backend/main.py) + [cli.py](../backend/cli.py)：看清装配、服务与 REPL 的关系。
-3. [graph.py](../backend/core/agent/graph.py) → [state.py](../backend/core/agent/state.py) → [nodes.py](../backend/core/agent/nodes.py)：图很小，行为复杂度主要在节点与宿主接口。
-4. [task_manager.py](../backend/services/task_manager.py) + [persistence.py](../backend/services/persistence.py) + [plan_file.py](../backend/services/plan_file.py)：追一次新建、一次续说、一次停下后恢复。
-5. [useSSE.ts](../frontend/src/hooks/useSSE.ts) → [taskStore.ts](../frontend/src/store/taskStore.ts) → [reduceTask.ts](../frontend/src/store/reduceTask.ts)：理解快照/事件合并，再看页面组件。
+1. [README](../../README.md) → [GLOSSARY](../../GLOSSARY.md) → [ADR 0008](../adr/0008-single-loop-plan-build-modes.md)：先理解任务、轮次、模式和停下。
+2. [runtime.py](../../backend/runtime.py) + [main.py](../../backend/main.py) + [cli.py](../../backend/cli.py)：看清装配、服务与 REPL 的关系。
+3. [graph.py](../../backend/core/agent/graph.py) → [state.py](../../backend/core/agent/state.py) → [nodes.py](../../backend/core/agent/nodes.py)：图很小，行为复杂度主要在节点与宿主接口。
+4. [task_manager.py](../../backend/services/task_manager.py) + [persistence.py](../../backend/services/persistence.py) + [plan_file.py](../../backend/services/plan_file.py)：追一次新建、一次续说、一次停下后恢复。
+5. [useSSE.ts](../../frontend/src/hooks/useSSE.ts) → [taskStore.ts](../../frontend/src/store/taskStore.ts) → [reduceTask.ts](../../frontend/src/store/reduceTask.ts)：理解快照/事件合并，再看页面组件。
 6. 按改动面补模型、能力包和测试；不要先从 archive、全部历史 ADR 或所有测试逐页顺读。
 
 ### 4.3 有收益的简化，而不是换一组类名
 
 | 认知热点 | 建议 module / interface / seam | 收益、代价与验收 |
 |---|---|---|
-| `run`、`_resume_run`、`_continue_run` 重复构建 runtime、invoke、清理 | module 仍为 TaskManager；先抽内部共享的执行/清理函数，入口保留各自准入与状态准备；seam 在准备好的 state 与 graph 执行之间 | 提高 locality：加一个生命周期字段不必复制三次。先逐入口记录事件序列、落盘终态、stop 时序；不把不同的准入规则硬揉成一个巨大参数表。[1275](../backend/services/task_manager.py#L1275)、[1752](../backend/services/task_manager.py#L1752)、[2017](../backend/services/task_manager.py#L2017) |
-| 节点通过 `Any/getattr` 认识宿主，子任务接触私有 stop 状态 | 明确节点真正依赖的最小宿主 interface；seam 设在停止查询、发布、脱敏等实际操作处 | 先列真实成员再决定是否需要 Protocol；不先造 TaskHost/Adapter/Manager 三层空壳。验收是调用者必须知道的隐含条件变少，且真假宿主都能通过同一接口测试。[nodes.py:119–204](../backend/core/agent/nodes.py#L119) |
+| `run`、`_resume_run`、`_continue_run` 重复构建 runtime、invoke、清理 | module 仍为 TaskManager；先抽内部共享的执行/清理函数，入口保留各自准入与状态准备；seam 在准备好的 state 与 graph 执行之间 | 提高 locality：加一个生命周期字段不必复制三次。先逐入口记录事件序列、落盘终态、stop 时序；不把不同的准入规则硬揉成一个巨大参数表。[1275](../../backend/services/task_manager.py#L1275)、[1752](../../backend/services/task_manager.py#L1752)、[2017](../../backend/services/task_manager.py#L2017) |
+| 节点通过 `Any/getattr` 认识宿主，子任务接触私有 stop 状态 | 明确节点真正依赖的最小宿主 interface；seam 设在停止查询、发布、脱敏等实际操作处 | 先列真实成员再决定是否需要 Protocol；不先造 TaskHost/Adapter/Manager 三层空壳。验收是调用者必须知道的隐含条件变少，且真假宿主都能通过同一接口测试。[nodes.py:119–204](../../backend/core/agent/nodes.py#L119) |
 | 模型选择、缓存、固定到一轮、脱敏混在宿主里 | 先区分"选择模型"与"这一轮固定模型"，只在两处以上真实调用共用时下沉 | 避免一次拆出 RoundRunner、ModelGateway、CheckpointHost 加 facade 的大手术；一片只收拢一种原因的变化。 |
-| task/step/subtask 状态词不同 | 在现有术语入口给读者记录层级，不统一改 wire 值 | `INTERRUPTED` 不等于异常，step `done` 与 subtask `completed` 不代表任务拥有完成终态；收益来自解释清楚，不是大规模重命名。[schemas.py](../backend/api/schemas.py) |
+| task/step/subtask 状态词不同 | 在现有术语入口给读者记录层级，不统一改 wire 值 | `INTERRUPTED` 不等于异常，step `done` 与 subtask `completed` 不代表任务拥有完成终态；收益来自解释清楚，不是大规模重命名。[schemas.py](../../backend/api/schemas.py) |
 | 前端快照和事件的新旧优先级散落 | 保持 `reduceTask` 纯函数，把不同快照入口的合并策略集中到这里 | 先钉乱序、续说与回放例子；引入服务端序号是另一个协议变更，不混进纯重构。 |
 | plugins / packages / tools 与 plan 多义 | 优先改内部变量为 saved/active、package set/mounted tools、plan text/plan mode | 不改已存盘字段和 SSE 名；让读者能从名字看出"配置意图"还是"实际装配结果"。 |
 
@@ -165,11 +165,11 @@ run 墙钟按该 attempt 启动到最后一个实际执行 job 结束计算；�
 | 2,000 | 1,075ms | 1,018ms |
 | 20,000 | 10,619ms（8,295–10,692） | 6,245ms（6,209–6,989） |
 
-[workspace_files.py:70–80](../backend/core/workspace_files.py#L70) 对 Git 枚举出的条目逐个 `resolve/is_file`；[API:725–740](../backend/api/routes.py#L725) 在完整扫描后才截前 2000 个响应条目；[FilePane:44–75](../frontend/src/components/dash/FilePane.tsx#L44) 每两秒发新请求，没有等待上一次结束。**组件成本与放大链条已证实；真实浏览器请求堆积和用户卡顿仍待验。**
+[workspace_files.py:70–80](../../backend/core/workspace_files.py#L70) 对 Git 枚举出的条目逐个 `resolve/is_file`；[API:725–740](../../backend/api/routes.py#L725) 在完整扫描后才截前 2000 个响应条目；[FilePane:44–75](../../frontend/src/components/dash/FilePane.tsx#L44) 每两秒发新请求，没有等待上一次结束。**组件成本与放大链条已证实；真实浏览器请求堆积和用户卡顿仍待验。**
 
 优先方案是前端在途去重/完成后再安排下一次轮询，先消除放大；再考虑按 workspace 共享扫描、限定枚举范围或缓存。缓存要说明 `.gitignore` 和文件变化的可见延迟；任何扫描优化必须保留符号链接、junction 和越界保护。不能为了快直接删除 `resolve`，也不能把有新语义的扫描替换成旧 `rglob` 就宣称等价。
 
-第二个热点是 [Persistence:85–134](../backend/services/persistence.py#L85)：一次保存会在锁内序列化全部任务并原子替换。合成记录的观测如下，**不是这位用户的真实历史规模或延迟**。
+第二个热点是 [Persistence:85–134](../../backend/services/persistence.py#L85)：一次保存会在锁内序列化全部任务并原子替换。合成记录的观测如下，**不是这位用户的真实历史规模或延迟**。
 
 | 合成 tasks.json 大小 | 重复次数 | 保存中位 |
 |---|---:|---:|
@@ -178,7 +178,7 @@ run 墙钟按该 attempt 启动到最后一个实际执行 job 结束计算；�
 | 11.05 MB | 12 | 144.27ms |
 | 81.93 MB | 12 | 1018.66ms |
 
-正常执行并非每个事件都落盘，不能据此渲染成"每个 token 都写全库"。但启动孤儿对账按记录调用保存，存在批量任务多次全量写回的静态放大风险。[task_manager.py:574–615](../backend/services/task_manager.py#L574) 优化时先测批量保存与锁等待；SQLite/分片属于存储迁移，需保留原子性、失败回滚与旧记录读取，不是本次顺手改格式。
+正常执行并非每个事件都落盘，不能据此渲染成"每个 token 都写全库"。但启动孤儿对账按记录调用保存，存在批量任务多次全量写回的静态放大风险。[task_manager.py:574–615](../../backend/services/task_manager.py#L574) 优化时先测批量保存与锁等待；SQLite/分片属于存储迁移，需保留原子性、失败回滚与旧记录读取，不是本次顺手改格式。
 
 反证也重要：事件发布附带 trace 的合成成本约 0.04ms/事件，不能据此说任何磁盘或极端负载都快，但本轮没有证据应优先移除 trace flush。当前图调用 `complete()` 而非 `stream()`，SSE 没有 token delta 面；"逐 token 更新 store 导致卡顿"在这个版本没有前提。长模型调用期间没有增量文本反馈是另一类体验问题，接流式会改变两种 Provider 与事件合同。
 
@@ -203,11 +203,11 @@ run 墙钟按该 attempt 启动到最后一个实际执行 job 结束计算；�
 
 ### 已落地的最小措施
 
-- [.pre-commit-config.yaml](../.pre-commit-config.yaml)：新增 `no-machine-paths`，复用现有扫描器；扫描 tracked Markdown、docs JSON/TXT 证据、lessons 与配置自身，钩子触发面另含扫描器/测试变更。没有新依赖、没有改 CI，没有安装或改写本机 Git hooks。
-- [test_no_machine_paths.py](../backend/tests/test_no_machine_paths.py)：真实读取钩子配置，验证当前扫描面和未来同类文件能触发，也验证无关文件不触发；先见到"缺钩子"红灯，再补配置变绿。
-- [workflow.md](agents/workflow.md)：补测试声明、返工收口、守卫接线、历史机制退役与性能分账五条规则。
-- [security.md §3](security.md)：同步当前的提交期和离线套件检查入口。
-- [verification-notes.md](agents/verification-notes.md)：补备用解释器的 `.pth` 与子进程依赖等价性检查，避免把环境不等价产生的失败当成回归。
+- [.pre-commit-config.yaml](../../.pre-commit-config.yaml)：新增 `no-machine-paths`，复用现有扫描器；扫描 tracked Markdown、docs JSON/TXT 证据、lessons 与配置自身，钩子触发面另含扫描器/测试变更。没有新依赖、没有改 CI，没有安装或改写本机 Git hooks。
+- [test_no_machine_paths.py](../../backend/tests/test_no_machine_paths.py)：真实读取钩子配置，验证当前扫描面和未来同类文件能触发，也验证无关文件不触发；先见到"缺钩子"红灯，再补配置变绿。
+- [workflow.md](../agents/workflow.md)：补测试声明、返工收口、守卫接线、历史机制退役与性能分账五条规则。
+- [security.md §3](../security.md)：同步当前的提交期和离线套件检查入口。
+- [verification-notes.md](../agents/verification-notes.md)：补备用解释器的 `.pth` 与子进程依赖等价性检查，避免把环境不等价产生的失败当成回归。
 
 已有 C23/C24/C25/C27/C29/C30、`check:sse`、测试隔离和终态守卫继续复用。2026-11-03 曾明确不做的用户级 Skill 改动/额外评审分工/入口压缩没有借本次复盘重新实施；没有修改全局规则或记忆。
 

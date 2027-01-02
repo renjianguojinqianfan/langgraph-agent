@@ -249,7 +249,7 @@ spec 的选择规则：优先 durability；仅当 spike 证明 typed streaming v
 落地」）。`durability="sync"` 让写入在下一个 superstep 开始前完成，从机制上关掉这个窗口。
 
 宽限双探**保留**不删：resume 拒绝语义不可放松（`AGENTS.md`「任务路由」；两类 409 见
-`docs/incremental-arch-p3-resume.md` §4），`sync` 只是让它从
+`docs/archive/incremental-arch-p3-resume.md` §4），`sync` 只是让它从
 "必需的补丁"降级为"纵深防御"。这是有意的冗余，不是忘删。
 
 `subagent.py` 的子任务图**不传** durability：子任务图不挂 checkpointer。

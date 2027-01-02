@@ -6,7 +6,7 @@ amended_by: ["0010", "0012", "0013"]
 
 # 最简 agent：pi 式工具面、计划文件、一条命令启动
 
-> 2026-10-18 – 10-19 拍板（2027-01 按现役代码收敛正文，含后续插件包与 `shell` 更名结果）。决策过程索引见 `docs/capability-registry-rescope.md`；现役事实以代码与 `AGENTS.md` 为准。
+> 2026-10-18 – 10-19 拍板（2027-01 按现役代码收敛正文，含后续插件包与 `shell` 更名结果）。决策过程索引见 `docs/archive/capability-registry-rescope.md`；现役事实以代码与 `AGENTS.md` 为准。
 
 ## 背景
 
