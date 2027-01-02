@@ -6,7 +6,7 @@ Frontend ``src/types/index.ts`` mirrors these field names exactly.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
@@ -47,7 +47,7 @@ class ToolCallRecord(BaseModel):
     #: is refused on load (ADR 0013 decision 1) instead of wrapped.
     input: Dict[str, Any] = Field(default_factory=dict)
     output: Any = None
-    status: str = "pending"  # pending | success | failed | skipped
+    status: Literal["pending", "success", "failed", "skipped"] = "pending"
     error: Optional[str] = None
 
 

@@ -131,8 +131,6 @@ class AnthropicClient(LLMClient):
             ) as client:
                 response = client.post(self._messages_url(), json=payload, headers=headers)
         except httpx.TimeoutException as exc:
-            # The client may have no configured timeout (httpx default applies);
-            # never render that as "(Nones)".
             budget = f"（{self.timeout}s）" if self.timeout is not None else ""
             raise RuntimeError(
                 f"Anthropic 请求超时{budget}：检查 API 地址是否可达。"
@@ -154,8 +152,6 @@ class AnthropicClient(LLMClient):
         tools: List[Dict[str, Any]] | None,
         kwargs: Dict[str, Any],
     ) -> Dict[str, Any]:
-        # A per-call max_tokens=None must not reach int(None): missing / None
-        # both fall back to the configured value, then to the documented 4096.
         max_tokens = kwargs.get("max_tokens")
         if max_tokens is None:
             max_tokens = (

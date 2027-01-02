@@ -121,7 +121,6 @@ class _McpSession:
             target=self._run_loop, name=f"mcp-{self.cfg.name}", daemon=True
         )
         self.thread.start()
-        # Wait until the loop is ready or the thread died.
         if not self._ready.wait(self.connect_timeout):
             self._start_error = self._start_error or "MCP session thread did not start"
             return False
@@ -206,8 +205,6 @@ class _McpSession:
             env=env,
             cwd=self.cfg.cwd,
         )
-        # self.cfg.transport is validated as "stdio" only; anything else is
-        # treated as reserved/unimplemented and skipped at the manager level.
         self._stdio = stdio_client(params)
         read_stream, write_stream = await self._stdio.__aenter__()
 
@@ -328,16 +325,9 @@ class McpClientManager:
         self._closed = False
         self._lock = threading.Lock()
 
-    # ── SDK import convergence (fallback reserved; see docs/archive/incremental-arch-p2.md §1) ──
     @staticmethod
     def _import_sdk() -> Any:
-        """Import the ``mcp`` SDK lazily.
-
-        Converging the import here means a missing SDK can be detected once and
-        handled gracefully (the manager simply reports no tools) instead of
-        crashing startup — the documented fallback is a stdlib JSON-RPC
-        implementation, which is out of scope for P2.
-        """
+        """Import the MCP SDK lazily; absence becomes a readable manager fallback."""
         try:
             import mcp
 

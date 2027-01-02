@@ -43,21 +43,10 @@ if TYPE_CHECKING:  # #343 capture seam; services must not join the hot import cy
 
 logger = get_logger("agent.subagent")
 
-# ── capability tiers (issue #56) ─────────────────────────────────────────────
-#
-# A tier is a *name set*, and the face a subtask actually gets is that set
-# intersected with the tools really mounted. Everything outside the tiers is
-# unreachable by construction: ``shell``, MCP tools and ``spawn_subagent`` itself.
-#
-# A gated member on this face would be unreachable-in-practice rather than
-# refused (the gate is gone, #138), so the member list stays confined to the
-# declared, non-dangerous tiers; ``test_qa_p1_subagent`` holds it to that rather
-# than this comment.
 EXPLORE_TIER = "explore"
 EXECUTE_TIER = "execute"
 
-#: Tier -> tool names. ``execute`` is ``explore`` plus the sandbox writes, and
-#: derives from it so the two can never drift apart.
+#: Tier -> tool names; execute extends explore with sandbox writes.
 _EXPLORE_MEMBERS = [
     "read",
     "ls",
@@ -72,8 +61,6 @@ TOOL_TIERS: Dict[str, List[str]] = {
     EXECUTE_TIER: [*_EXPLORE_MEMBERS, "write", "edit"],
 }
 
-#: What a subtask gets when it does not ask for a tier. Keeps the shipped
-#: "subtask writes its report to disk" behaviour working.
 DEFAULT_TIER = EXECUTE_TIER
 
 
@@ -86,7 +73,7 @@ class TierError(ValueError):
 
 
 def tier_names(tier: str) -> List[str]:
-    """The declared members of ``tier``; :class:`TierError` on a bad name."""
+    """Return the declared members of ``tier`` or raise :class:`TierError`."""
     try:
         return TOOL_TIERS[tier]
     except KeyError:
@@ -96,12 +83,7 @@ def tier_names(tier: str) -> List[str]:
 
 
 def tier_face_names(tool_names: Any, tier: str) -> List[str]:
-    """Tier members ∩ actually-loaded tool names, sorted.
-
-    Module-level on purpose: the refusal messages in :func:`resolve_tool_face`
-    and the tests that pin the tiers both read this one list, so the two can
-    never disagree about what a subtask can narrow to.
-    """
+    """Return sorted tier members that are actually loaded."""
     loaded = set(tool_names)
     return sorted(name for name in tier_names(tier) if name in loaded)
 
@@ -111,27 +93,14 @@ def resolve_tool_face(
     tier: str = DEFAULT_TIER,
     subset: Optional[List[str]] = None,
 ) -> List[Any]:
-    """The tool instances one subtask may use.
+    """Narrow the loaded face to ``tier`` and optional ``subset``.
 
-    ``tier`` selects the declared capability tier; ``subset`` (the
-    ``spawn_subagent`` ``tools`` argument) may only **narrow** it. Every name
-    the model hands in is checked, and both ways of not being narrowable are
-    refused with a reason rather than silently dropped (#74): a name outside
-    the tier, and a tier member that is not mounted in this run. A silent drop
-    would read as success to the parent — the subtask would go out with a
-    narrowed-to-nothing face and still fold back ``completed``.
-
-    Both refusals end with the same list, and it is the tier's mounted face
-    (``tier_face_names(loaded, tier)``) — the names the model can actually
-    narrow to on its next try. The declared tier membership stays out of the
-    message on purpose (#94): listing it tells the model to narrow to a name
-    this run cannot mount, so the first refusal costs it a second round trip.
+    Unknown or unmounted requested names raise :class:`TierError` with the
+    currently narrowable names.
     """
     members = set(tier_names(tier))
     if subset is not None:
         loaded = {t.name for t in tools}
-        # One list built once and interpolated into both refusal messages, so the
-        # two reasons can never drift into two different promises (#94).
         narrowable = ", ".join(tier_face_names(loaded, tier))
         outside = sorted(set(subset) - members)
         if outside:
@@ -202,10 +171,7 @@ class SubAgentExecutor:
     ) -> None:
         self.tm = task_manager
         self.settings = settings
-        #: #343 review fix: the parent's round-change store. A subtask is not an
-        #: independent Task, so its write/edit is recorded on the parent using
-        #: the round that triggered the spawn. ``None`` keeps direct/unit
-        #: constructions working without capture.
+        # Subtask writes are captured on the parent round when available (#343).
         self.changes = changes
         self._pool = ThreadPoolExecutor(
             max_workers=max(1, int(settings.subagent_max_concurrency))
@@ -213,26 +179,10 @@ class SubAgentExecutor:
 
     # ── public entry points ──
     def run_subtask(self, spec: SubTaskSpec) -> SubTaskResult:
-        """Run one subtask on the pool, bounded by ``subagent_timeout_sec``.
+        """Run one subtask with a wall-clock bound and cooperative cancellation.
 
-        The pool is what gives the wall-clock bound (a hung subtask must not
-        wedge the parent's worker thread) and what makes
-        ``subagent_max_concurrency`` mean anything; ``_exec_one`` re-seats the
-        parent task id on the pool thread so its writes still land on the
-        parent's task context. Over the bound the fold
-        also asks the worker to stop, so the slot comes back at the next node
-        entry instead of at ``max_steps``: the LLM call already in flight still
-        finishes, and a tool batch runs only if ``tool_node`` had already passed
-        its entry check (it polls once, not per call). As narrow as cooperative
-        cancellation gets — see :meth:`_request_worker_stop`.
-
-        Summary events (#70 ruling A, restoring what #56 retired with entry B):
-        with a known parent channel, ``subtask_start`` is published here before
-        the submit and exactly one terminal event (``subtask_result`` /
-        ``subtask_failed``) after the fold — all on the parent's own thread,
-        which is also where the timeout fold happens, so a worker that finishes
-        late can never double-publish. A parent-less direct call (no
-        ``parent_task_id`` and no seated contextvar) publishes nothing.
+        Parent summary events are emitted here, not by the late-finishing worker,
+        so exactly one terminal event is published.
         """
         parent = spec.parent_task_id or get_current_task_id() or ""
         if parent:
@@ -246,8 +196,6 @@ class SubAgentExecutor:
                     "parent_task_id": parent,
                 },
             )
-        # Pool threads start with a fresh context: carry the parent's workspace
-        # across the submit so the subtask writes where the parent lives.
         parent_workspace = get_current_workspace() or Path(self.settings.artifacts_path)
         future = self._pool.submit(self._exec_one, spec, parent_workspace)
         try:
@@ -298,29 +246,13 @@ class SubAgentExecutor:
 
     # ── internals ──
     def _request_worker_stop(self, future: Future[SubTaskResult], spec: SubTaskSpec) -> None:
-        """Ask an already-running worker to unwind at its next node boundary.
+        """Request cooperative stop; running Python threads cannot be killed.
 
-        ``cancel()`` returns False exactly when the work started (or landed),
-        and a running thread cannot be killed — so the only lever left is the
-        manager's authoritative stop flag, which :meth:`AgentRuntime._stopped`
-        polls at every node entry (``_stop_watch_ids`` holds this subtask's own
-        id first). Without it the folded-away worker keeps spending LLM rounds
-        and holding a ``subagent_max_concurrency`` slot until ``max_steps`` runs
-        out, writing into the parent's ledger the whole time.
-
-        Nothing else ever pops a subtask-keyed flag (a subtask has no
-        ``_active_states`` entry, hence no run teardown), so the clear rides on
-        the future's done callback — registered *after* the write, because
-        ``add_done_callback`` fires inline for a finished future and the other
-        order would pop before setting and leak the key. The pop is by key and
-        unconditional, which is safe exactly as long as subtask ids are unique
-        per live run; ``spawn_subagent`` mints a fresh ``uuid4`` per call.
+        Register the clear callback after setting the flag: a finished future
+        invokes callbacks inline, so the opposite order would leak the key.
         """
         if future.cancel():
             return  # never started: nothing is running, nothing to unwind
-        # The manager owns the authoritative flag; subtasks are not its public
-        # lifecycle records, so they go through the narrow request/clear seam
-        # rather than reaching into ``_stop_flags`` (#330).
         self.tm.request_stop(spec.subtask_id)
         future.add_done_callback(
             lambda _f: self.tm.clear_stop(spec.subtask_id)
@@ -338,10 +270,6 @@ class SubAgentExecutor:
         Internal events are published on the subtask's own EventBus channel
         (``spec.subtask_id``) — they never reach the parent channel.
         """
-        # P1-B / W1: the pool thread starts with a *fresh* context, so both the
-        # parent task id and the parent workspace must be re-seated. Since #56 every path crosses the pool, spawn_subagent
-        # included — which is why that tool hands the spec an explicit parent id
-        # instead of relying on inheritance.
         tokens = set_runtime_context(
             spec.parent_task_id,
             parent_workspace or Path(self.settings.artifacts_path),
@@ -350,34 +278,20 @@ class SubAgentExecutor:
             state: AgentState = initial_agent_state(
                 task_id=spec.subtask_id,
                 user_input=spec.instruction,
-                # A subtask has no mode switch: it always runs the build face
-                # over its declared tier (ADR 0008 decision 7 keeps sub-agents on
-                # the same tiers; plan mode simply never gets spawn_subagent).
                 mode="build",
             )
             tools = self._subtask_tools(spec)
             face = [t.name for t in tools]
             schemas = [t.to_openai_schema() for t in tools]
-            # Lazy imports: `nodes`/`graph` are part of a pre-existing import
-            # cycle (graph -> nodes -> tools -> subagent_tool -> subagent), so
-            # module-level imports here would dead-lock when ``backend.main``
-            # is imported first (the uvicorn entry point).
+            # Lazy import avoids graph -> nodes -> tools -> subagent_tool -> subagent.
             from .nodes import AgentRuntime
 
             parent_id = spec.parent_task_id or spec.subtask_id
-            # #364b: this is the parent round's frozen value, not a live read;
-            # a mid-round global save cannot change this subtask's budget.
             max_steps = self.tm.round_max_steps_for(parent_id)
-            # #362b: same rule for the context budget — inherit the parent
-            # round's (effective value, source), never the live store.
             context_budget, context_budget_source = (
                 self.tm.round_context_budget_for(parent_id)
             )
             context_window = self.tm.round_context_window_for(parent_id)
-            # #343 review fix: a spawned subtask edits the parent's workspace
-            # but is not an independent Task — its successful write/edit lands
-            # on the parent task and the parent round (spec §5.1). Without a
-            # parent link or a round there is no attribution, so no capture.
             changes = None
             if (
                 spec.parent_task_id
@@ -392,8 +306,6 @@ class SubAgentExecutor:
                     parent_workspace or Path(self.settings.artifacts_path),
                     fixed_round=spec.round_no,
                 )
-            # The parent's round owns the model: a switch made while the parent
-            # is running must not leak into a child spawned by that round.
             pinned = self.tm.round_llm_for(parent_id)
             if pinned is not None:
                 model_profile, llm = pinned
@@ -401,8 +313,6 @@ class SubAgentExecutor:
                 parent_task = self.tm.get_task(parent_id)
                 model_profile = self.tm.model_id_for(parent_task)
                 llm = self.tm.llm_for_task_id(parent_id)
-            # D-39: the child shares the parent round's model, so it also
-            # shares that model's reasoning-compatibility scope.
             reasoning_scope = self.tm.reasoning_scope_for(model_profile)
             runtime = AgentRuntime(
                 task_id=spec.subtask_id,
@@ -417,10 +327,6 @@ class SubAgentExecutor:
                 parent_task_id=spec.parent_task_id,  # Issue #60: obey the parent's stop
                 model_profile=model_profile,
                 reasoning_scope=reasoning_scope,
-                # D-56 (#67): a subtask inherits the parent's enabled packages
-                # and injection fragments, so its tool face, prompt text and
-                # skills injection stay in step with the parent (real managers
-                # always expose both attributes).
                 packages=self.tm.packages,
                 injection_fragments=self.tm.injection_fragments,
                 trace_source="subagent",
@@ -430,23 +336,14 @@ class SubAgentExecutor:
             from .graph import build_graph
 
             graph = build_graph(runtime)
-            # The loop spends two nodes per cycle (agent → tool); lift the default
-            # recursion limit (25) so deep subtasks honor the effective budget.
-            #
-            # No checkpointer here, and deliberately no ``durability=`` either
-            # (langgraph 1.x): subtasks are never resumed — they fold into the
-            # parent's ``subtasks`` summary — and 1.x warns that durability has
-            # no effect when no checkpointer is present.
+            # Subtasks fold into the parent and are never resumed; LangGraph 1.x
+            # durability has no effect without a checkpointer.
             final = graph.invoke(
                 state,
                 {"recursion_limit": max_steps * 4 + 10},
             )
 
             summary = final.get("final_answer", "") or "(no final answer)"
-            # Collect the products of the subtask: only the tools on its face
-            # that declare ``registers_artifact`` produced a file, so a ``read``
-            # the subtask did on an existing file is not handed to the parent as
-            # a product (#72 — product = what the task wrote).
             producing = {t.name for t in tools if t.registers_artifact}
             paths: List[str] = []
             for s in final.get("steps", []) or []:
@@ -465,12 +362,8 @@ class SubAgentExecutor:
                 len(s.get("tool_calls", []) or []) for s in final.get("steps", []) or []
             )
 
-            # Propagate the subtask graph's outcome: a subtask whose graph ends
-            # with an error (e.g. an LLM error) must fold back as failed with
-            # the real cause, not as a silent "completed" carrying an empty
-            # summary. Since #139 the graph no longer has a COMPLETED status —
-            # every round parks — so "completed" here means: this subtask
-            # answered and was not stopped or errored.
+            # A completed subtask answered without stopping or erroring; this is
+            # not a task lifecycle COMPLETED state.
             graph_status = final.get("status") or ""
             stopped = bool(final.get("stop_requested"))
             answered = bool(final.get("final_answer"))
@@ -494,9 +387,6 @@ class SubAgentExecutor:
                 tool_face=sorted(face),
             )
         except TierError as exc:
-            # A refusal the face can never honor (bad tier, out-of-tier name,
-            # unmounted tier member) never started a run: no LLM call, no tool,
-            # no side effect.
             message = self.tm.redact(str(exc))
             logger.warning("subtask %s refused: %s", spec.subtask_id, message)
             return SubTaskResult(

@@ -93,7 +93,6 @@ class RuntimeSettingsSnapshot:
     context_token_budget_source: str  # file | env | model | default
     #: The model window used for this snapshot (None = unknown / not consulted).
     context_window: int | None = None
-    #: #394: effective compression strategy and where it came from.
     context_compress_strategy: str = DEFAULT_COMPRESS_STRATEGY
     context_compress_strategy_source: str = "default"  # file | env | default
 
@@ -209,10 +208,7 @@ class RuntimeSettingsStore:
                 tmp = Path(tmp_name)
                 with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(text)
-                # Windows AV / concurrent readers can hold the target briefly.
-                # Same bounded-retry family as plugins_store.save_plugins_config
-                # (5 attempts, 0.05s x attempt); kept local because the stores
-                # own different validation/error contracts. Keep them in sync.
+                # Windows AV / concurrent readers can briefly hold the target; mirrors plugins_store.
                 for attempt in range(5):
                     try:
                         os.replace(tmp, path)

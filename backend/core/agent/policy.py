@@ -76,7 +76,7 @@ def _table_is_explicitly_empty(raw: str) -> bool:
         return True
     try:
         return json.loads(text) in (None, [])
-    except Exception:
+    except json.JSONDecodeError:
         return False
 
 

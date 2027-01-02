@@ -1,40 +1,10 @@
-"""Persistent observable trace recording (P0 item 4).
+"""Append-only per-task JSONL traces mirroring EventBus events.
 
-:class:`TraceRecorder` is a **resident EventBus subscriber**: every event
-published for a task is appended as a JSON line
-``{"type": ..., "data": ..., "ts": ...}`` to
-``<trace_dir>/<task_id>.jsonl``, mirroring the SSE stream for each run era
-(same order, same payloads) so a run can be replayed later for audit /
-debugging. Resume/continue reattach *before* ``task_resumed`` is published,
-so that boundary event is captured; the replay snapshot returned by
-``subscribe`` is dropped so the previous era is not written twice.
-
-The recorder never modifies :class:`~backend.services.event_bus.EventBus` —
-it is simply another fan-out subscriber, so the existing SSE push logic stays
-untouched. Lifecycle:
-
-* :meth:`attach` — called from ``TaskManager.create_task`` *before* any event
-  is published (so ``task_created`` is captured); resume/continue reattach
-  before ``task_resumed`` is published (so the boundary event is captured);
-* :meth:`close` — called from ``TaskManager.run`` in a ``finally`` block; it
-  appends a final ``trace_end`` line, unsubscribes, and closes the file handle
-  (covers success / failure / interrupt alike).
-
-Concurrency: all file access is guarded by a lock; writes use ``append +
-flush`` so the on-disk order matches the publish order. ``attach`` registers
-its callback outside the lock — the bus is never called while holding it —
-and removes it again if a concurrent :meth:`close` won the race.
-
-Every failure that stops a line from reaching the file is visible (#260):
-:class:`EventBus` swallows subscriber exceptions by contract ("a bad
-subscriber must not break the publisher"), so a disk-full trace would
-otherwise lose every event with no signal. The recorder counts the loss per
-task (:attr:`TraceRecorder.write_failures`), logs the first failure with its
-traceback, and logs one end-of-era summary in :meth:`close` — a disk full for
-the whole run costs exactly two log lines. The per-event path guards
-serialization and I/O alike (``Exception``): an event ``json`` cannot encode
-is a lost line like any other, not a silent one. The ``trace_end`` marker in
-:meth:`close` is a literal dict, so it guards I/O (``OSError``) only.
+Attach before the first event; close writes ``trace_end``. Model-call records
+use :meth:`TraceRecorder.log_event` and stay log-only. Writes are lock-guarded
+and flushed in publish order. The EventBus swallows subscriber failures, so
+serialization/I/O losses are counted, the first is logged with its traceback,
+and close logs one loss summary; ``trace_end`` guards I/O only (#260).
 """
 
 from __future__ import annotations
@@ -62,9 +32,7 @@ class TraceRecorder:
         self._cbs: Dict[str, Callable[[Event], None]] = {}
         self._buses: Dict[str, EventBus] = {}
         self._lock = threading.Lock()
-        #: Per-task count of events lost to write failures (#260) — the
-        #: in-process observable signal that a trace is incomplete. Mutated
-        #: under ``self._lock``; popped by :meth:`close` when the era ends.
+        #: Per-era event losses, guarded by ``_lock`` and popped by close (#260).
         self.write_failures: Dict[str, int] = {}
 
     def attach(self, event_bus: EventBus, task_id: str) -> None:
@@ -84,15 +52,9 @@ class TraceRecorder:
                 self._on_event(_tid, event)
 
             self._cbs[task_id] = _cb
-        # Subscribe outside the lock: close() deliberately never calls the bus
-        # while holding it, and keeping that rule avoids a new trace -> bus
-        # nesting. Snapshot dropped: reattaching before task_resumed keeps the
-        # boundary event live, while replaying the snapshot would duplicate
-        # prior eras.
+        # Subscribe outside the lock; dropping the snapshot avoids duplicating prior eras.
         event_bus.subscribe(task_id, _cb)
-        # close() or a newer era's attach may have won while we subscribed; a
-        # callback registered after that point is stale and must not stay on
-        # the bus (it would double-write into the next era's trace).
+        # Remove a stale callback if close or a newer attach won during subscription.
         with self._lock:
             stale = self._cbs.get(task_id) is not _cb
         if stale:
@@ -118,14 +80,8 @@ class TraceRecorder:
             fh.flush()
             return True
         except Exception:
-            # A failed write must be visible (#260): the bus swallows
-            # subscriber exceptions by contract, so without this the recorder
-            # would lose events in total silence. Count the loss and log the
-            # FIRST failure per task with the traceback; later ones only bump
-            # the counter, so a disk-full run cannot flood the log with one
-            # line per event. ``Exception``, not ``OSError``: serialization is
-            # inside the guard too, so a payload json cannot encode counts as
-            # the loss it is.
+            # The bus swallows subscriber errors: count losses and log only the
+            # first traceback. Serialization is inside this guard too (#260).
             first = self.write_failures.get(task_id, 0) == 0
             self.write_failures[task_id] = self.write_failures.get(task_id, 0) + 1
             if first:
@@ -154,10 +110,7 @@ class TraceRecorder:
     def close(self, task_id: str) -> None:
         """Write ``trace_end``, unsubscribe, and close the file handle.
 
-        Best-effort by design (#260): every step is guarded so a failing disk
-        can never skip the loss summary or leak the bus subscription. A
-        ``close()`` that dies inside ``finally: fh.close()`` used to do exactly
-        that — in the disk-full scenario this whole mechanism exists for.
+        Best-effort cleanup preserves the loss summary and bus unsubscription (#260).
         """
         with self._lock:
             fh = self._files.pop(task_id, None)
@@ -177,9 +130,7 @@ class TraceRecorder:
                     fh.close()
                 except OSError:
                     logger.exception("trace file close failed for %s", task_id)
-            # End-of-era summary (#260): the per-event warning fires once, so a
-            # run that failed from the first write would otherwise leave no
-            # end-of-run trace of the loss.
+            # End-of-era loss summary complements the first per-event warning (#260).
             lost = self.write_failures.pop(task_id, 0)
             if lost:
                 logger.error(
@@ -188,9 +139,7 @@ class TraceRecorder:
                     task_id,
                     lost,
                 )
-        # Unsubscribe outside the lock to avoid any deadlock risk. Reached even
-        # when the file steps above failed: a leaked callback would double-write
-        # into the next era's trace (#213).
+        # Always unsubscribe outside the lock, or a stale callback double-writes the next era (#213).
         if bus is not None and cb is not None:
             bus.unsubscribe(task_id, cb)
 

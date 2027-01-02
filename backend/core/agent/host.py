@@ -1,12 +1,6 @@
-"""The host surface the agent nodes rely on (ADR 0013 / #330).
+"""Typed host surface shared by agent nodes and test doubles (ADR 0013 / #330).
 
-``TaskManager`` is the production host. The nodes used to accept ``Any`` and
-paper over a missing member with ``getattr`` fallbacks — a shape the test
-doubles drove, and one that would also hide a real wiring mistake. This module
-declares the surface once so mypy and the doubles agree with production.
-
-Kept out of :mod:`backend.services.task_manager` because ``task_manager``
-imports the nodes; a nodes -> task_manager import would close that cycle.
+Kept separate from ``task_manager`` because that module imports the nodes.
 """
 
 from __future__ import annotations

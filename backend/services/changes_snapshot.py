@@ -75,7 +75,6 @@ def _collect_shell_files(root: Path) -> tuple[Dict[str, Path], bool]:
             dirnames[:] = []
             continue
         if current in visited_dirs:
-            # Cycle / duplicate link guard is intentional pruning, not an error.
             dirnames[:] = []
             continue
         visited_dirs.add(current)

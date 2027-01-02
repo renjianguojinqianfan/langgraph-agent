@@ -1,38 +1,12 @@
 #!/usr/bin/env python3
-"""#261: DESIGN.md 的 frontmatter 与 index.css 的 ``@theme`` 必须逐项同值。
+"""Check DESIGN.md frontmatter against index.css ``@theme`` tokens (#261).
 
-背景：``DESIGN.md`` 是 ``docs/frontend-design.md``（视觉 / 交互权威）的机器可读镜像，
-``frontend/src/index.css`` 的 ``@theme`` 是实现。镜像漂了不会报错——界面照常工作，
-只是镜像开始说谎，下一个人照着 DESIGN.md 改界面就会描错颜色 / 圆角 / 字号。此前
-「镜像一致」只靠人自觉，本脚本把它变成一条机械断言（与 ``check_doc_links.py`` /
-``check_no_machine_paths.py`` / ``check:sse`` 同一先例）。
+Explicit name mappings catch swaps that value-set equality would miss. Font
+stacks compare their first family only; the authority remains
+``docs/frontend-design.md`` and needs human synchronization.
 
-比对面（任一不成立 exit 1）：
-
-* **颜色 15 个**：DESIGN frontmatter ``colors.*`` ↔ ``--color-*``；
-* **圆角 5 个**：``rounded.*`` ↔ ``--radius-*``；
-* **排版 6 组**：``typography.*`` ↔ ``--text-*``（字号 / 行高 / 字重 / 字距 / 首个字体族，
-  字重缺省按 CSS 默认 400 计）。DESIGN 的 ``label`` 角色在 CSS 里叫 ``meta``——
-  impeccable 的 schema 角色名与 Tailwind 的 token 名不同，所以名字映射是显式表。
-
-**为什么名字用显式映射表而不是「值集合相等」**：值集合比较放过同值互换（页底与槽底
-两个近黑互换 = 语义全错但集合相同）；映射表让「换名 / 换值 / 互换」都必须由人改这里。
-
-**刻意不比的**：字体 fallback 全串（DESIGN frontmatter 是短串、index.css 是长栈，
-两边本就不同，见 docs/frontend-design.md §2）、``fontFeature: tabular-nums``
-（用法在 utility 类上，不是 @theme token）、``components`` 段的 ``{colors.x}`` 引用解析、
-**权威表 ``docs/frontend-design.md`` §1/§2 本身**（本守卫只保「镜像 ↔ 实现」；改了权威表
-必须人工把镜像与实现一起对齐，再跑本守卫）。
-
-解析面（防止「看起来守住了」的假绿）：聚合**全部** ``@theme`` 块（``@theme inline``
-也收），最后一条声明不带分号也算；值支持 3/4/6/8 位 hex 与 ``rgb()`` / ``rgba()`` 的
-逗号 / 空格两种写法；长度以 ``px`` 为准（换 rem 等会红，属预期——两边单位必须一致）。
-
-跑法 / 接线：``python scripts/check_design_tokens.py``；pre-commit 钩子
-``design-token-mirror``（改 DESIGN.md 或 index.css 时触发）+ CI ``backend-test`` job
-（index.css 变更会触发本 workflow）。**已知边界**：纯 DESIGN.md 变更不触发 CI
-（根级 ``*.md`` 在 paths 白名单外，见 #103 / #278 同款记录），那一侧靠 pre-commit
-（未装钩子 / ``--no-verify`` / ``SKIP=`` 可绕过，与 #278 记录同类）。
+Run ``python scripts/check_design_tokens.py``. Pre-commit covers local edits;
+CI's paths omit root Markdown, so pure DESIGN.md changes rely on pre-commit.
 """
 
 from __future__ import annotations
@@ -48,8 +22,6 @@ ROOT = Path(__file__).resolve().parent.parent
 DESIGN_MD = "DESIGN.md"
 INDEX_CSS = "frontend/src/index.css"
 
-#: DESIGN.md frontmatter 颜色键 -> index.css @theme 变量。名字不同是常态（impeccable
-#: 的语义名 vs Tailwind 的 utility 名），改名 / 换色必须改这张表，不能被值相等蒙混。
 COLOR_TOKENS: dict[str, str] = {
     "page-ink": "--color-surface-page",
     "column-ink": "--color-surface-column",
@@ -68,12 +40,10 @@ COLOR_TOKENS: dict[str, str] = {
     "state-danger": "--color-state-danger",
 }
 
-#: 圆角：DESIGN 与 CSS 同名（``rounded.control`` ↔ ``--radius-control``）。
 RADIUS_TOKENS: dict[str, str] = {
     name: f"--radius-{name}" for name in ("control", "well", "sheet", "composer", "dialog")
 }
 
-#: 排版：DESIGN 角色 -> CSS 角色。``label`` 在 @theme 里叫 ``meta``（见文件头）。
 TYPOGRAPHY_TOKENS: dict[str, str] = {
     "title": "title",
     "body": "body",
@@ -83,8 +53,6 @@ TYPOGRAPHY_TOKENS: dict[str, str] = {
     "invite": "invite",
 }
 
-#: 首个字体族 -> 字体栈 token；只比第一族：DESIGN frontmatter 用短串、CSS 用长栈，
-#: 全串比对会红在「设计上刻意不同」的 fallback 列表上（docs/frontend-design.md §2）。
 FONT_TOKENS: dict[str, str] = {
     "Inter Variable": "--font-sans",
     "JetBrains Mono": "--font-mono",
@@ -103,7 +71,6 @@ _MODERN_RGB = re.compile(
 )
 _PX = re.compile(r"^(-?\d+(?:\.\d+)?)px$")
 _NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
-#: 一条 @theme 声明；末尾分号在 CSS 里可省（最后一条合法），所以 ``;`` 或块尾都收。
 _THEME_ENTRY = re.compile(r"(--[A-Za-z0-9-]+)\s*:\s*([^;{}]+?)(?:;|\Z)")
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _THEME_START = re.compile(r"@theme\b[^{]*\{")
@@ -313,8 +280,7 @@ def _compare_typography(design: dict[str, Any], theme: dict[str, str], drifts: l
             )
 
         weight = _number(spec.get("fontWeight"))
-        # 比的是 token 的缺省字重：@theme 不写 --font-weight 时 CSS 默认 400。
-        # 组件里显式的 font-semibold 等 utility 是用法、不是 token 漂移。
+        # Missing --font-weight means the CSS default 400; utilities are not token drift.
         css_weight = _number(theme.get(f"{prefix}--font-weight"))
         if css_weight is None:
             css_weight = 400.0
@@ -355,7 +321,6 @@ def _compare_typography(design: dict[str, Any], theme: dict[str, str], drifts: l
 
     for extra in sorted(set(typography) - set(TYPOGRAPHY_TOKENS)):
         drifts.append(f"typography.{extra}: DESIGN.md 多了未映射的排版组（映射表在 scripts/check_design_tokens.py）")
-    # 基础字号 token 形如 --text-body；--text-body--line-height / --text-body-sm 都不算。
     css_roles = {
         name[len("--text-") :]
         for name in theme

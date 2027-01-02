@@ -118,11 +118,7 @@ class SpawnSubagentTool(BaseTool):
             # records the subtask's file writes on that parent round.
             round_no=get_current_round() or 0,
         )
-        # Resolved here rather than inside the executor so a request this run
-        # cannot honor is refused before anything runs (issue #56: no side
-        # effect without an approved cause, and the model gets the reason back;
-        # #74 covers the second shape of that — a tier member that is not
-        # mounted, which used to narrow the subtask down to nothing in silence).
+        # Refuse an unhonorable request before any subtask side effect (#56 / #74).
         try:
             executor.check_face(spec)
         except TierError as exc:

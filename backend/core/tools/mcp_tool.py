@@ -11,12 +11,7 @@ instance registered into the kernel tool set:
 * ``run()`` forwards to ``McpClientManager.call_tool`` and maps the result to a
   :class:`ToolResult` with ``data={server, tool, content, text, structured}``.
 
-Server-reported ``annotations`` are deliberately not interpreted. Issue #57
-once read them into a three-state danger signal for the confirmation gate;
-#138 retired the gate, and #331 removed the inert signal with it. A call is
-judged by the same ``policy_rules`` table as every other tool — the annotation
-was never a security boundary (that is the sub-agent narrowing and isolation
-side).
+Server annotations are not security boundaries; ``policy_rules`` judges every call.
 """
 
 from __future__ import annotations
@@ -59,7 +54,6 @@ class McpTool(BaseTool):
         self.args_schema = self._normalise_schema(input_schema)
         self._manager = manager
 
-    # ── schema helpers ──
     @staticmethod
     def _normalise_schema(input_schema: Any) -> Dict[str, Any]:
         if isinstance(input_schema, dict) and input_schema.get("type") == "object":
@@ -69,7 +63,6 @@ class McpTool(BaseTool):
             return schema
         return {"type": "object", "properties": {}, "required": []}
 
-    # ── run ──
     def run(self, **kwargs: Any) -> ToolResult:
         try:
             raw = self._manager.call_tool(self._server_name, self._tool_name, kwargs)

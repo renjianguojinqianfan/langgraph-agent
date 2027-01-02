@@ -27,14 +27,32 @@ import pytest
 
 from backend.api.schemas import StepRecord, ToolCallRecord
 from backend.config import Settings
+from backend.core.agent import policy as policy_module
 from backend.core.agent.nodes import AgentRuntime
-from backend.core.agent.policy import DangerPolicy, warn_unmatched_rules
+from backend.core.agent.policy import DangerPolicy, _table_is_explicitly_empty, warn_unmatched_rules
 from backend.core.agent.state import AgentState
 from backend.core.llm.client import MockLLMClient
 from backend.core.tools.base import BaseTool, ToolResult
 from backend.core.tools.registry import build_tools
 from backend.services.event_bus import EventBus
 from backend.tests.conftest import make_isolated_settings, make_manager, make_settings
+
+
+def test_empty_policy_table_check_preserves_malformed_input_fallback():
+    assert _table_is_explicitly_empty("") is True
+    assert _table_is_explicitly_empty("[]") is True
+    assert _table_is_explicitly_empty("null") is True
+    assert _table_is_explicitly_empty("{bad") is False
+
+
+def test_empty_policy_table_check_propagates_programming_errors(monkeypatch):
+    def broken_parser(_text):
+        raise RuntimeError("programming bug")
+
+    monkeypatch.setattr(policy_module.json, "loads", broken_parser)
+    with pytest.raises(RuntimeError, match="programming bug"):
+        _table_is_explicitly_empty("[]")
+
 
 TASK_ID = "t_policy_block"
 

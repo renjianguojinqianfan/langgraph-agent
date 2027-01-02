@@ -39,11 +39,7 @@ from .utils.logging import get_logger, install_access_log_redaction
 
 logger = get_logger("main")
 
-# D-47 (#271): redact `?token=...` from uvicorn access-log records. Installed at
-# import time so both entries are covered — in-process `uvicorn.run` (`cli`) and
-# `python -m uvicorn backend.main:app` (including the --reload child, which
-# imports this module fresh). The filter is idempotent and only touches the
-# `uvicorn.access` logger.
+# Import-time redaction covers both CLI uvicorn.run and module/reload entrypoints (#271).
 install_access_log_redaction()
 
 settings = get_settings()
@@ -153,9 +149,6 @@ def create_app(settings: Settings) -> FastAPI:
                         "单实例记录已被接管：本次启动未登记 pid（instance=%s）",
                         own_instance,
                     )
-        # D-48 (#20): the EventBus / Persistence / TaskManager wiring is the
-        # same seam the terminal REPL uses (backend/runtime.py). Auth issuance
-        # stays here: the REPL never serves tokens and must not couple to it.
         runtime = build_runtime(settings)
         app.state.settings = settings
         # #332 S5: the stop endpoint closes this gate; the middleware below
@@ -228,7 +221,6 @@ def create_app(settings: Settings) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    # Added last = outermost.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=TRUSTED_HOSTS)
 
     app.include_router(router, prefix="/api")
@@ -240,8 +232,6 @@ def create_app(settings: Settings) -> FastAPI:
             "status": "ok",
             "mock_llm": s.use_mock_llm,
             "auth_enabled": s.auth_enabled,  # P1 item 5: frontend login gate
-            # W2: the launcher's one-time identity, so a second launch can tell
-            # this backend apart from an unrelated program on the same port.
             "instance": os.environ.get("QIANFAN_INSTANCE", ""),
         }
 

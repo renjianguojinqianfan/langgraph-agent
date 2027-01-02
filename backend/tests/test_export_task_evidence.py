@@ -68,12 +68,7 @@ def test_scrub_leaves_plain_values_alone():
 
 
 def test_root_regexes_keep_a_sibling_of_the_root_name():
-    """The trailing lookahead in ``_path_regex`` (#318 review rework): a
-    sibling that extends a root's name with word characters or ``-``
-    (``.../<repo-root>-old``) is not that root's content, so the regex must
-    not match it. Scope note (#323 review): dot/space extensions (``.bak``,
-    `` copy``) still slip past the lookahead — a known semantic
-    misattribution, not a gate failure."""
+    """A sibling name extension is not root content, including dot/space suffixes."""
     for root in (REPO_ROOT, Path.home()):
         pattern = export._path_regex(root)
         name = str(root)
@@ -84,19 +79,36 @@ def test_root_regexes_keep_a_sibling_of_the_root_name():
 
 
 def test_scrub_does_not_whitewash_a_sibling_of_the_roots():
-    """A sibling that extends a root's name with word characters or ``-`` is
-    not that root's content: misattributing it as ``<repo-root>-old`` /
-    ``<user>-old`` would glue a placeholder onto a foreign directory. That is
-    a semantic misattribution, not a CI red — the machine-path gate does not
-    flag placeholder-prefixed paths (#323 review correction). A checkout
-    living under the home directory is legitimately scrubbed by its home
-    prefix first, so only the misattribution markers are pinned here; the
-    mechanism itself is pinned by the regex-level test above."""
+    """Do not attach a root placeholder directly to a sibling suffix.
+
+    A checkout under home is legitimately scrubbed by the home prefix first.
+    """
     for root in (REPO_ROOT, Path.home()):
         for suffix in ("-old", "2", "_bak"):
             cleaned = export.scrub(str(root) + suffix + "/keep.txt")
             assert f"<repo-root>{suffix}" not in cleaned
             assert f"<user>{suffix}" not in cleaned
+
+
+def test_root_regex_requires_a_path_segment_boundary(monkeypatch):
+    repo = Path("C:/Users/testuser/repo")
+    home = Path("C:/Users/testuser")
+    monkeypatch.setattr(export, "_REPO_RE", export._path_regex(repo))
+    monkeypatch.setattr(export, "_HOME_RE", export._path_regex(home))
+
+    assert export.scrub("C:/Users/testuser/repo") == "<repo-root>"
+    assert export.scrub("C:/Users/testuser/repo/file.txt") == "<repo-root>/file.txt"
+    assert export.scrub("C:/Users/testuser/repo\\file.txt") == "<repo-root>\\file.txt"
+    assert export.scrub('"C:/Users/testuser/repo"') == '"<repo-root>"'
+    assert export.scrub("(C:/Users/testuser/repo)") == "(<repo-root>)"
+    assert export.scrub("C:/Users/testuser") == "<user>"
+
+    for sibling in (
+        "C:/Users/testuser/repo.bak/file.txt",
+        "C:/Users/testuser/repo copy/file.txt",
+    ):
+        assert "<repo-root>" not in export.scrub(sibling)
+    assert "<user>" not in export.scrub("C:/Users/testuser copy/file.txt")
 
 
 def test_scrub_placeholders_are_registered_in_the_machine_path_gate():

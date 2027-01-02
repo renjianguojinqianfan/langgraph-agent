@@ -17,12 +17,14 @@ from typing import Any
 
 import yaml
 
+from backend.config import Settings
 from backend.tests.conftest import load_pre_commit_hook
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 REQUIREMENTS_DEV = REPO_ROOT / "requirements-dev.txt"
+ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 _TYPE_IGNORE = re.compile(r"#\s*type:\s*ignore(?:\[|\s|$)")
 _EXACT_PIN = re.compile(r"^([A-Za-z0-9_.-]+)==([^=<>!~\s]+)$")
@@ -57,6 +59,48 @@ def _python_sources() -> list[Path]:
     paths = [*sorted((REPO_ROOT / "backend").rglob("*.py")), *sorted((REPO_ROOT / "scripts").rglob("*.py"))]
     paths.append(REPO_ROOT / "start.py")
     return paths
+
+
+def _env_keys_not_in_settings(keys, fields) -> list[str]:
+    field_names = {name.lower() for name in fields}
+    return sorted(key for key in keys if key.lower() not in field_names)
+
+
+def _env_example_keys() -> dict[str, str]:
+    entries: dict[str, str] = {}
+    for raw in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].lstrip()
+        key, separator, value = line.partition("=")
+        assert separator and key.strip(), f"invalid .env.example entry: {raw!r}"
+        entries[key.strip()] = value.strip()
+    return entries
+
+
+def test_env_example_keys_map_to_case_insensitive_settings_fields() -> None:
+    entries = _env_example_keys()
+    assert entries
+    assert _env_keys_not_in_settings(entries, Settings.model_fields) == []
+
+
+def test_env_example_simple_booleans_parse_as_settings_fields() -> None:
+    entries = _env_example_keys()
+    for name, field in Settings.model_fields.items():
+        if field.annotation is not bool or name not in entries:
+            continue
+        raw = entries[name]
+        assert raw.lower() in {"true", "false"}, f"{name} is not a simple boolean"
+        settings = Settings.model_validate({name: raw})
+        assert getattr(settings, name) is (raw.lower() == "true")
+
+
+def test_env_key_guard_rejects_an_unknown_key() -> None:
+    assert _env_keys_not_in_settings(["definitely_missing_key"], Settings.model_fields) == [
+        "definitely_missing_key"
+    ]
 
 
 def test_ci_runs_the_documented_ruff_and_mypy_commands() -> None:

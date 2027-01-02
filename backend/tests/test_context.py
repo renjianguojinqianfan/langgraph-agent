@@ -13,6 +13,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, cast
 
+import pytest
+
+from backend.core.agent import context as context_module
 from backend.core.agent.context import (
     EVICT_PLACEHOLDER_PREFIX,
     MESSAGE_PLACEHOLDER_PREFIX,
@@ -138,6 +141,19 @@ def assert_tool_protocol(messages: List[Dict[str, Any]]) -> None:
             f"tool calls {expected} at index {i} answered by {replies}"
         )
         i = j
+
+
+def test_estimate_tokens_keeps_fallback_for_unserializable_tool_calls():
+    assert estimate_tokens([_msg("assistant", "", tool_calls=[object()])]) == 257
+
+
+def test_estimate_tokens_propagates_programming_errors(monkeypatch):
+    def broken_dumps(*_args, **_kwargs):
+        raise RuntimeError("programming bug")
+
+    monkeypatch.setattr(context_module.json, "dumps", broken_dumps)
+    with pytest.raises(RuntimeError, match="programming bug"):
+        estimate_tokens([_msg("assistant", "", tool_calls=[{"id": "c1"}])])
 
 
 # ── estimate_tokens ───────────────────────────────────────────

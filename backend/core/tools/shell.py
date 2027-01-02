@@ -535,8 +535,7 @@ class ShellTool(BaseTool):
         },
         "required": ["command"],
     }
-    # The shell writes files without a single advertised ``path``, so it is not
-    # a product source (same rule the removed ``code_exec`` followed).
+    # Shell has no single artifact path to register.
     registers_artifact = False
 
     def __init__(self, settings: Settings | None = None) -> None:

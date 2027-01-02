@@ -39,12 +39,7 @@ logger = get_logger("tool.file_io")
 
 
 # ───────────────────── the discrete sandbox file tools ─────────────────────
-# Six-piece-style precision tools (read / write / edit / glob / grep / ls) under
-# docs/archive/roadmap-pawbench.md P0-A, the set closed by issue #17.
-#
-# The defaults below are module constants (not Settings) to avoid config
-# sprawl; they can be promoted to Settings later if a deployment needs to tune
-# them. Tests may monkeypatch them to exercise the caps without huge fixtures.
+# Module constants are monkeypatchable caps, avoiding config sprawl.
 DEFAULT_READ_LIMIT = 2000  # max lines a single `read` returns before truncating
 GLOB_MAX_MATCHES = 500  # cap on glob results (guards a runaway `**` pattern)
 LS_MAX_ENTRIES = 500  # cap on ls entries (a sandbox root can hold a lot of files)

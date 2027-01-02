@@ -61,9 +61,7 @@ class OpenAICompatibleClient(LLMClient):
         self.max_tokens = max_tokens
         self.thinking = thinking
         self.reasoning_effort = reasoning_effort
-        # Issue #13: the SDK default is 600s, so a single stalled request could
-        # eat an entire task budget and surface as "timed out" instead of a
-        # fast failure the caller can retry / degrade on.
+        # Override the SDK's 600s default so one stalled call cannot consume a task (#13).
         http_client = httpx.Client(
             transport=transport,
             follow_redirects=False,
@@ -143,8 +141,6 @@ class OpenAICompatibleClient(LLMClient):
     ) -> LLMResponse:
         payload = self._payload(messages, tools, kwargs)
 
-        # #351: an OpenCode target gets this conversation's stable id; a caller
-        # that already set the same header (any casing) keeps its value.
         request_headers = with_opencode_session(
             {
                 str(key): str(value)
@@ -165,9 +161,6 @@ class OpenAICompatibleClient(LLMClient):
                     args = json.loads(tc.function.arguments or "{}")
                 except json.JSONDecodeError:
                     args = {}
-                # ADR 0013 decision 1: the record contract stores an object,
-                # so a non-object JSON payload (array / scalar) is folded here,
-                # at the write face — never wrapped when the record is read.
                 if not isinstance(args, dict):
                     args = {}
                 tool_calls.append(
@@ -226,8 +219,6 @@ def create_llm_client(settings: Settings) -> LLMClient:
     # task / per entry) and cannot see pasted keys; the startup posture check
     # (backend.main.warn_if_no_usable_model_key) warns once, only when no model
     # entry can serve a call.
-    # Same factory as the per-task path (D-35): the settings seed constructs an
-    # OpenAI-compatible client, but the dispatch itself lives in one place.
     from .factory import build_llm_client
 
     return build_llm_client(
