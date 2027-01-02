@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from ...services import plan_file
 from ...services.plan_file import extract_plan, plan_hash, write_plan
@@ -95,10 +95,6 @@ def _tool_reply_message(rec: Dict[str, Any], payload: Dict[str, Any]) -> Dict[st
     }
 
 
-class _RoundStrategyHost(Protocol):
-    def round_context_compress_strategy_for(self, task_id: str) -> str: ...
-
-
 class AgentRuntime:
     def __init__(
         self,
@@ -151,14 +147,11 @@ class AgentRuntime:
             self.context_budget = int(context_budget)
             self.context_budget_source = context_budget_source or "file"
         self.context_window = context_window
-        if context_compress_strategy is not None:
-            self.context_compress_strategy = context_compress_strategy
-        elif parent_task_id:
-            self.context_compress_strategy = cast(
-                _RoundStrategyHost, self.tm
-            ).round_context_compress_strategy_for(parent_task_id)
-        else:
-            self.context_compress_strategy = settings.context_compress_strategy
+        self.context_compress_strategy = (
+            context_compress_strategy
+            if context_compress_strategy is not None
+            else settings.context_compress_strategy
+        )
         self.danger_policy: DangerPolicy = DangerPolicy.from_settings(settings)
         if injection_fragments is None and packages is not None:
             injection_fragments = resolve_injection_fragments(packages)

@@ -287,11 +287,11 @@ class SubAgentExecutor:
             from .nodes import AgentRuntime
 
             parent_id = spec.parent_task_id or spec.subtask_id
-            max_steps = self.tm.round_max_steps_for(parent_id)
-            context_budget, context_budget_source = (
-                self.tm.round_context_budget_for(parent_id)
-            )
-            context_window = self.tm.round_context_window_for(parent_id)
+            round_cfg = self.tm.round_settings_for(parent_id)
+            max_steps = round_cfg.max_steps
+            context_budget = round_cfg.context_budget
+            context_budget_source = round_cfg.context_budget_source
+            context_window = round_cfg.context_window
             changes = None
             if (
                 spec.parent_task_id
@@ -306,13 +306,8 @@ class SubAgentExecutor:
                     parent_workspace or Path(self.settings.artifacts_path),
                     fixed_round=spec.round_no,
                 )
-            pinned = self.tm.round_llm_for(parent_id)
-            if pinned is not None:
-                model_profile, llm = pinned
-            else:
-                parent_task = self.tm.get_task(parent_id)
-                model_profile = self.tm.model_id_for(parent_task)
-                llm = self.tm.llm_for_task_id(parent_id)
+            model_profile = round_cfg.model_id
+            llm = round_cfg.llm
             reasoning_scope = self.tm.reasoning_scope_for(model_profile)
             runtime = AgentRuntime(
                 task_id=spec.subtask_id,
@@ -324,6 +319,7 @@ class SubAgentExecutor:
                 context_budget=context_budget,
                 context_budget_source=context_budget_source,
                 context_window=context_window,
+                context_compress_strategy=round_cfg.context_compress_strategy,
                 parent_task_id=spec.parent_task_id,  # Issue #60: obey the parent's stop
                 model_profile=model_profile,
                 reasoning_scope=reasoning_scope,

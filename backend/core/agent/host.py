@@ -5,6 +5,7 @@ Kept separate from ``task_manager`` because that module imports the nodes.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Protocol
 
 from ...api.schemas import Task
@@ -12,6 +13,17 @@ from ...config import Settings
 from ...services.event_bus import EventBus
 from ..llm.client import LLMClient
 from ..tools.base import BaseTool
+
+
+@dataclass(frozen=True)
+class RoundSettings:
+    model_id: str
+    llm: LLMClient
+    max_steps: int
+    context_budget: int
+    context_budget_source: str
+    context_window: int | None
+    context_compress_strategy: str
 
 
 class AgentHost(Protocol):
@@ -62,20 +74,8 @@ class SubAgentHost(AgentHost, Protocol):
         """Clear a flag set by :meth:`request_stop`."""
         ...
 
-    def round_llm_for(self, task_id: str) -> Optional[tuple[str, LLMClient]]:
-        """This round's pinned (model id, client), or None before it is pinned."""
-        ...
-
-    def round_max_steps_for(self, task_id: str) -> int:
-        """The max_steps frozen at the parent round's start (#364b)."""
-        ...
-
-    def round_context_budget_for(self, task_id: str) -> tuple[int, str]:
-        """The (context budget, source) frozen at the parent round's start (#362b)."""
-        ...
-
-    def round_context_window_for(self, task_id: str) -> int | None:
-        """The model window frozen with the parent round's budget (#362c)."""
+    def round_settings_for(self, task_id: str) -> RoundSettings:
+        """Frozen settings of the active round, or resolved current settings."""
         ...
 
     def get_task(self, task_id: str) -> Optional[Task]:

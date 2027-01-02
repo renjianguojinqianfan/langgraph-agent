@@ -564,7 +564,7 @@ def test_effective_value_drives_runtime_config_and_subagent(tmp_path):
 
     assert runtime.max_steps == 2
     assert tm._thread_config(task.id)["recursion_limit"] == 2 * 8 + 20
-    assert tm.round_max_steps_for(task.id) == 2
+    assert tm.round_settings_for(task.id).max_steps == 2
 
 
 def test_running_runtime_keeps_its_value_and_next_runtime_uses_new_value(tmp_path):
@@ -676,6 +676,23 @@ def test_subagent_uses_the_parent_round_snapshot_not_the_live_value(tmp_path):
     assert second.tool_calls_executed == 2
 
 
+def test_failed_runtime_build_leaves_no_partial_frozen_settings(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings)
+    task = _task(settings)
+
+    def boom(_task):
+        raise RuntimeError("model pin failed")
+
+    monkeypatch.setattr(tm, "_llm_for", boom)
+    with pytest.raises(RuntimeError, match="model pin failed"):
+        tm._build_runtime(task)
+
+    assert task.id not in tm._round_settings
+    monkeypatch.undo()
+    assert tm.round_settings_for(task.id).max_steps == tm.runtime_settings.max_steps
+
+
 def test_context_budget_freezes_at_round_start(tmp_path):
     """362b-AC9: a mid-round save cannot change the running round."""
     settings = make_settings(tmp_path, context_token_budget=64000)
@@ -688,19 +705,19 @@ def test_context_budget_freezes_at_round_start(tmp_path):
     before = tm._build_runtime(task)
     assert before.context_budget == 80000
     assert before.context_budget_source == "file"
-    assert tm.round_context_budget_for(task.id) == (80000, "file")
+    assert (tm.round_settings_for(task.id).context_budget, tm.round_settings_for(task.id).context_budget_source) == (80000, "file")
 
     tm.save_runtime_settings(
         context_token_budget_override=90000, override_provided=True
     )
     # The running round keeps its frozen value until the next _build_runtime.
     assert before.context_budget == 80000
-    assert tm.round_context_budget_for(task.id) == (80000, "file")
+    assert (tm.round_settings_for(task.id).context_budget, tm.round_settings_for(task.id).context_budget_source) == (80000, "file")
 
     after = tm._build_runtime(task)
     assert after.context_budget == 90000
     assert after.context_budget_source == "file"
-    assert tm.round_context_budget_for(task.id) == (90000, "file")
+    assert (tm.round_settings_for(task.id).context_budget, tm.round_settings_for(task.id).context_budget_source) == (90000, "file")
 
 
 def test_compress_strategy_freezes_at_round_start(tmp_path):
@@ -714,18 +731,18 @@ def test_compress_strategy_freezes_at_round_start(tmp_path):
     )
     before = tm._build_runtime(task)
     assert before.context_compress_strategy == "truncate"
-    assert tm.round_context_compress_strategy_for(task.id) == "truncate"
+    assert tm.round_settings_for(task.id).context_compress_strategy == "truncate"
 
     tm.save_runtime_settings(
         context_compress_strategy="summarize", strategy_provided=True
     )
     # The running round keeps its frozen strategy until the next build.
     assert before.context_compress_strategy == "truncate"
-    assert tm.round_context_compress_strategy_for(task.id) == "truncate"
+    assert tm.round_settings_for(task.id).context_compress_strategy == "truncate"
 
     after = tm._build_runtime(task)
     assert after.context_compress_strategy == "summarize"
-    assert tm.round_context_compress_strategy_for(task.id) == "summarize"
+    assert tm.round_settings_for(task.id).context_compress_strategy == "summarize"
 
 
 def test_compress_strategy_next_round_changes_the_compression_path(tmp_path):
@@ -823,12 +840,12 @@ def test_model_window_freezes_at_round_start_and_next_round_recomputes(tmp_path)
 
     before = tm._build_runtime(task)
     assert (before.context_budget, before.context_budget_source) == (160000, "model")
-    assert tm.round_context_budget_for(task.id) == (160000, "model")
+    assert (tm.round_settings_for(task.id).context_budget, tm.round_settings_for(task.id).context_budget_source) == (160000, "model")
 
     tm.models.update_model("default", "default", context_window=100000)
     assert before.context_budget == 160000
     assert before.context_budget_source == "model"
-    assert tm.round_context_budget_for(task.id) == (160000, "model")
+    assert (tm.round_settings_for(task.id).context_budget, tm.round_settings_for(task.id).context_budget_source) == (160000, "model")
 
     after = tm._build_runtime(task)
     assert (after.context_budget, after.context_budget_source) == (80000, "model")
