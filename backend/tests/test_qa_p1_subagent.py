@@ -90,8 +90,11 @@ class _QaResearchMock(MockLLMClient):
     def __init__(self):
         super().__init__(plan=["调研", "写作"], final_answer="父任务完成")
         self.subtask_turns = 0
+        self.offered_tools: list[list[str]] = []
 
     def complete(self, messages, tools=None, **kwargs):
+        if tools:
+            self.offered_tools.append([t["function"]["name"] for t in tools])
         user = " ".join(
             str(m.get("content") or "") for m in messages if m.get("role") == "user"
         )
@@ -426,6 +429,10 @@ def test_subagent_disabled_removes_the_entry_point(tmp_path, event_bus):
         r["status"] == "failed" and "unknown tool" in r["error"] for r in results
     )
     assert mock.subtask_turns == 0
+    # Schema boundary: the LLM was offered tools, and none advertise spawn_subagent.
+    assert mock.offered_tools, "parent LLM must receive a tool schema list"
+    assert "read" in mock.offered_tools[0]
+    assert all("spawn_subagent" not in batch for batch in mock.offered_tools)
     assert list(settings.artifacts_path.glob("**/*") if settings.artifacts_path.exists() else []) == []
 
 

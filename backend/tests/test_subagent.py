@@ -571,11 +571,20 @@ def test_spawn_subagent_rejects_an_unknown_tier(tmp_path):
 def test_subagent_disabled_removes_the_spawn_tool(tmp_path):
     """`subagent_enabled=False` 现在摘的是工具本身，不再只是不挂执行器。"""
     settings = make_settings(tmp_path, subagent_enabled=False)
-    tm = make_manager(settings, _CountingMock())
+    mock = _CountingMock()
+    tm = make_manager(settings, mock)
     names = {t.name for t in tm.tool_face}
     assert "spawn_subagent" not in names
     # The rest of the face is untouched.
     assert {"read", "write", "ls"} <= names
+
+    # What the LLM is actually offered must not advertise the disabled tool either.
+    task_id = tm.create_task(title="no spawn", user_input="do it")
+    assert tm.wait_for_idle(timeout=15.0)
+    assert tm.get_task(task_id).status.value == "INTERRUPTED"
+    assert mock.offered, "real round must offer tools to the LLM"
+    assert "spawn_subagent" not in mock.offered
+    assert {"read", "write", "ls"} <= set(mock.offered)
 
 
 class _StubExecutor:

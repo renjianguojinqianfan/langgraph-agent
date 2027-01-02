@@ -135,19 +135,25 @@ FACE_CASES = [
 ]
 
 
-@pytest.mark.parametrize("preset,overrides,expected", FACE_CASES)
-def test_file_config_face_snapshot(tmp_path, preset, overrides, expected):
+def _advertised_schema_names(tmp_path, preset, overrides, **settings_kw) -> set[str]:
+    """Schema function names sent to the LLM by a real TaskManager round."""
     llm = _RecordingLLM()
-    tm, _settings = _manager(tmp_path, preset, overrides, llm=llm)
-    assert _names(tm) == expected
-    assert tm.packages == resolve_packages(preset, overrides)
-
-    # Production TaskManager -> runtime -> LLM boundary sends the closed schema face.
+    tm, _settings = _manager(tmp_path, preset, overrides, llm=llm, **settings_kw)
     task_id = tm.create_task(title="face", user_input="hi")
     assert tm.wait_for_idle(timeout=15.0)
     assert tm.get_task(task_id).status.value == "INTERRUPTED"
     assert llm.received_tools, "real task round must call the LLM"
-    assert {s["function"]["name"] for s in llm.received_tools[0]} == expected
+    return {s["function"]["name"] for s in llm.received_tools[0]}
+
+
+@pytest.mark.parametrize("preset,overrides,expected", FACE_CASES)
+def test_file_config_face_snapshot(tmp_path, preset, overrides, expected):
+    tm, _settings = _manager(tmp_path, preset, overrides)
+    assert _names(tm) == expected
+    assert tm.packages == resolve_packages(preset, overrides)
+
+    # Production TaskManager -> runtime -> LLM boundary sends the closed schema face.
+    assert _advertised_schema_names(tmp_path, preset, overrides) == expected
 
 
 def test_file_config_unknown_preset_errors_with_path_and_fix(tmp_path):
@@ -176,6 +182,12 @@ def test_file_config_unknown_override_errors_with_package_and_fix(tmp_path):
 def test_file_config_files_off_schema_and_dispatch(tmp_path):
     tm, _settings = _manager(tmp_path, "full", {"files": False})
     assert _names(tm) == {"shell", "load_skill", "web_search", "spawn_subagent"}
+    assert _advertised_schema_names(tmp_path, "full", {"files": False}) == {
+        "shell",
+        "load_skill",
+        "web_search",
+        "spawn_subagent",
+    }
     assert FILES.isdisjoint(_names(tm))
 
     target = tmp_path / "must-not-exist.txt"
@@ -208,6 +220,9 @@ def test_file_config_skills_off_schema_and_injection(tmp_path):
     _write_injection_fixtures(settings)
     tm = make_manager(settings)
     assert "load_skill" not in _names(tm)
+    advertised = _advertised_schema_names(tmp_path, "full", {"skills": False})
+    assert "load_skill" not in advertised
+    assert {"read", "shell"} <= advertised
 
     runtime = _runtime(tm)
     state = cast(
@@ -222,6 +237,9 @@ def test_file_config_skills_off_schema_and_injection(tmp_path):
 def test_file_config_subagent_off_face_and_executor(tmp_path):
     tm, _settings = _manager(tmp_path, "full", {"subagent": False})
     assert "spawn_subagent" not in _names(tm)
+    advertised = _advertised_schema_names(tmp_path, "full", {"subagent": False})
+    assert "spawn_subagent" not in advertised
+    assert {"read", "write"} <= advertised
     # Actual sub-agent face = fixed tier ∩ enabled packages (tier unchanged).
     assert {
         tool.name for tool in resolve_tool_face(list(tm.tool_face), EXECUTE_TIER)
