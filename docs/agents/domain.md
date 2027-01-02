@@ -60,7 +60,7 @@ ADR 状态与退役 / 替代关系以文首状态总表为准。与 `AGENTS.md`�
 | 类型 | 去处 | 命名 |
 |---|---|---|
 | 决策记录（定位 / 选型 / 已定居判断）| `docs/adr/` | `NNNN-英文-kebab-case.md`（4 位递增编号，新篇取历史最大编号 + 1；`0003`–`0007` 保留空号不复用，由 `test_doc_governance.py` 机械拦截）|
-| spec / 实施方案 / 任务计划 | `docs/specs/` | `英文-kebab-case.md` |
+| 活 spec / 实施方案（未交付） | `docs/specs/`（只放活 spec） | `英文-kebab-case.md` |
 | 调研 / 对标 / 路线图 / 迁移评估 | `docs/` 根（过时后移入 `docs/archive/`）| 英文-kebab-case |
 | 设计基线（UI / 交互 / 组件规则） | `docs/` 根 | 英文-kebab-case |
 | 使用手册（日常操作与排障） | `docs/` 根 | 英文-kebab-case |
@@ -70,6 +70,6 @@ ADR 状态与退役 / 替代关系以文首状态总表为准。与 `AGENTS.md`�
 | 技能组配置 | `docs/agents/` | 由 setup 技能生成 |
 | 记忆类（不迁） | 留原地（`.workbuddy/memory/`、teach 文件等）| 各家 agent 自己消费 |
 
-> **spec 冻结说明**：`docs/specs/` 是冻结归档——已交付增量不改写，现状写进 README / architecture；未开工增量仍是活的设计权威，可随前置条件更新。退役 spec 不移动，只在原地加状态头。
+> **spec 生命周期**：`docs/specs/` 只放未交付的活 spec（`test_doc_governance.py` 机械拦截已交付/退役状态头与缺状态头）。spec 交付或退役后删除正文留 git 历史，现役结论写进 README / architecture / ADR；活 spec 可随前置条件更新。
 
-文件名用英文 kebab-case；迁移用 `git mv` 保历史并更新引用。整理后跑 `scripts/check_doc_links.py`。
+文件名用英文 kebab-case；归档迁移用 `git mv` 保历史并更新引用。整理后跑 `scripts/check_doc_links.py`。

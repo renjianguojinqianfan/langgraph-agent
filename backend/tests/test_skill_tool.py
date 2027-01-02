@@ -1,7 +1,6 @@
-"""P1-A skills-runtime tests: the ``load_skill`` tool (spec
-``docs/specs/p1-a-skills-runtime.md`` §四).
+"""Skills-runtime tests: the ``load_skill`` tool.
 
-Seams under test — both fixed by the spec, not renegotiated here:
+Seams under test:
 
 * ``LoadSkillTool.run`` — the tool's public interface. Assertions read the
   returned :class:`ToolResult` (``success`` / ``data``), never internal state.

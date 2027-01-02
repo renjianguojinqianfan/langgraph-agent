@@ -238,7 +238,7 @@ README:52 已经说“工作目录只是起点，不是围墙”，所以这不�
 ## 附：当前适用形态与下一步修复（2026-10-19 追加）
 
 > **入库注记（2026-10-20）**：本附记的 §3「后续规划」与 §4「当前流程状态」是审计当时的快照，已被
-> [ADR 0010](../adr/0010-launch-dir-workspace-and-model-profiles.md) 与 [实施规划](../specs/qianfan-daily-form-plan.md) §4 取代：
+> [ADR 0010](../adr/0010-launch-dir-workspace-and-model-profiles.md) 与 实施规划 §4 取代：
 > F3 → 切片 S1（含 F7 / F8 / F4 文档项），F6 与 Docker 删除 → C4；本文随 D0 文档 PR 入库，#148 待 S1 合并后关闭。正文不改。
 
 ### 1. 适用形态与重分级

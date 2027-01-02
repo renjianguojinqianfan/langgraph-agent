@@ -1,7 +1,7 @@
-"""P1-A′ context-injection tests (spec ``docs/specs/p1-a-prime-context-injection.md`` §四).
+"""Two-layer context-injection tests.
 
 The injection semantics are carried by these deterministic tests (TDD is the
-soul here, #29 拍板 3). Two construction rules from the spec:
+soul here, #29 拍板 3). Two construction rules:
 
 * the discovery functions are pure and parameterised — ``tmp_path`` builds the
   two layers, and a ``tmp_home`` fixture redirects ``Path.home()`` so the real

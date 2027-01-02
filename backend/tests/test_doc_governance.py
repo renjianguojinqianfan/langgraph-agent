@@ -145,7 +145,7 @@ def check_spec_status_heads(specs: Mapping[str, str]) -> list[str]:
         head = "\n".join(text.splitlines()[:12])
         if not _SPEC_STATUS.search(head):
             issues.append(
-                f"docs/specs/{name}: 前 12 行须含引用块状态行（如 > 状态：已交付/进行中/草案、> 退役提示）；请在标题下补状态头"
+                f"docs/specs/{name}: 前 12 行须含活 spec 状态头（如 > 状态：未开工/草案/进行中）"
             )
     return issues
 
@@ -193,10 +193,39 @@ def test_real_governed_markdown_filenames_are_kebab_case() -> None:
     assert check_markdown_filenames(names) == []
 
 
-def test_real_specs_have_status_heads() -> None:
+_LIVE_SPEC_DONE_MARKERS = ("已交付", "已完成", "已退役", "已作废", "退役提示")
+
+
+def check_live_specs_only(specs: Mapping[str, str]) -> list[str]:
+    issues = check_spec_status_heads(specs)
+    for name, text in specs.items():
+        head = "\n".join(text.splitlines()[:12])
+        if any(marker in head for marker in _LIVE_SPEC_DONE_MARKERS):
+            issues.append(
+                f"docs/specs/{name}: docs/specs 只放未交付的活 spec；已交付/退役 spec 删除正文留 git 历史"
+            )
+    return issues
+
+
+def test_real_specs_hold_only_live_designs() -> None:
     specs = {path.name: path.read_text(encoding="utf-8") for path in (REPO_ROOT / "docs/specs").glob("*.md")}
-    assert specs, "docs/specs/ 没有匹配文件，检查面可能失效"
-    assert check_spec_status_heads(specs) == []
+    assert check_live_specs_only(specs) == []
+
+
+def test_live_spec_guard_rejects_delivered_or_retired_specs() -> None:
+    for bad_head in (
+        "> 状态：**已交付**",
+        "> 状态：**已完成**",
+        "> 状态：已退役",
+        "> 退役提示：旧方案作废",
+        "> 状态：已作废",
+    ):
+        sample = f"# Title\n\n{bad_head}\n"
+        assert check_live_specs_only({"old.md": sample})
+    for good_head in ("> 状态：未开工", "> 状态：草案", "> 状态：进行中"):
+        sample = f"# Title\n\n{good_head}\n"
+        assert check_live_specs_only({"live.md": sample}) == []
+    assert check_live_specs_only({"missing-head.md": "# Title\n\n正文无状态头\n"})
 
 
 def test_real_ci_trigger_paths_match_and_exclude_docs() -> None:

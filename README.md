@@ -27,7 +27,7 @@ agent ──有 tool call──> tool ──> agent
 - **一条 loop、一个 `agent` 节点**；模式只换 prompt 和工具面：`plan` = 只读 `explore` 档，`build` = 全部已挂载工具。默认 `build`，开关黏性。
 - **停下有三种落点**：本轮最后一次 `agent` 调用没有工具调用；收到停止请求或轮内步数到上限 → `INTERRUPTED`；LLM 错误 → `FAILED`。用户可见状态三值 `RUNNING / INTERRUPTED / FAILED`（`PENDING` 只是创建瞬间），没有「完成」。
 - **停下后可以继续说**：`POST /api/tasks/{id}/messages` 沿同一 `thread_id` / checkpoint 续跑并带上新消息；`POST /api/tasks/{id}/resume` 只用于已停下且存在 checkpoint 的任务，不带新消息。checkpoint 用 `SqliteSaver` + `durability="sync"`，格式 v2，v1 旧库按迁移文档 §2.4 拒绝挂载。
-- **计划是一个文件**：计划模式下模型把计划写成 Markdown，系统存到任务目录的 `.qianfan/plans/<task_id>.md`；计划区显示原文、可整份编辑（`PUT /api/tasks/{id}/plan`），外部编辑器改同样生效。执行时计划以一条消息进入对话。计划正常停下后，计划页可点「按计划执行」，等价于切到执行模式并发送「按计划开始执行」；失败 / 执行模式停下 / 无计划不显示。
+- **计划是一个文件**：计划模式下模型把计划写成 Markdown，系统存到任务目录的 `.qianfan/plans/<task_id>.md`；计划区渲染 Markdown（带标题目录）、可整份编辑（`PUT /api/tasks/{id}/plan`），外部编辑器改同样生效。执行时计划以一条消息进入对话。计划正常停下后，计划页可点「按计划执行」，等价于切到执行模式并发送「按计划开始执行」；失败 / 执行模式停下 / 无计划不显示。
 - **危险动作**由设置里的 `policy_rules` + 一个钩子当场拒：不弹框、不进图重入；空表 = 不拦（`.env.example` 带一组保守起步规则，理由见 [docs/security.md](docs/security.md) §5）。
 
 ## 工作区
@@ -42,7 +42,7 @@ agent ──有 tool call──> tool ──> agent
 - **子代理**：`spawn_subagent` 单入口，`explore` / `execute` 两档，工具面只能收窄，且还要与已启用能力包、父任务已挂载工具取交集。见 [architecture §4.6](docs/architecture.md#46-子任务)。
 - **能力包与预设**：六个能力包、三档预设（`minimal` / `research` / `full`，默认 `full`），保存态在 `data/plugins.json`，重启生效；`--preset` 只覆盖本次运行。见 [使用手册](docs/usage.md#6-能力包与预设)。
 - **失败与上下文**：工具调用只执行一次（不自动重试、不熔断），失败原因原样回模型；两层 `AGENTS.md` 注入、工具结果逐出与上下文压缩。见 [architecture §4.4 / §4.5](docs/architecture.md#44-上下文供给链)。
-- **工作区文件与变更**：Files 树列出按 `.gitignore` 可见的文件，只读预览 / 下载；有 `write`/`edit`/`shell` 捕获变更的轮次出变更卡（shell 按单次调用前后磁盘净变更记，排除 `.git`/`venv`/`node_modules` 等目录），review 页签看 unified / split 差异（不是完整工作区 diff）。见 [frontend-design §3–§4](docs/frontend-design.md#3-布局与三栏职责) 与 [Changes spec §5.1](docs/specs/workspace-files-changes-ui.md)。
+- **工作区文件与变更**：Files 树列出按 `.gitignore` 可见的文件，只读预览 / 下载；有 `write`/`edit`/`shell` 捕获变更的轮次出变更卡（shell 按单次调用前后磁盘净变更记，排除 `.git`/`venv`/`node_modules` 等目录），review 页签看 unified / split 差异（不是完整工作区 diff）。见 [frontend-design §3–§4](docs/frontend-design.md#3-布局与三栏职责) 与 [changes.py](backend/services/changes.py)。
 - **计划与续说**：计划文件可整份改；停下后 `messages` 带新消息续说，`resume` 不带。见 [使用手册](docs/usage.md#4-计划续说与续跑)。
 - **运行设置与自动预算**：设置页「运行」区查看 / 修改每轮 `max_steps`、全局上下文预算 override 与上下文压缩策略（`truncate` / `summarize`，默认仍 `truncate`；步数仅正整数、无额外业务硬顶，也没有无限模式；预算留空 = 按模型窗口自动）。预算优先级 `data/runtime.json` override > `.env` > 模型窗口 × 0.8 > 32000；策略优先级 `data/runtime.json` > `.env` > 默认。保存后下一轮生效，运行中的轮（含该轮子代理）不变，重启保留。见 [使用手册 §4](docs/usage.md#4-计划续说与续跑)。
 - **模型参数与窗口**：Provider + 模型目录，条目级可配采样参数；模型条目可记录真实上下文窗口，参与自动预算推导（留空 = 未知，回退 env / 32000）。`context_window >= 200000` 的模型自动预算 160000、不再固定 32k；不承诺 200k 真实 token。见 [使用手册 §5](docs/usage.md#5-模型与-provider)。

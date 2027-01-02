@@ -105,7 +105,7 @@
 
 ### 0.9 本章切片（G-30）
 
-> **2026-10-20 起 C4 及以后的排序与内容以 [`docs/specs/qianfan-daily-form-plan.md`](specs/qianfan-daily-form-plan.md) §4 为准**（[ADR 0010](adr/0010-launch-dir-workspace-and-model-profiles.md)，spec #166）；本节正文冻结为 C1–C3 的过程记录，不再改。
+> **2026-10-20 起 C4 及以后的排序与内容以 `qianfan-daily-form-plan.md`（已交付，正文留 git 历史） §4 为准**（[ADR 0010](adr/0010-launch-dir-workspace-and-model-profiles.md)，spec #166）；本节正文冻结为 C1–C3 的过程记录，不再改。
 >
 > **2026-10-23 复核补注**：下表 **C4–C7 行是当时的计划原样**，已被重排覆盖：C6 的计划路径实为 `.qianfan/plans/<task_id>.md` 且 `PUT /plan` 保留；C7 的真模型验收场景数为 9（2026-11-08 起为 10，新增场景 10；见 [`docs/manual-verification.md`](manual-verification.md)）。现役以 qianfan 规划 §4 + ADR 0009 / 0010 为准。
 

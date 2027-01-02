@@ -15,12 +15,12 @@
 
 | 项 | 内容 | 权威 / 参考 | 状态 |
 |---|---|---|---|
-| A1 | 上下文压缩策略暴露到运行设置与设置页（`truncate \| summarize`，默认仍 `truncate`，下一轮生效） | `docs/specs/context-window-budget.md` §10；[#394](https://github.com/renjianguojinqianfan/langgraph-agent/issues/394) | 已交付（PR #397） |
-| A3 | 历史轮停因（每轮 `ChatTurn.stop_reason`） | `docs/specs/step-budget-interrupt-contract.md` §3.1；[#395](https://github.com/renjianguojinqianfan/langgraph-agent/issues/395) | 已交付（PR #397） |
-| A2a | 文件预览增强：Markdown 渲染预览与图片预览 | `docs/specs/workspace-files-changes-ui.md:40`；[#396](https://github.com/renjianguojinqianfan/langgraph-agent/issues/396) | 已交付（PR #397） |
-| A2b-shell | shell 写入进 Changes（单次调用快照比对 + 忽略集 + 预算降级 + 按磁盘实际结果记失败 shell） | `docs/specs/workspace-files-changes-ui.md` §5.1；[#400](https://github.com/renjianguojinqianfan/langgraph-agent/issues/400) | 已交付（PR #401） |
-| A2b-skill | 技能 Phase 2 强制注入（`/` 菜单选中传结构化字段、轮首注入 `SKILL.md`，`skills` 包关闭时不注入） | `docs/specs/workspace-files-changes-ui.md` §6；[#404](https://github.com/renjianguojinqianfan/langgraph-agent/issues/404) | 已交付（PR #405） |
-| A4 | Anthropic thinking / reasoning 签名保留 → 流式 → 模型目录发现（各自独立票） | `docs/adr/0011-model-config-two-protocols.md:33-39,64` | 后续（有重开条件） |
+| A1 | 上下文压缩策略暴露到运行设置与设置页（`truncate \| summarize`，默认仍 `truncate`，下一轮生效） | `backend/services/runtime_settings.py`；[#394](https://github.com/renjianguojinqianfan/langgraph-agent/issues/394) | 已交付（PR #397） |
+| A3 | 历史轮停因（每轮 `ChatTurn.stop_reason`） | `backend/api/schemas.py`（`ChatTurn.stop_reason`）；[#395](https://github.com/renjianguojinqianfan/langgraph-agent/issues/395) | 已交付（PR #397） |
+| A2a | 文件预览增强：Markdown 渲染预览与图片预览 | `frontend/src/components/dash/FilePreviewTab.tsx`；[#396](https://github.com/renjianguojinqianfan/langgraph-agent/issues/396) | 已交付（PR #397） |
+| A2b-shell | shell 写入进 Changes（单次调用快照比对 + 忽略集 + 预算降级 + 按磁盘实际结果记失败 shell） | `backend/services/changes.py`；[#400](https://github.com/renjianguojinqianfan/langgraph-agent/issues/400) | 已交付（PR #401） |
+| A2b-skill | 技能 Phase 2 强制注入（`/` 菜单选中传结构化字段、轮首注入 `SKILL.md`，`skills` 包关闭时不注入） | `backend/core/agent/skill_injection.py`；[#404](https://github.com/renjianguojinqianfan/langgraph-agent/issues/404) | 已交付（PR #405） |
+| A4 | Anthropic thinking / reasoning 签名保留 → 流式 → 模型目录发现（各自独立票） | `docs/adr/0011-model-config-two-protocols.md` | 后续（有重开条件） |
 
 ## 阶段 2：发布前真机验收
 
@@ -35,7 +35,7 @@
 | 分发 / 远程访问 / 多用户 / 沙箱 | 出现外部用户或远程使用需求（当前无） | `PRODUCT.md` 硬约束；`docs/adr/0013-kernel-simplification.md:41,67` |
 | TUI / 第三 Shell / 云端 trace | 专用产品线或外部协议需求出现 | `docs/adr/0013-kernel-simplification.md:87,115,140` |
 | 每任务预设 / 第三方插件市场 / 热重载 / `custom` 预设 | G-2 状态矩阵重设计或外部插件需求 | `docs/adr/0012-plugin-packages-and-presets.md:124-136` |
-| 任务级上下文 override / Provider 默认窗口 / 严格 token 计量 / 自动发现 / `models.json` v3 | 多项模型需不同预算或出现超窗证据 | `docs/specs/context-window-budget.md` §10 |
+| 任务级上下文 override / Provider 默认窗口 / 严格 token 计量 / 自动发现 / `models.json` v3 | 多项模型需不同预算或出现超窗证据 | `backend/services/runtime_settings.py` |
 | 指令 / skill 消融实验 | 有新 preregistration 与预算授权 | `docs/specs/` 与归档 retro（旧结论 withheld，不用于裁剪） |
 
 ## 交付记录

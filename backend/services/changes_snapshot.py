@@ -5,7 +5,7 @@ Split out of :mod:`backend.services.changes` (same pattern as
 ``before`` bytes. It never touches the sidecar store, and never relies on git
 — the shell's working directory is not required to be a repository.
 
-Contract: ``docs/specs/workspace-files-changes-ui.md`` §5.1 (shell 快照契约).
+Contract tests: ``backend/tests/test_changes.py`` (shell 快照契约).
 """
 
 from __future__ import annotations
