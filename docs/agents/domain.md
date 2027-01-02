@@ -35,6 +35,8 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 > 「文档归属」at the bottom of this file. Memory-type files (`.workbuddy/memory/`,
 > `learning-records/`, `MISSION.md` / `NOTES.md`) stay put — they are not migrated.
 
+ADR frontmatter 关系字段：`amends` / `amended_by`（四位编号字符串列表，空关系写 `[]`）记录 ADR 间修订方向，双向互为逆关系并由 `test_doc_governance.py` 机械校验；不在 ADR 正文维护「与 ADR X 的关系」散文节。
+
 ## File structure
 
 本仓是单上下文仓库；用 `git ls-files docs/` 查看实时文档清单。

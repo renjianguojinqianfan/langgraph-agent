@@ -109,7 +109,7 @@
 >
 > **2026-10-23 复核补注**：下表 **C4–C7 行是当时的计划原样**，已被重排覆盖：C6 的计划路径实为 `.qianfan/plans/<task_id>.md` 且 `PUT /plan` 保留；C7 的真模型验收场景数为 9（2026-11-08 起为 10，新增场景 10；见 [`docs/manual-verification.md`](manual-verification.md)）。现役以 qianfan 规划 §4 + ADR 0009 / 0010 为准。
 
-串行，一片一个 PR；每片按 `docs/archive/pivot-plan-build.md` §纪律走（删测试逐条写明删的是哪个已删功能的测试；`AGENTS.md` 局部改动随片；C3 / C5 / C6 合前手跑一次真模型）。动到 SSE 事件的片同步 `docs/architecture.md` §3.4 并跑 `npm run check:sse`（改 architecture 会触发全套 CI）。
+串行，一片一个 PR；每片按 `docs/archive/pivot-plan-build.md` §纪律走（删测试逐条写明删的是哪个已删功能的测试；`AGENTS.md` 局部改动随片；C3 / C5 / C6 合前手跑一次真模型）。动到 SSE 事件的片跑 `npm run check:sse` 核对后端发布点与前端注册表（事件清单不在 `architecture.md` 维护表副本）。
 
 | 片 | 内容 | 随片落的文档 |
 |---|---|---|

@@ -266,6 +266,82 @@ def test_adr_deleted_numbers_cannot_be_reused() -> None:
         assert issues and any("永不复用" in issue for issue in issues)
 
 
+def _frontmatter_mapping(text: str) -> Mapping[str, Any]:
+    parts = text.split("---", 2)
+    if len(parts) != 3:
+        return {}
+    data = yaml.safe_load(parts[1])
+    return data if isinstance(data, dict) else {}
+
+
+def check_adr_relations(frontmatters: Mapping[str, str]) -> list[str]:
+    issues: list[str] = []
+    parsed: dict[str, tuple[set[str], set[str]]] = {}
+    for name, text in frontmatters.items():
+        match = _ADR.fullmatch(name)
+        if not match:
+            continue
+        num = match.group(1)
+        data = _frontmatter_mapping(text)
+        raw_amends = data.get("amends")
+        raw_amended_by = data.get("amended_by")
+        if not isinstance(raw_amends, list) or not isinstance(raw_amended_by, list):
+            issues.append(f"docs/adr/{name}: front matter 必须有 amends / amended_by 列表（空关系写 []）")
+            continue
+        valid = True
+        for field, values in (("amends", raw_amends), ("amended_by", raw_amended_by)):
+            for value in values:
+                if not isinstance(value, str) or not re.fullmatch(r"\d{4}", value):
+                    issues.append(f"docs/adr/{name}: {field} 成员 {value!r} 必须是加引号的四位编号字符串")
+                    valid = False
+            if len(values) != len(set(map(str, values))):
+                issues.append(f"docs/adr/{name}: {field} 有重复编号")
+                valid = False
+        if valid:
+            amends_set = set(raw_amends)
+            amended_set = set(raw_amended_by)
+            if num in amends_set or num in amended_set:
+                issues.append(f"docs/adr/{name}: amends/amended_by 不得引用自身编号 {num}")
+            parsed[num] = (amends_set, amended_set)
+    all_nums = set(parsed)
+    for num, (amends_set, amended_set) in parsed.items():
+        for target in sorted(amends_set - all_nums):
+            issues.append(f"docs/adr/{num}: amends 指向不存在的 ADR 编号 {target}")
+        for target in sorted(amended_set - all_nums):
+            issues.append(f"docs/adr/{num}: amended_by 指向不存在的 ADR 编号 {target}")
+        for target in sorted(amends_set & all_nums):
+            if num not in parsed[target][1]:
+                issues.append(f"docs/adr/{num}: amends {target}，但 {target} 的 amended_by 未回指 {num}（补双向关系）")
+        for target in sorted(amended_set & all_nums):
+            if num not in parsed[target][0]:
+                issues.append(f"docs/adr/{num}: amended_by {target}，但 {target} 的 amends 未回指 {num}（补双向关系）")
+    return issues
+
+
+def test_real_adr_relations_are_reciprocal_and_exist() -> None:
+    assert check_adr_relations(_real_adr_frontmatters()) == []
+
+
+def test_adr_relation_guard_rejects_bad_relations() -> None:
+    def fm(amends: str, amended_by: str) -> str:
+        return f"---\nstatus: accepted\namends: {amends}\namended_by: {amended_by}\n---\n"
+
+    good = {
+        "0008-a.md": fm("[]", '["0010"]'),
+        "0010-b.md": fm('["0008"]', "[]"),
+    }
+    assert check_adr_relations(good) == []
+    bad_samples = [
+        {"0008-a.md": fm('["0010"]', "[]"), "0010-b.md": fm("[]", "[]")},
+        {"0008-a.md": fm('["9999"]', "[]")},
+        {"0008-a.md": "---\nstatus: accepted\n---\n"},
+        {"0008-a.md": fm('["0008"]', "[]")},
+        {"0008-a.md": fm('[0010]', "[]"), "0010-b.md": fm("[]", '[0008]')},
+    ]
+    for sample in bad_samples:
+        assert check_adr_relations(sample), sample
+
+
 def test_adr_status_mismatch_sample_fails() -> None:
     domain = "> | ADR | 状态 |\n> | 0001 | 已退役 |\n"
     issues = check_adr_statuses({"0001-example.md": "---\nstatus: accepted\n---\n"}, domain)
