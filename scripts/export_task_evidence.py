@@ -44,7 +44,7 @@ KEEP = (
 def _path_regex(path: Path) -> re.Pattern[str]:
     escaped = re.escape(str(path))
     return re.compile(
-        escaped.replace("\\\\", r"[\\/]") + r"(?=$|[/\\\"'<>|?*)\],;])",
+        escaped.replace("\\\\", r"[\\/]") + r"(?![A-Za-z0-9_-])",
         re.IGNORECASE,
     )
 
