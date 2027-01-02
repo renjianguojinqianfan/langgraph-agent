@@ -620,16 +620,18 @@ class TaskManager:
         )
 
     def _llm_for(self, task: Optional[Task]) -> LLMClient:
+        return self.llm_for_model_id(task.model if task is not None else "")
+
+    def llm_for_model_id(self, model_id: str) -> LLMClient:
         if self._injected_llm is not None:
             return self._injected_llm
         if self.settings.use_mock_llm:
             return self._llm
-        requested = task.model if task is not None else ""
         with self._lock:
-            model = self.models.resolve(requested)
+            model = self.models.resolve(model_id)
             if model is None:
                 raise RuntimeError(
-                    f"model {requested!r} no longer exists; switch the task's model"
+                    f"model {model_id!r} no longer exists; switch the task's model"
                 )
             client = self._llm_clients.get(model.id)
             if client is None:
@@ -936,7 +938,6 @@ class TaskManager:
         model_id = self.model_id_for(task)
         return RoundSettings(
             model_id=model_id,
-            llm=self._llm_for(task),
             max_steps=self.runtime_settings.max_steps,
             context_budget=snapshot.context_token_budget,
             context_budget_source=snapshot.context_token_budget_source,
@@ -1143,7 +1144,6 @@ class TaskManager:
         snapshot = self.runtime_settings.snapshot_for_window(context_window)
         cfg = RoundSettings(
             model_id=model_id,
-            llm=self._llm_for(task),
             max_steps=snapshot.max_steps,
             context_budget=snapshot.context_token_budget,
             context_budget_source=snapshot.context_token_budget_source,
@@ -1153,7 +1153,7 @@ class TaskManager:
         runtime = AgentRuntime(
             task_id=task.id,
             task_manager=self,
-            llm=cfg.llm,
+            llm=self._llm_for(task),
             tools=self._tools,
             tool_schemas=self._tool_schemas,
             max_steps=cfg.max_steps,

@@ -67,10 +67,19 @@ def test_entry_write_validation_uses_effective_merged_params(tmp_path, monkeypat
         return original(provider, entry)
 
     monkeypatch.setattr(ModelStore, "_effective_params", staticmethod(spy))
+    original_validate = store._validate_model_params
+    validated_temps: list = []
+
+    def vspy(_self, **kwargs):
+        validated_temps.append(kwargs["temperature"])
+        return original_validate(**kwargs)
+
+    monkeypatch.setattr(ModelStore, "_validate_model_params", vspy)
     added = store.add_model("default", model="m-eff", temperature=None)
     updated = store.update_model("default", added.id, temperature=None)
 
     assert len(calls) == 2
+    assert validated_temps == [0.5, 0.5]
     assert updated.temperature is None
     assert store.resolve(updated.id).temperature == 0.5
 

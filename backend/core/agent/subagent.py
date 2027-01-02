@@ -307,7 +307,7 @@ class SubAgentExecutor:
                     fixed_round=spec.round_no,
                 )
             model_profile = round_cfg.model_id
-            llm = round_cfg.llm
+            llm = self.tm.llm_for_model_id(model_profile)
             reasoning_scope = self.tm.reasoning_scope_for(model_profile)
             runtime = AgentRuntime(
                 task_id=spec.subtask_id,

@@ -8,7 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Protocol
 
-from ...api.schemas import Task
 from ...config import Settings
 from ...services.event_bus import EventBus
 from ..llm.client import LLMClient
@@ -18,7 +17,6 @@ from ..tools.base import BaseTool
 @dataclass(frozen=True)
 class RoundSettings:
     model_id: str
-    llm: LLMClient
     max_steps: int
     context_budget: int
     context_budget_source: str
@@ -78,16 +76,8 @@ class SubAgentHost(AgentHost, Protocol):
         """Frozen settings of the active round, or resolved current settings."""
         ...
 
-    def get_task(self, task_id: str) -> Optional[Task]:
-        """The live task record, or None when it does not exist."""
-        ...
-
-    def model_id_for(self, task: Optional[Task]) -> str:
-        """The model entry id a task runs with."""
-        ...
-
-    def llm_for_task_id(self, task_id: str) -> LLMClient:
-        """The client for a task's configured model."""
+    def llm_for_model_id(self, model_id: str) -> LLMClient:
+        """Cached LLM client for a model entry id (resolved on demand)."""
         ...
 
     def reasoning_scope_for(self, model_id: Optional[str]) -> str:

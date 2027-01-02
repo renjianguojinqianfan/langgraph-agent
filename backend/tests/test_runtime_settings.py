@@ -705,6 +705,21 @@ def test_failed_runtime_build_leaves_no_partial_frozen_settings(tmp_path, monkey
     assert tm.round_settings_for(task.id).max_steps == tm.runtime_settings.max_steps
 
 
+def test_round_settings_lookup_and_thread_config_do_not_build_llm(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path)
+    tm = make_manager(settings)
+
+    def forbidden(_task):
+        raise RuntimeError("llm construction must not happen for pure settings")
+
+    monkeypatch.setattr(tm, "_llm_for", forbidden)
+    snapshot = tm.round_settings_for("non-running-task")
+    config = tm._thread_config("non-running-task")
+
+    assert snapshot.max_steps == tm.runtime_settings.max_steps
+    assert config["configurable"]["thread_id"] == "non-running-task"
+
+
 def test_context_budget_freezes_at_round_start(tmp_path):
     """362b-AC9: a mid-round save cannot change the running round."""
     settings = make_settings(tmp_path, context_token_budget=64000)
