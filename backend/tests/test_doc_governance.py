@@ -39,7 +39,7 @@ def _frontmatter_status(text: str) -> str | None:
 
 
 def check_adr_filenames(filenames: list[str]) -> list[str]:
-    """Names must be ADR-shaped, unique, and numbered consecutively from 1."""
+    """Names must be ADR-shaped and unique; deleted numbers stay unused gaps."""
     issues: list[str] = []
     numbers: list[int] = []
     for name in filenames:
@@ -50,8 +50,6 @@ def check_adr_filenames(filenames: list[str]) -> list[str]:
             numbers.append(int(match.group(1)))
     if len(numbers) != len(set(numbers)):
         issues.append("docs/adr/: ADR 编号重复；每个编号只保留一个文件")
-    if numbers and set(numbers) != set(range(1, max(numbers) + 1)):
-        issues.append(f"docs/adr/: ADR 编号须从 1 连续到 {max(numbers)}，实测 {sorted(numbers)}；请补缺号或重排")
     return issues
 
 
@@ -171,7 +169,7 @@ def _real_ci_triggers() -> Mapping[str, Any]:
     return ci.get("on", ci.get(True))
 
 
-def test_real_adr_filenames_are_valid_and_consecutive() -> None:
+def test_real_adr_filenames_are_valid_and_unique() -> None:
     assert check_adr_filenames([path.name for path in ADR_DIR.glob("*.md")]) == []
 
 
@@ -212,7 +210,6 @@ def test_no_vendor_agent_directory_is_tracked() -> None:
     "filenames",
     [
         ["0002-Bad_Name.md"],
-        ["0001-valid.md", "0003-gap.md"],
         ["0001-first.md", "0001-second.md"],
     ],
 )
@@ -220,6 +217,10 @@ def test_bad_adr_filename_samples_fail(filenames: list[str]) -> None:
     issues = check_adr_filenames(filenames)
     assert issues
     assert all("docs/adr/" in issue for issue in issues)
+
+
+def test_adr_deleted_number_gap_sample_passes() -> None:
+    assert check_adr_filenames(["0001-valid.md", "0003-gap.md"]) == []
 
 
 def test_adr_status_mismatch_sample_fails() -> None:

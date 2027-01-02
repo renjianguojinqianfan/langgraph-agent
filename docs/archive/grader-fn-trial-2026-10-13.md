@@ -5,8 +5,8 @@
 
 > #46 票面把「先量假阴性率，不可接受就缩小判据、**不是**改回 `COMPLETED`」列为第二步的开工
 > 前置。本文是那次试测的结论与判据记录。实现决策见
-> [ADR 0007](../adr/0007-grader-error-not-fatal.md)；终态口径见
-> [ADR 0005](../adr/0005-terminal-status-unverified.md)。
+> ADR 0007；终态口径见
+> ADR 0005。
 
 ## 结论（两句话）
 
