@@ -16,15 +16,12 @@ export interface FileTreeFile {
 
 export type FileTreeEntry = FileTreeDir | FileTreeFile;
 
-/** One rendered explorer row; the tree is flattened, `depth` carries nesting. */
 export interface FileTreeRow {
   kind: "dir" | "file";
   name: string;
   path: string;
   size: number;
-  /** 0 = directly under the workspace root; `aria-level` is `depth + 1`. */
   depth: number;
-  /** Dirs only: whether their children are currently visible. */
   expanded: boolean;
 }
 
@@ -45,11 +42,6 @@ function sortTree(dir: FileTreeDir): void {
   }
 }
 
-/**
- * #341: the server returns a flat, path-sorted file list. Build the explorer
- * shape from it — directories first, natural name order, empty dirs cannot
- * exist here because the API only lists files.
- */
 export function buildFileTree(files: readonly WorkspaceFile[]): FileTreeDir {
   const root: FileTreeDir = { kind: "dir", name: "", path: "", children: [] };
   const dirs = new Map<string, FileTreeDir>([["", root]]);
@@ -82,11 +74,6 @@ export function buildFileTree(files: readonly WorkspaceFile[]): FileTreeDir {
   return root;
 }
 
-/**
- * Flatten the visible slice of the tree for rendering. The root is always
- * open — it is the tree itself, not a row — and every other directory is open
- * only when its path is in `expanded`.
- */
 export function fileTreeRows(
   root: FileTreeDir,
   expanded: ReadonlySet<string>,
@@ -127,11 +114,6 @@ export function fileTreeRows(
   return rows;
 }
 
-/**
- * Active filter: only the branches that contain a match survive, and every
- * surviving directory renders open. The caller's expansion set is untouched,
- * so clearing the filter restores exactly what the user had before.
- */
 function filteredRows(root: FileTreeDir, needle: string): FileTreeRow[] {
   const matches = (entry: FileTreeEntry): boolean =>
     entry.kind === "file"
@@ -170,7 +152,6 @@ function filteredRows(root: FileTreeDir, needle: string): FileTreeRow[] {
   return rows;
 }
 
-/** Every ancestor directory of a workspace-relative file path, root-first. */
 export function ancestorPaths(path: string): string[] {
   const segments = path.split("/").filter(Boolean);
   const ancestors: string[] = [];
@@ -180,7 +161,6 @@ export function ancestorPaths(path: string): string[] {
   return ancestors;
 }
 
-/** Expand every ancestor of `path`; returns the same set when already open. */
 export function expandAncestors(
   expanded: ReadonlySet<string>,
   path: string
@@ -224,20 +204,12 @@ export function isTreeKey(key: string): key is TreeKey {
 }
 
 export interface TreeKeyAction {
-  /** Row that should receive focus after the key, or null to stay put. */
   focusPath: string | null;
-  /** Directory the key wants to open/close (the caller flips its set). */
   toggle: string | null;
 }
 
 const STAY: TreeKeyAction = { focusPath: null, toggle: null };
 
-/**
- * #341: the ARIA tree keyboard contract as one pure transition. The row's own
- * `expanded` flag decides open/close, so an active filter (which renders every
- * surviving dir open) never writes to the user's saved expansion state.
- * Enter/Space stay in the component (open a file / toggle a directory).
- */
 export function treeKeyAction(
   rows: readonly FileTreeRow[],
   currentPath: string,

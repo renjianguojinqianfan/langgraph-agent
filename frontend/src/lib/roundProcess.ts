@@ -2,7 +2,6 @@ import type { StepRecord, StopReason, ToolCallRecord } from "../types";
 import { turnVerdict } from "./rounds";
 import { STEP_BUDGET_STOP_REASON } from "./stopReason";
 
-/** The one round-level face the transcript renders (#363). */
 export type RoundProcessState =
   | "running"
   | "failed"
@@ -13,33 +12,24 @@ export type RoundProcessState =
 export interface RoundProcessInput {
   steps: readonly StepRecord[];
   live?: boolean;
-  /** Park cause from the round's turns (#395) or latest-only `Task.stop_reason`; never inferred from text. */
   stopReason?: StopReason;
-  /** Whether the round delivered at least one assistant turn. */
   hasAnswer?: boolean;
-  /** Legacy latest round with no cause and no answer (#364a). */
   legacyParked?: boolean;
 }
 
 export interface RoundReasoning {
-  /** Non-empty step reasoning joined for the one round-level fold. */
   text: string;
-  /** Sum of `reasoning.trim().length`; blank values contribute nothing. */
   chars: number;
 }
 
 export interface RoundProcess {
   state: RoundProcessState;
   label: string;
-  /** Collapsed-round summary: first reasoning line, never `step.thought`. */
   headline: string;
   reasoning: string;
   reasoningChars: number;
-  /** Every tool call in the round, in `steps.flatMap` order (#363 AC3). */
   tools: ToolCallRecord[];
   toolCount: number;
-  /** Whether expanding the round would reveal reasoning or tools (markers
-   * are added by the component, which knows their ownership). */
   hasBody: boolean;
 }
 
@@ -59,16 +49,10 @@ const HEADLINE: Record<RoundProcessState, string> = {
   done: "已完成分析",
 };
 
-/** Trimmed reasoning for the round aggregate; absent / non-string counts 0. */
 function trimmedReasoning(step: Pick<StepRecord, "reasoning">): string {
   return typeof step.reasoning === "string" ? step.reasoning.trim() : "";
 }
 
-/**
- * #379 review: `aria-controls` may only name a body that is currently mounted.
- * The transcript unmounts long reasoning / tool bodies while collapsed, so the
- * attribute is omitted then and points at a real id while expanded.
- */
 export function mountedControls(
   open: boolean,
   id: string
@@ -76,11 +60,6 @@ export function mountedControls(
   return open ? id : undefined;
 }
 
-/**
- * Identity that resets the round's thinking fold. Reasoning updates inside the
- * same task/round keep the same key, so a live update cannot collapse what the
- * user expanded (#379 review).
- */
 export function thinkingFoldKey(
   taskId: string | undefined,
   round: number | undefined
@@ -119,11 +98,6 @@ export function roundState({
   return "done";
 }
 
-/**
- * Collapsed-round copy. The backend's `StepRecord.thought` still carries
- * `Step N: acting.` placeholders for the trace/event face; this function never
- * reads that field, so the main transcript cannot render them (#363 AC1).
- */
 export function roundHeadline(
   steps: readonly StepRecord[],
   state: RoundProcessState

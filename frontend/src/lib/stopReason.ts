@@ -1,7 +1,6 @@
 import type { ChatTurn, StopReason, Task } from "../types";
 import type { Round } from "./rounds";
 
-/** The one structured value shared by the helper, producer and consumer. */
 export const STEP_BUDGET_STOP_REASON = "step_budget" as const;
 
 const STOP_REASONS: readonly StopReason[] = [
@@ -10,7 +9,6 @@ const STOP_REASONS: readonly StopReason[] = [
   "step_budget",
 ];
 
-/** Narrow an untrusted snapshot/event value to the structured stop reason set. */
 export function asStopReason(value: unknown): StopReason {
   return typeof value === "string" &&
     (STOP_REASONS as readonly string[]).includes(value)
@@ -18,18 +16,12 @@ export function asStopReason(value: unknown): StopReason {
     : "";
 }
 
-/** #395: the structured cause carried by one persisted turn ("" when absent). */
 export function turnStopReason(
   turn: Pick<ChatTurn, "stop_reason"> | undefined
 ): StopReason {
   return asStopReason(turn?.stop_reason);
 }
 
-/**
- * #395: the per-round cause read from the round's persisted turns, never from
- * text prefixes. The round's opening user turn is the anchor; a closing
- * assistant turn repeats the same value.
- */
 export function roundTurnStopReason(
   round: Pick<Round, "user" | "answers">
 ): StopReason {
@@ -42,14 +34,7 @@ export function roundTurnStopReason(
   return "";
 }
 
-/**
- * #395: the cause for one rendered round. Historical rounds read their own
- * turns. The latest round prefers the task-level state when it is decisive:
- * FAILED always has no structured cause, and an INTERRUPTED with a non-empty
- * Task.stop_reason uses that cause (so a stale per-turn label from a previous
- * attempt never masks user_stop / step_budget). Only when task.stop_reason is
- * empty does the latest INTERRUPTED round fall back to its turn fields.
- */
+/** History uses its turns; the latest round prefers decisive task-level state. */
 export function resolveRoundStopReason(
   round: Pick<Round, "user" | "answers">,
   latest: boolean,
@@ -64,12 +49,6 @@ export function resolveRoundStopReason(
   return fromTurns;
 }
 
-/**
- * The persisted deterministic closing for a `step_budget` round. The latest
- * parked round reads `Task.final_answer` (existing #364a contract); a
- * historical round reads its own closing assistant turn instead of the
- * current task's answer.
- */
 export function roundSystemClosing(
   round: Pick<Round, "answers">,
   task: Pick<Task, "final_answer" | "stop_reason">,
@@ -82,7 +61,6 @@ export function roundSystemClosing(
   return last?.role === "assistant" ? last.content.trim() : "";
 }
 
-/** Notice body for a `step_budget` round, with the historical closing or fallback. */
 export function roundIncompleteMessage(
   round: Pick<Round, "answers">,
   task: Pick<Task, "final_answer" | "stop_reason">,
@@ -94,7 +72,6 @@ export function roundIncompleteMessage(
   );
 }
 
-/** #364a: only the current/latest parked round gets the structured incomplete face. */
 export function isStepBudgetParked(
   task: Pick<Task, "status" | "stop_reason">
 ): boolean {
@@ -104,10 +81,6 @@ export function isStepBudgetParked(
   );
 }
 
-/**
- * Legacy parks have no cause and no answer. Show the neutral "已停下" instead
- * of "已完成"; a failed last step keeps its existing "处理失败" face.
- */
 export function isLegacyParked(
   task: Pick<Task, "status" | "stop_reason" | "final_answer">,
   lastStepStatus?: string
@@ -120,11 +93,6 @@ export function isLegacyParked(
   );
 }
 
-/**
- * The synthetic assistant closing is already shown by the incomplete notice.
- * Hide only that exact last turn from the answer sheet; never infer from text
- * that a different turn is a system message.
- */
 export function answersWithoutSystemClosing(
   answers: readonly ChatTurn[],
   finalAnswer: string

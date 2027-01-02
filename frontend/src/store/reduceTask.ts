@@ -1,20 +1,11 @@
-import { SSEvent, StepRecord, SubTask, Task, ToolCallRecord } from "../types";
+import { SSEvent, StepRecord, SubTask, SubTaskStatus, Task, ToolCallRecord } from "../types";
 
-/**
- * S8 (#334): the explicit revision every merge decision reads.
- *
- * `round` and `step` are the conversation round (#265) and the cumulative
- * step index. `step` is null on task-level events (a park belongs to the
- * whole round, not one step). The step-array LENGTH is deliberately not part
- * of this type: an array that grew by replaying older steps is not newer.
- */
 export interface TaskRevision {
   round: number;
   step: number | null;
   plan_version: number | null;
 }
 
-/** Revision of an authoritative task snapshot (0/0 for an empty shell). */
 export function taskRevision(task: Task): TaskRevision {
   let round = 0;
   let step = 0;
@@ -25,7 +16,6 @@ export function taskRevision(task: Task): TaskRevision {
   return { round, step, plan_version: task.plan_version ?? 0 };
 }
 
-/** Revision carried by one SSE event; null when the frame predates S8. */
 export function eventRevision(ev: SSEvent): TaskRevision | null {
   const d = ev.data as Record<string, unknown> | null | undefined;
   if (!d || typeof d !== "object") return null;
@@ -37,7 +27,6 @@ export function eventRevision(ev: SSEvent): TaskRevision | null {
   return { round: round ?? 0, step, plan_version: planVersion };
 }
 
-/** True when `candidate` provably predates `live` (round first, then step). */
 export function isOlderRevision(
   candidate: TaskRevision,
   live: TaskRevision
@@ -46,7 +35,7 @@ export function isOlderRevision(
   return candidate.step !== null && candidate.step < (live.step ?? 0);
 }
 
-/** A replayed frame from an older round/step must not touch live state. */
+/** Replayed frames from an older round/step must not mutate live state. */
 function isStaleEvent(task: Task, ev: SSEvent): boolean {
   const revision = eventRevision(ev);
   if (!revision || revision.round <= 0) return false;
@@ -94,13 +83,6 @@ function findCallOwner(steps: StepRecord[], id: string): StepRecord | undefined 
   return steps.find((s) => s.tool_calls.some((tc) => tc.id === id));
 }
 
-/**
- * Apply a single SSE event to a task snapshot. `prev` is the snapshot the store
- * already holds for this task, or `undefined` when it has none yet (#189).
- *
- * A replayed `task_created` may only seed a missing snapshot; once a snapshot
- * exists it is authoritative, so the replay must not downgrade status or title.
- */
 export function applyToTask(
   prev: Task | undefined,
   id: string,
@@ -117,26 +99,15 @@ export function applyToTask(
   }
 
   const task = prev ?? emptyTask(id);
-  // S8: a replayed frame from an older round/step is history, not news. The
-  // guards below still handle same-round replays (terminal steps, settled
-  // tool calls); this one covers the cross-round case the array order cannot.
   const staleFrame = isStaleEvent(task, ev);
   switch (ev.type) {
     case "step_start": {
       if (staleFrame) return task;
-      // The current protocol always carries the 1-based round (ADR 0013
-      // decision 1): a frame without one is malformed, not an old record, so
-      // there is no round to fabricate — the REST snapshot owns the step.
       if (typeof ev.data.round !== "number") return task;
       const round = ev.data.round;
       const t = ensureStep(task, ev.data.index, round);
       const steps = t.steps.map((s) => {
         if (s.index !== ev.data.index) return s;
-        // #300/#265 replay guard: the task snapshot is authoritative, but an
-        // SSE reconnect replays the bus buffer (step_start included). A
-        // replayed start must not downgrade a step the snapshot already
-        // settled (done/failed) back to "running", nor overwrite its thought
-        // (the backend copies the answer into the final step's thought).
         const terminal = s.status === "done" || s.status === "failed";
         return {
           ...s,
@@ -150,32 +121,18 @@ export function applyToTask(
     case "tool_call": {
       if (staleFrame) return task;
       const rec = ev.data as ToolCallRecord;
-      // Replay guard (P5-1 manual test): a reconnect replays the bus buffer
-      // onto a REST snapshot that already carries these calls. Attribute the
-      // call to the step that already owns its id — appending it to the last
-      // step doubled the counts there and flipped that settled step back to
-      // "running" (the round header then read 执行中).
       const owner = findCallOwner(task.steps, rec.id);
       if (owner) {
         const steps = task.steps.map((s) => {
           if (s !== owner) return s;
           const tool_calls = s.tool_calls.map((tc) =>
-            // The snapshot may already hold the settled result; a replayed
-            // dispatch frame must not walk output/status back to pending.
             tc.id === rec.id ? { ...rec, ...tc } : tc
           );
           return { ...s, tool_calls };
         });
         return { ...task, steps };
       }
-      // A call no step has seen yet is live: it belongs to the step currently
-      // streaming. (Replay of an older call is caught by the owner branch.)
-      // Without any step there is no round to attribute it to — no fabricated
-      // stub; the authoritative snapshot carries the call (#265 / ADR 0013).
       if (!task.steps.length) return task;
-      // Same terminal guard as step_start: when the snapshot already settled
-      // the last step, a buffered call that outran the snapshot must not flip
-      // that step — and the round header — back to "running".
       const steps = [...task.steps];
       const lastIdx = steps.length - 1;
       const last = steps[lastIdx];
@@ -198,8 +155,6 @@ export function applyToTask(
           ...s,
           tool_calls: s.tool_calls.map((tc) => {
             if (tc.id !== rec.id) return tc;
-            // Snapshot authority: only a call still pending takes the frame.
-            // A replayed / partial result must not overwrite a settled record.
             if (tc.status !== "pending") return tc;
             return {
               ...tc,
@@ -218,7 +173,7 @@ export function applyToTask(
       const data = ev.data as {
         subtask_id?: string;
         name?: string;
-        status?: string;
+        status?: SubTaskStatus;
         summary?: string;
         artifacts?: string[];
         error?: string;
@@ -258,32 +213,13 @@ export function applyToTask(
       return { ...task, subtasks };
     }
     case "final_answer": {
-      // An old round's answer is not the current answer — even when the text
-      // is identical (the same-text multi-round case). Replay of the current
-      // round is handled by the sibling checks below.
       if (staleFrame) return task;
-      // The conversation itself is refreshed from REST when the round parks
-      // (see TaskView): appending here would duplicate every turn whenever the
-      // SSE buffer is replayed on reconnect.
       const answer = ev.data.answer ?? task.final_answer;
-      // D-38/D-40: the event carries the redacted reasoning; attach it to the
-      // step that just produced the answer so the collapsed "思考" block is
-      // available without waiting for the parked snapshot (the snapshot stays
-      // authoritative and replaces this on reload). Empty / absent reasoning
-      // adds nothing — non-thinking models must not get an empty block.
       const reasoning =
         typeof ev.data.reasoning === "string" ? ev.data.reasoning : "";
       const lastStep = task.steps[task.steps.length - 1];
       const lastReasoning =
         lastStep && typeof lastStep.reasoning === "string" ? lastStep.reasoning : "";
-      // #300 MEDIUM-1: SSE reconnect replays the bus buffer, so an old round's
-      // final_answer can arrive after the next round already opened a step.
-      // Only a *new* answer can own the current last step; a missing step or
-      // an existing different reasoning on that step is stale — never attach.
-      // S8: an event carrying the live round's revision may legitimately
-      // repeat the previous round's text (two rounds answering the same way);
-      // only a frame without revision falls back to the answer-equality replay
-      // test.
       const revision = eventRevision(ev);
       const currentRevision =
         revision !== null &&
@@ -312,8 +248,6 @@ export function applyToTask(
         error: ev.data.error ?? task.error,
       };
     case "task_interrupted": {
-      // A replayed park from round N must not stop the round N+1 already
-      // streaming (the reconnect buffer outlives a continuation).
       if (staleFrame) return task;
       const reason = ev.data?.stop_reason;
       return typeof reason === "string"
@@ -325,7 +259,6 @@ export function applyToTask(
         : { ...task, status: "INTERRUPTED" };
     }
     case "task_resumed":
-      // A continuation started (this tab or another one): the task is running.
       if (staleFrame) return task;
       return { ...task, status: "RUNNING", stop_reason: "" };
     default:
@@ -333,17 +266,6 @@ export function applyToTask(
   }
 }
 
-/**
- * #189: a status refetch merges these fields only. The REST snapshot may lag the
- * live stream, so replacing the whole detail would wipe fresher steps /
- * conversation. Direction: snapshot → prev, status fields only.
- *
- * S8: the snapshot's explicit revision decides whether its status may land.
- * A late answer from an older round/step never walks the live status back.
- * The one exception is a still-PENDING shell: a status answer with an older
- * step cannot overwrite settled state, but it is still the only source that
- * can show the worker started before the next event arrives.
- */
 export function mergeStatusSnapshot(prev: Task, snapshot: Task): Task {
   if (isOlderRevision(taskRevision(snapshot), taskRevision(prev))) {
     if (prev.status === "PENDING" && snapshot.status === "RUNNING") {
@@ -364,24 +286,7 @@ export function mergeStatusSnapshot(prev: Task, snapshot: Task): Task {
   };
 }
 
-/**
- * #256: apply a refetched snapshot without letting a late one wipe the live
- * stream. S8 replaces the old step-count proxy with the explicit revision:
- * a snapshot whose highest `(round, step)` is behind the live detail is
- * provably older — even when its array happens to be longer because an old
- * step was reinserted. Its steps / conversation / subtasks / final answer
- * (and the status that came with them, #189) lose to the live detail; every
- * other field stays snapshot-authoritative.
- *
- * The plan version is the one field both branches take with `max`: it only
- * ever grows on the server, and an in-flight GET requested across a save can
- * come back with the pre-save version at an equal step count — replacing
- * wholesale there walked a saved v5 back to v1 (复审 AC4 相等步数分支).
- *
- * vs `mergeStatusSnapshot`: that one keeps prev wholesale and takes three
- * status fields (the #189 status-only refetch); this one takes the snapshot
- * wholesale unless it is provably stale.
- */
+/** Plan versions only grow, including across stale snapshots. */
 export function mergeSnapshotUnlessStale(prev: Task, snapshot: Task): Task {
   const plan_version = Math.max(prev.plan_version, snapshot.plan_version);
   const live = isOlderRevision(taskRevision(snapshot), taskRevision(prev));
@@ -392,8 +297,6 @@ export function mergeSnapshotUnlessStale(prev: Task, snapshot: Task): Task {
     conversation: prev.conversation,
     subtasks: prev.subtasks,
     final_answer: prev.final_answer,
-    // A saved plan version lives on the task; a stale snapshot would walk it
-    // back and the next save would start from the wrong version (AC4).
     plan_version,
     status: prev.status,
     stop_reason: prev.stop_reason,
@@ -401,10 +304,6 @@ export function mergeSnapshotUnlessStale(prev: Task, snapshot: Task): Task {
   };
 }
 
-/**
- * #189: SSE can outrun the REST snapshot (still PENDING while steps already
- * stream). Callers refetch once per task when this returns true.
- */
 export function needsStatusRefetch(task: Task, ev: SSEvent): boolean {
   return ev.type === "step_start" && task.status === "PENDING";
 }
