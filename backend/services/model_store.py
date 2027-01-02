@@ -108,6 +108,10 @@ def _pick(value: Any, fallback: Any) -> Any:
     return fallback if value is _UNSET else value
 
 
+def _inherit(value: Any, fallback: Any) -> Any:
+    return fallback if value is None else value
+
+
 @dataclass
 class Provider:
     """One API host shared by model entries.
@@ -335,23 +339,27 @@ class ModelStore:
     @staticmethod
     def _effective_params(provider: Provider, entry: ModelEntry) -> Dict[str, Any]:
         return {
-            "temperature": (
-                entry.temperature
-                if entry.temperature is not None
-                else provider.temperature
-            ),
-            "max_tokens": (
-                entry.max_tokens if entry.max_tokens is not None else provider.max_tokens
-            ),
-            "thinking": (
-                entry.thinking if entry.thinking is not None else provider.thinking
-            ),
-            "reasoning_effort": (
-                entry.reasoning_effort
-                if entry.reasoning_effort is not None
-                else provider.reasoning_effort
-            ),
+            "temperature": _inherit(entry.temperature, provider.temperature),
+            "max_tokens": _inherit(entry.max_tokens, provider.max_tokens),
+            "thinking": _inherit(entry.thinking, provider.thinking),
+            "reasoning_effort": _inherit(entry.reasoning_effort, provider.reasoning_effort),
         }
+
+    def _validate_entry_params(self, provider: Provider, candidate: ModelEntry) -> None:
+        effective = self._effective_params(provider, candidate)
+        self._validate_model_params(
+            protocol=provider.protocol,
+            temperature=effective["temperature"],
+            max_tokens=effective["max_tokens"],
+            thinking=effective["thinking"],
+            reasoning_effort=effective["reasoning_effort"],
+        )
+        self._validate_protocol_params(
+            protocol=provider.protocol,
+            thinking=effective["thinking"],
+            reasoning_effort=effective["reasoning_effort"],
+        )
+        self._validate_context_window(candidate.context_window)
 
     def resolve(self, model_id: Optional[str]) -> Optional[ResolvedModel]:
         """Resolve an explicit model id, or the default only when the id is empty.
@@ -508,24 +516,7 @@ class ModelStore:
         context_window: Optional[int] = None,
         reserved: Optional[set[str]] = None,
     ) -> ModelEntry:
-        self._validate_model_params(
-            protocol=provider.protocol,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            thinking=thinking,
-            reasoning_effort=reasoning_effort,
-        )
-        self._validate_protocol_params(
-            protocol=provider.protocol,
-            thinking=thinking if thinking is not None else provider.thinking,
-            reasoning_effort=(
-                reasoning_effort
-                if reasoning_effort is not None
-                else provider.reasoning_effort
-            ),
-        )
-        self._validate_context_window(context_window)
-        return ModelEntry(
+        entry = ModelEntry(
             id=self._new_entry_id(reserved),
             provider_id=provider.id,
             model=model,
@@ -537,6 +528,8 @@ class ModelStore:
             reasoning_effort=reasoning_effort,
             context_window=context_window,
         )
+        self._validate_entry_params(provider, entry)
+        return entry
 
     def set_default(self, model_id: str) -> None:
         if model_id not in self.model_entries:
@@ -856,27 +849,7 @@ class ModelStore:
             reasoning_effort=_pick(reasoning_effort, entry.reasoning_effort),
             context_window=_pick(context_window, entry.context_window),
         )
-        self._validate_model_params(
-            protocol=provider.protocol,
-            temperature=candidate.temperature,
-            max_tokens=candidate.max_tokens,
-            thinking=candidate.thinking,
-            reasoning_effort=candidate.reasoning_effort,
-        )
-        self._validate_protocol_params(
-            protocol=provider.protocol,
-            thinking=(
-                candidate.thinking
-                if candidate.thinking is not None
-                else provider.thinking
-            ),
-            reasoning_effort=(
-                candidate.reasoning_effort
-                if candidate.reasoning_effort is not None
-                else provider.reasoning_effort
-            ),
-        )
-        self._validate_context_window(candidate.context_window)
+        self._validate_entry_params(provider, candidate)
         self.model_entries[entry.id] = candidate
         self._save()
         return candidate

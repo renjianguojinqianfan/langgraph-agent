@@ -55,6 +55,26 @@ def test_seeded_from_env_settings(tmp_path):
     assert (settings.data_path / "models.json").is_file()
 
 
+def test_entry_write_validation_uses_effective_merged_params(tmp_path, monkeypatch):
+    store, _ = _store(tmp_path)
+    store.update_provider("default", temperature=0.5)
+    store.add_model("default", model="m-seed")
+    original = store._effective_params
+    calls: list[str] = []
+
+    def spy(provider, entry):
+        calls.append(entry.id)
+        return original(provider, entry)
+
+    monkeypatch.setattr(ModelStore, "_effective_params", staticmethod(spy))
+    added = store.add_model("default", model="m-eff", temperature=None)
+    updated = store.update_model("default", added.id, temperature=None)
+
+    assert len(calls) == 2
+    assert updated.temperature is None
+    assert store.resolve(updated.id).temperature == 0.5
+
+
 def test_custom_base_url_is_not_a_preset(tmp_path):
     store, _ = _store(tmp_path, llm_base_url="https://gw.test/v1")
     assert store.get_provider("default").preset is False
