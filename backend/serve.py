@@ -103,8 +103,7 @@ def main(
             "请用 `qianfan`（日常）或 `qianfan serve`（前台）。"
         )
         return 2
-    # The app reads PORT at import time (CORS own-origin follows it), so the
-    # environment is complete before the first settings/app import.
+    # Settings and CORS read PORT at import time, so set it before importing the app.
     os.environ["PORT"] = str(args.port)
     os.environ["QIANFAN_INSTANCE"] = instance
     if settings is None:

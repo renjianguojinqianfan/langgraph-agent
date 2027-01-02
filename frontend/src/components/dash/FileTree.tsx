@@ -30,24 +30,16 @@ export interface FileTreeProps {
   loading: boolean;
   note: string | null;
   onRetry: () => void;
-  /** User expansion set; the host keeps it across polls and surfaces. */
   expanded: ReadonlySet<string>;
   onToggleDir: (path: string) => void;
   activePath: string | null;
   onOpenFile: (path: string) => void;
   query: string;
   onQueryChange: (query: string) => void;
-  /** Navigator only: focus the first *visible* row without moving this box. */
   scrollContainer?: RefObject<HTMLElement | null>;
-  /** Increment when a host opens the navigator: move focus into the tree once. */
   focusToken?: number;
 }
 
-/**
- * #341's tree presentation (status, filter, rows, roving focus) without the
- * polling/expansion state. The Files tab and the #346 navigator both render
- * this component, so there is exactly one tree implementation.
- */
 export function FileTree({
   taskId,
   taskStatus,
@@ -65,13 +57,11 @@ export function FileTree({
   scrollContainer,
   focusToken = 0,
 }: FileTreeProps) {
-  /** Roving tab stop; kept across polls and filter changes when still visible. */
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   const containerRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  /** Open-time focus that had to wait for the first list to render. */
   const pendingEntry = useRef(false);
 
   const root = useMemo(() => buildFileTree(files), [files]);
@@ -84,8 +74,6 @@ export function FileTree({
       ? focusPath
       : rows[0]?.path;
 
-  // #341: a different task starts from a clean tree, including the roving tab
-  // stop. Expansion/filter are reset by the host that owns them.
   useEffect(() => {
     setFocusPath(null);
     setFocusRequest(null);
@@ -98,10 +86,6 @@ export function FileTree({
     setFocusRequest(null);
   }, [focusRequest]);
 
-  // #346: opening the navigator moves focus into the tree. When the list is
-  // still loading, the container (not a tab stop) is the best available stop;
-  // once the first list renders, the pending request lands on the first row so
-  // ArrowUp/Down work immediately.
   const focusFirstRow = () => {
     const container = scrollContainer?.current;
     let target = tabbable;
@@ -117,7 +101,6 @@ export function FileTree({
     if (!target) return false;
     const row = rowRefs.current.get(target);
     if (!row) return false;
-    // Entering the tree must not throw away the remembered scroll position.
     row.focus({ preventScroll: true });
     return true;
   };
@@ -133,13 +116,10 @@ export function FileTree({
     } else {
       containerRef.current?.focus();
     }
-    // `tabbable` is read at trigger time on purpose; the pending effect below
-    // handles the case where the list was not there yet.
   }, [focusToken]);
 
   useEffect(() => {
     if (!pendingEntry.current) return;
-    // The user moved focus elsewhere while the list was loading: do not steal.
     if (document.activeElement !== containerRef.current) {
       pendingEntry.current = false;
       return;
@@ -147,15 +127,11 @@ export function FileTree({
     if (focusFirstRow() || !loading) pendingEntry.current = false;
   }, [rows.length, loading]);
 
-  // D-31 / #258 AC5: one face at a time — a failed read never also shows the
-  // empty copy (same rule as historyListState, #256).
   const state = filesPaneState({ error: note ?? "", loading, count: files.length });
   const emptyCopy =
     taskStatus === "RUNNING"
       ? "任务运行中；写入工作区的文件会出现在这里。"
       : "工作区还没有文件。任务写下文件后会出现在这里。";
-  // #258 终审: a non-empty note wins on every face (rows included) so a failed
-  // poll over an already-loaded list still shows the reason + retry.
   let statusText = filesPaneStatusText(state, note ?? "");
   if (!statusText && state === "loading") {
     statusText = "加载中…";
@@ -171,7 +147,6 @@ export function FileTree({
 
   const onTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    // Nested links keep their own Enter / Tab behaviour.
     if (target.closest("a,button,input") !== null) return;
     const path = target.closest<HTMLElement>("[data-tree-path]")?.dataset.treePath;
     if (!path) return;
@@ -186,8 +161,6 @@ export function FileTree({
     if (!isTreeKey(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     const action = treeKeyAction(rows, path, event.key);
-    // Filtered rows are all rendered open; leave the saved expansion untouched
-    // so clearing the filter restores exactly what the user had before.
     if (action.toggle && !filtered) onToggleDir(action.toggle);
     if (action.focusPath) setFocusRequest(action.focusPath);
   };
@@ -206,9 +179,8 @@ export function FileTree({
         </p>
       )}
 
-      {/* Persistent live region (D-24 / AC5): inserting a populated node is not
-          announced by most screen readers — an always-mounted region is. It is
-          the only status face (error / loading / empty); rows render below. */}
+      {/* Screen readers may not announce a populated live region inserted after mount;
+          keep this status region persistent. */}
       <div
         role="status"
         aria-live="polite"

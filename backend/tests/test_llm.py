@@ -32,7 +32,13 @@ from backend.core.llm.openai_compat import (
     OpenAICompatibleClient,
     create_llm_client,
 )
-from backend.core.llm.protocols import PROTOCOL_ANTHROPIC, PROTOCOL_OPENAI
+from backend.core.llm.protocols import (
+    IMPLEMENTED_PROTOCOLS,
+    PROTOCOL_ANTHROPIC,
+    PROTOCOL_OPENAI,
+    SUPPORTED_PROTOCOLS,
+)
+from backend.services import model_store as model_store_module
 from backend.tests.conftest import make_agent_host
 
 
@@ -706,6 +712,56 @@ def test_anthropic_client_rejects_unsupported_input_shapes():
             [{"role": "user", "content": "hi"}],
             tools=[{"type": "function", "function": {}}],
         )
+
+
+def test_supported_protocols_have_offline_clients():
+    assert set(SUPPORTED_PROTOCOLS) == set(IMPLEMENTED_PROTOCOLS)
+    for protocol in IMPLEMENTED_PROTOCOLS:
+        client = build_llm_client(
+            protocol=protocol,
+            base_url="https://gw.test/v1",
+            model="m",
+            key="sk-x",
+            timeout=5,
+        )
+        assert client.protocol == protocol
+
+
+def test_protocol_gate_rejects_missing_and_unknown_implementation(monkeypatch):
+    monkeypatch.setattr(model_store_module, "IMPLEMENTED_PROTOCOLS", (PROTOCOL_OPENAI,))
+    with pytest.raises(ValueError, match="协议尚未实现"):
+        model_store_module.require_implemented_protocol(PROTOCOL_ANTHROPIC)
+    with pytest.raises(ValueError, match="不支持的协议"):
+        model_store_module.require_implemented_protocol("unknown-proto")
+
+
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        ("{bad", {}),
+        ("[]", {}),
+        ("null", {}),
+        ("123", {}),
+        ('{"path":"a.txt"}', {"path": "a.txt"}),
+    ],
+)
+def test_openai_tool_call_arguments_normalize_to_objects(
+    monkeypatch, arguments, expected
+):
+    client = OpenAICompatibleClient("https://gw.test/v1", "sk-test", "m")
+    tool_call = SimpleNamespace(
+        id="c1",
+        function=SimpleNamespace(name="write", arguments=arguments),
+    )
+    _stub_completion(
+        monkeypatch,
+        client,
+        SimpleNamespace(content="", tool_calls=[tool_call]),
+    )
+
+    assert client.complete([]).tool_calls == [
+        {"id": "c1", "name": "write", "arguments": expected}
+    ]
 
 
 # ── D-36: OpenAI 兼容路径的参数映射（extra_body 透传） ──

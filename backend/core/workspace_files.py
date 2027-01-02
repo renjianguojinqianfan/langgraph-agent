@@ -76,9 +76,6 @@ def _resolve_candidates(
         return []
     ordered = sorted(candidates)
     wanted = limit
-    # A file link may resolve to a name outside this lexical prefix; only a
-    # link-free tree guarantees prefix == sorted resolved output. Links are
-    # rare, so the full path stays the fallback.
     if limit is not None and any(os.path.islink(candidate) for candidate in ordered):
         limit = None
     accepted: list[Path] = []
@@ -172,8 +169,6 @@ def _git_files(root: Path, limit: Optional[int]) -> Optional[list[Path]]:
         if os.path.normcase(str(parent)) != os.path.normcase(str(candidate.parent)):
             has_link = True
         bases.append(parent / candidate.name)
-    # A linked parent can move a path outside its lexical position, so only a
-    # link-free candidate set may use the bounded prefix.
     files = _resolve_candidates(
         bases,
         root,

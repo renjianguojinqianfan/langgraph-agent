@@ -2,32 +2,20 @@ import type { SkillInfo } from "../types";
 import { BACKEND_UNREACHABLE } from "./copy";
 import type { SlashToken } from "./slashCommands";
 
-/**
- * #345: the skill half of the `/` menu, derived as pure functions (D-23 — no
- * DOM in tests). Discovery keeps same-name home + workspace entries; the menu
- * merges them into one row and the inserted reference carries only the name,
- * because ``load_skill`` loads both layers.
- */
-
 export interface SkillGroupItem {
   name: string;
   description: string;
-  /** Unique layers in discovery order (home first). */
   layers: string[];
-  /** Machine fact shown on the row: ``home`` / ``workspace`` / both. */
   layerLabel: string;
-  /** Uniform with command items so the shared selection helpers apply. */
   enabled: true;
 }
 
 export type SkillCatalogPhase = "loading" | "ready" | "error";
 
-/** The whole catalog fetch, as the composer keeps it. */
 export interface SkillCatalogSnapshot {
   phase: SkillCatalogPhase;
   enabled: boolean;
   skills: SkillInfo[];
-  /** Failure copy for the skill group only (already prefixed). */
   error: string;
 }
 
@@ -44,11 +32,9 @@ export interface SkillGroupView {
   status: SkillGroupStatus;
   items: SkillGroupItem[];
   note: string | null;
-  /** The error row offers a retry action; other notes do not. */
   canRetry: boolean;
 }
 
-/** While a command filter is typed, status-only rows stay out of the way. */
 const HIDDEN_VIEW: SkillGroupView = {
   status: "hidden",
   items: [],
@@ -56,7 +42,6 @@ const HIDDEN_VIEW: SkillGroupView = {
   canRetry: false,
 };
 
-/** Merge same-name entries; the first non-empty description wins. */
 export function dedupeSkills(skills: ReadonlyArray<SkillInfo>): SkillGroupItem[] {
   const byName = new Map<string, SkillGroupItem>();
   for (const skill of skills) {
@@ -83,7 +68,6 @@ export function dedupeSkills(skills: ReadonlyArray<SkillInfo>): SkillGroupItem[]
   return [...byName.values()];
 }
 
-/** `home + workspace` when both layers carry the name; never a silent pick. */
 export function layerLabel(layers: ReadonlyArray<string>): string {
   const unique = layerList(layers);
   const ordered = [
@@ -103,7 +87,6 @@ function layerList(layers: ReadonlyArray<string>): string[] {
   return seen;
 }
 
-/** Match name or description case-insensitively; empty query keeps all rows. */
 export function filterSkills(
   items: ReadonlyArray<SkillGroupItem>,
   query: string
@@ -117,12 +100,10 @@ export function filterSkills(
   );
 }
 
-/** The visible reference; only the name, so `load_skill` reads both layers. */
 export function skillReference(name: string): string {
   return `使用技能「${name}」：`;
 }
 
-/** Replace the `/` token, keep the rest of the draft, caret after the reference. */
 export function insertSkillReference(
   text: string,
   token: SlashToken,
@@ -134,13 +115,11 @@ export function insertSkillReference(
   return { text: before + reference + after, caret: before.length + reference.length };
 }
 
-/** #404: each pick has a stable identity, so same-name re-selections survive a send. */
 export interface SelectedSkill {
   id: number;
   name: string;
 }
 
-/** Selection is independent of draft text and de-duplicated by name. */
 export function addSelectedSkill(
   selected: readonly SelectedSkill[],
   name: string,
@@ -152,7 +131,6 @@ export function addSelectedSkill(
     : [...selected];
 }
 
-/** #404: the task-id effect after createTask must preserve in-flight picks. */
 export function isCreatedTaskSwitch(
   currentTaskId: string | null,
   createdTaskId: string | null
@@ -160,7 +138,6 @@ export function isCreatedTaskSwitch(
   return currentTaskId !== null && currentTaskId === createdTaskId;
 }
 
-/** Clear only the picks accepted by the server; later picks with the same name survive. */
 export function clearSentSkills(
   selected: readonly SelectedSkill[],
   sent: readonly SelectedSkill[]
@@ -169,27 +146,17 @@ export function clearSentSkills(
   return selected.filter((item) => !sentIds.has(item.id));
 }
 
-/** Names are ordered, de-duplicated and independent of selection identity. */
 export function skillPayload(selected: readonly SelectedSkill[]): { skills?: string[] } {
   const skills = [...new Set(selected.map((item) => item.name.trim()).filter(Boolean))];
   return skills.length > 0 ? { skills } : {};
 }
 
-/** Transport / status-preserving failure copy for the skill group only. */
 export function skillCatalogFailure(status: number, detail: string): string {
   const reason =
     status === 0 ? BACKEND_UNREACHABLE : detail.trim() || `HTTP ${status}`;
   return `技能目录读取失败：${reason}`;
 }
 
-/**
- * What the menu should render for skills in the current filter state.
- *
- * A bare `/` always explains why the group is empty (package off / no skill /
- * loading). While the user types a command filter, status-only notes stay
- * hidden so command rows are not pushed down; a catalog failure always stays
- * visible with its retry row. Empty-name rows never reach the list.
- */
 export function skillGroupView(
   catalog: SkillCatalogSnapshot,
   query: string

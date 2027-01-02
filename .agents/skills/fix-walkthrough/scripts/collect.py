@@ -155,7 +155,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         _validate(payload)
     except SystemExit:
         raise
-    except Exception as exc:  # noqa: BLE001 - a CLI boundary should print a reason, not a traceback
+    except Exception as exc:
         print(f"scenario failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         if args.verbose:
             traceback.print_exc()

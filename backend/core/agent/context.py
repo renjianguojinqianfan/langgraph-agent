@@ -51,7 +51,7 @@ def estimate_tokens(messages: List[Dict[str, Any]]) -> int:
         if tool_calls:
             try:
                 total_units += _text_units(json.dumps(tool_calls, ensure_ascii=False))
-            except Exception:
+            except (TypeError, ValueError, OverflowError, RecursionError):
                 total_units += 256 * 4
         total_units += 4
     return max(1, total_units // 4)

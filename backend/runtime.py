@@ -1,10 +1,4 @@
-"""Process runtime assembly shared by the web app and the terminal REPL.
-
-D-48 (#20): the FastAPI lifespan and `qianfan repl` must build the SAME
-EventBus / Persistence / TaskManager wiring; this module is that single seam.
-It deliberately does not import `backend.main` (no FastAPI app, no routes), so
-the REPL and its tests stay light and an embedded runner can reuse it too.
-"""
+"""Shared EventBus / Persistence / TaskManager assembly for web and REPL runtimes."""
 
 from __future__ import annotations
 

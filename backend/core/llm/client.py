@@ -117,21 +117,7 @@ class LLMClient(ABC):
 
 
 class MockLLMClient(LLMClient):
-    """Offline, deterministic client driven by a scripted plan.
-
-    How it is used by the single ``agent`` node (issue #139):
-
-    * remaining scripted ``tool_calls`` are emitted one per turn;
-    * then a **plan-mode** call (system prompt is ``PLANNER_SYSTEM``) returns
-      the plan block, and a build-mode call returns the final answer.
-
-    The mode is read from the system prompt only. The retired rule treated an
-    empty tool face as "planner", which misread an empty-face build round as a
-    plan (#330): plan mode can mount an empty explore face just as well.
-
-    This lets the LangGraph loop run end-to-end without any network access, in
-    either mode.
-    """
+    """Offline client: scripted calls, then a plan or final answer by prompt mode."""
 
     protocol = "mock"
 
@@ -223,9 +209,7 @@ def make_mock_client_from_script(script_path: str | Path) -> MockLLMClient:
     as the data / artifact dirs), so pointing at a repo-relative file works no matter
     where the server was started.
 
-    Raises :class:`Exception` (``OSError`` / ``ValueError``) on an unreadable or
-    malformed file; the caller owns the fallback — :func:`create_llm_client` keeps the
-    built-in demo script, so a bad path can never change the offline default behaviour.
+    The caller owns fallback for unreadable or malformed scripts (``OSError`` / ``ValueError``).
     """
     path = Path(script_path)
     if not path.is_absolute():

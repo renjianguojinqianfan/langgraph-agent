@@ -21,9 +21,6 @@ AGENTS_SECTION = "# Project Instructions (AGENTS.md)"
 SKILLS_SECTION = "# Available Skills"
 ENV_SECTION = "# Environment"
 
-# Fallback for settings fakes created before the budget field existed.
-_DEFAULT_SKILLS_BUDGET = 4000
-
 SKILLS_LAYER_SUBPATH = Path(".agents") / "skills"
 
 
@@ -39,7 +36,7 @@ def build_inject_block(
     """
     sandbox_root = Path(workspace_root(settings)).resolve()
     home = Path(home_dir) if home_dir is not None else Path.home()
-    budget = int(getattr(settings, "context_inject_skills_budget", _DEFAULT_SKILLS_BUDGET))
+    budget = int(settings.context_inject_skills_budget)
     sections = [
         _render_agents_md(home, sandbox_root),
         _render_env_facts(sandbox_root),
@@ -147,7 +144,7 @@ def split_frontmatter(text: str) -> tuple[Optional[Dict[str, Any]], str]:
         if lines[i].strip() == "---":
             try:
                 data = yaml.safe_load("\n".join(lines[1:i]))
-            except Exception:
+            except (yaml.YAMLError, RecursionError):
                 return None, text
             return (data if isinstance(data, dict) else None), "\n".join(lines[i + 1 :])
     return None, text

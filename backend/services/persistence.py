@@ -48,8 +48,7 @@ class UnsupportedTasksFileError(RuntimeError):
     """
 
 
-# Retired record shapes are checked before Pydantic sees the record, so the
-# refusal can name the field instead of quoting a validation traceback.
+# Pre-validation lets the refusal name the retired field instead of a validation traceback.
 def _retired_problem(item: Any) -> Optional[str]:
     """Why ``item`` belongs to a retired format; None when it is current."""
     if not isinstance(item, dict):
@@ -96,8 +95,7 @@ class Persistence:
         self.settings = settings
         self.data_path = settings.data_path
         self.data_path.mkdir(parents=True, exist_ok=True)
-        # Fallback root for tools that run outside a task context
-        # (``runtime_context.workspace_root``); not a task default.
+        # Fallback for tools outside a task context (``runtime_context.workspace_root``).
         settings.artifacts_path.mkdir(parents=True, exist_ok=True)
         self._tasks_file = self.data_path / "tasks.json"
         # Worker threads run save_task concurrently with the request thread;
@@ -148,9 +146,7 @@ class Persistence:
                 logger.warning("Skipping corrupt task record %s", item.get("id"))
                 continue
             try:
-                # A workspace this build cannot even name is damaged data, not
-                # a retired format: drop that record (the file is untouched)
-                # instead of refusing the whole history over one bad path.
+                # An unusable workspace damages only this record, not the whole history.
                 reject_non_local_path(task.workspace)
             except ValueError as exc:
                 logger.warning(
@@ -162,11 +158,8 @@ class Persistence:
             self._tasks[task.id] = task
 
     def _dump(self, overrides: Optional[Dict[str, Task]] = None) -> bool:
-        # Atomic replace so a crash mid-write can never tear tasks.json.
-        # Returns False when the disk was left untouched, so callers whose
-        # success promise depends on durability (deletion) can roll back.
-        # ``overrides`` serializes detached candidates without adopting them
-        # into ``_tasks`` yet (#337: the file is written first, memory second).
+        # Atomic replace avoids torn JSON; False lets durability-dependent callers roll back.
+        # Detached overrides reach disk before adoption (#337).
         pending = overrides or {}
         tmp_file = self._tasks_file.with_suffix(".json.tmp")
         try:

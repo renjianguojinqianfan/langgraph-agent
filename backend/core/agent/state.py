@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, TypedDict
+from typing import Any, Dict, List, Literal, TypedDict
 
 
 class AgentState(TypedDict, total=False):
     task_id: str
-    mode: str
+    mode: Literal["plan", "build"]
     messages: List[Dict[str, Any]]
     plan_text: str
     plan_version: int
     plan_hash: str
     steps: List[Dict[str, Any]]
-    status: str
+    status: Literal["RUNNING", "INTERRUPTED", "FAILED"]
     stop_requested: bool
 
     round_no: int
@@ -35,7 +35,7 @@ def initial_agent_state(
     *,
     task_id: str,
     user_input: str,
-    mode: str = "build",
+    mode: Literal["plan", "build"] = "build",
     round_no: int = 1,
     plan_text: str = "",
     plan_version: int = 0,

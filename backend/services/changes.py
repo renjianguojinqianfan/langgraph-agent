@@ -43,8 +43,7 @@ from .changes_snapshot import (
 
 logger = get_logger("changes")
 
-#: Hard caps from the #343 contract. Instance constructor arguments exist for
-#: tests and for a future settings surface; production uses these defaults.
+#: #343 hard caps; constructor overrides exist for tests.
 CHANGES_MAX_FILES = 500
 CHANGES_MAX_FILE_BYTES = 2 * 1024 * 1024
 CHANGES_MAX_ROUND_BYTES = 64 * 1024 * 1024
@@ -149,9 +148,7 @@ class ChangesStore:
         self.max_rendered_lines = max_rendered_lines
         self.diff_timeout_sec = diff_timeout_sec
         self._lock = threading.RLock()
-        #: Per-round path -> index and stored sidecar bytes. Built lazily from
-        #: disk (restart / first touch) and updated on every record; without it
-        #: a 500-file round is O(n²) meta reads.
+        #: Lazily rebuilt per-round indexes avoid O(n²) sidecar metadata reads.
         self._indexes: Dict[tuple[str, int], Dict[str, int]] = {}
         self._round_bytes: Dict[tuple[str, int], int] = {}
 
@@ -385,9 +382,7 @@ class ChangesStore:
                 before=before,
                 after=after,
                 binary=binary,
-                # ``before`` above may already be restored from the stored
-                # first-touch sidecar; only degrade on before_oversized when
-                # those effective bytes are actually absent.
+                # A restored first-touch sidecar takes precedence over before_oversized.
                 oversized=(
                     oversized
                     or (before_oversized and before_existed and before is None)
@@ -513,8 +508,7 @@ class ChangesStore:
                             if after_size_stat <= self.max_file_bytes:
                                 after = target.read_bytes()
                             else:
-                                # Too large to read is oversized by definition;
-                                # do not load it into memory to prove it.
+                                # Stat already proves it exceeds the byte cap.
                                 after_too_large = True
                     except FileNotFoundError:
                         missing = True
@@ -533,9 +527,7 @@ class ChangesStore:
                 binary = bool(meta.get("binary"))
                 oversized = bool(meta.get("oversized"))
                 if missing:
-                    # A file created and deleted inside one round has no stored
-                    # before (before=None); _settle_meta still records status
-                    # "deleted" with 0/0 sizes so nothing is silently lost.
+                    # Created-then-deleted files retain a deleted 0/0 record.
                     status = "deleted"
                 elif before_existed:
                     status = "modified"

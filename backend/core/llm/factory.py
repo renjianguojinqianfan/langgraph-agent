@@ -1,14 +1,4 @@
-"""One LLM client factory for every provider protocol (D-35).
-
-`ModelStore` persists the provider protocol; this module is the single seam
-that turns (protocol, base_url, model, key, D-36 params) into a concrete
-`LLMClient`. Both the settings seed path (`openai_compat.create_llm_client`)
-and the per-task path (`TaskManager._build_llm`) go through it, so a future
-protocol is added in one place.
-
-`transport` exists for offline adapter tests (`httpx.MockTransport`);
-production callers never pass it.
-"""
+"""Build an LLM client for a persisted provider protocol (D-35)."""
 
 from __future__ import annotations
 

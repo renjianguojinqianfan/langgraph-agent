@@ -24,11 +24,13 @@ from typing import Any, Dict, List, Optional, cast
 import pytest
 
 from backend.config import Settings
+from backend.core.agent import inject as inject_module
 from backend.core.agent.inject import (
     AGENTS_SECTION,
     ENV_SECTION,
     SKILLS_SECTION,
     build_inject_block,
+    split_frontmatter,
 )
 from backend.core.agent.nodes import AgentRuntime
 from backend.core.agent.prompts import EXECUTOR_SYSTEM, PLANNER_SYSTEM
@@ -139,6 +141,35 @@ class _RecordingLLM:
     ) -> LLMResponse:
         self.payloads.append(messages)
         return LLMResponse(content="（摘要）")
+
+
+def test_split_frontmatter_malformed_yaml_keeps_original_text():
+    text = "---\nname: [unterminated\n---\nBody."
+    assert split_frontmatter(text) == (None, text)
+
+
+def test_split_frontmatter_propagates_programming_errors(monkeypatch):
+    def broken_parser(_text):
+        raise RuntimeError("programming bug")
+
+    monkeypatch.setattr(inject_module.yaml, "safe_load", broken_parser)
+    with pytest.raises(RuntimeError, match="programming bug"):
+        split_frontmatter("---\nname: demo\n---\nBody.")
+
+
+def test_deep_frontmatter_nesting_does_not_break_skill_discovery(tmp_path):
+    text = "---\nname: deep\ndesc: " + "[" * 1200 + "]" * 1200 + "\n---\nBody."
+    assert split_frontmatter(text) == (None, text)
+    skill_file = tmp_path / ".agents" / "skills" / "deep" / "SKILL.md"
+    skill_file.parent.mkdir(parents=True)
+    skill_file.write_text(text, encoding="utf-8")
+    assert inject_module.discover_skills(tmp_path / "home", tmp_path) == []
+
+
+def test_inject_block_requires_the_budget_setting(tmp_path):
+    settings = SimpleNamespace(artifacts_path=tmp_path)
+    with pytest.raises(AttributeError, match="context_inject_skills_budget"):
+        build_inject_block(settings, home_dir=_home(tmp_path))
 
 
 # ─ 4.1 discovery chain (two layers + reverse assertions) ────────────────────

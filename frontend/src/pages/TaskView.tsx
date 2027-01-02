@@ -53,9 +53,6 @@ export function TaskView() {
   const workspaceDir = useTaskStore((s) => s.workspaceDir);
   const refreshModels = useModelStore((s) => s.refresh);
   const listRevision = useTaskStore((s) => s.listRevision);
-  // File previews are tabs in the third column (#266), one per opened path.
-  // Change reviews are tabs scoped to (task, round) (#343); tab and file list
-  // move together so a close never reads a stale list.
   const [dash, setDash] = useState<{
     tab: DashTab;
     files: string[];
@@ -68,20 +65,14 @@ export function TaskView() {
     changePaths: {},
   });
   const [traceOpen, setTraceOpen] = useState(false);
-  // D-25: one breakpoint source for both columns (lib/breakpoints.ts); rail
-  // static is the primary fact and a drawer is its negation.
   const railStatic = useRailStatic();
   const isLeftDrawer = !railStatic;
   const isRightDrawer = useIsRightDrawer();
-  // D-26: a single open entry keeps the two drawers mutually exclusive.
   const [open, setOpen] = useState<DrawerSide | null>(null);
   const railRef = useRef<HTMLElement>(null);
   const dashRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const skipNavRef = useRef<HTMLElement>(null);
-  // D-30: what the parked effect observed last (task id + status). null =
-  // none yet; the id keeps a previous task's RUNNING from reading as a
-  // transition when switching to an already-cached parked task.
   const prevStatusRef = useRef<{ id: string; status: string } | null>(null);
   const view = drawerView({
     leftNarrow: isLeftDrawer,
@@ -92,10 +83,6 @@ export function TaskView() {
   const railInert = isLeftDrawer && view.justify !== "left";
   const dashInert = isRightDrawer && view.justify !== "right";
 
-  // D-27: the hook is the only writer of `inert`/`aria-hidden` (background
-  // targets while justified, off-screen drawer edges when narrow-but-closed)
-  // and owns focus entry/trap/Esc/restore. `active` follows D-26's `justify`,
-  // so a drawer that stopped being narrow or hid behind Trace never traps.
   const containerRef = view.justify === "right" ? dashRef : railRef;
   const inertTargets =
     view.justify === "left"
@@ -115,14 +102,10 @@ export function TaskView() {
     onClose: () => setOpen(null),
   });
 
-  // D-26: widening past the breakpoint (or opening Trace) closes the drawer, so
-  // no scrim can outlive the state that justified it.
   useEffect(() => {
     if (view.closeOnWiden || view.closeForTrace) setOpen(null);
   }, [view.closeOnWiden, view.closeForTrace]);
 
-  // #342: `/tasks` asks for the rail from inside the composer. Wide screens
-  // already show it statically; only the drawer needs opening.
   useEffect(() => {
     const openRail = () => {
       if (isLeftDrawer) setOpen("left");
@@ -135,16 +118,9 @@ export function TaskView() {
     refreshModels();
   }, [refreshModels]);
 
-  // History load: this page's workspace by default, or every task (ADR 0010).
-  // Membership is the server GET's answer; refetch on filter, create, select
-  // and workspace switch (#242).
   useEffect(() => {
     let cancelled = false;
     const dir = historyFilter === "all" ? "all" : workspaceDir || "current";
-    // #256: the empty copy waits for the answer — a pending list must not
-    // read as "no tasks", and a failed one must not either. `listTasksSnapshot`
-    // never rejects (a transport failure comes back as status 0), so there is
-    // no catch to write: every answer is decided in `then`.
     setListLoading(true);
     listTasksSnapshot(50, dir)
       .then((r) => {
@@ -176,9 +152,6 @@ export function TaskView() {
     workspaceDir,
   ]);
 
-  // #189: a step_start can arrive while the snapshot still says PENDING (no
-  // event carries the RUNNING status). Refetch the snapshot once per task and
-  // merge its status fields only — the live steps / conversation stay put.
   const statusRefetched = useRef<Set<string>>(new Set());
   const onEvent = useCallback(
     (ev: SSEvent) => {
@@ -199,30 +172,19 @@ export function TaskView() {
     [applyEvent, mergeTaskStatus]
   );
 
-  // Live SSE for the current task.
   useSSE(currentTaskId, onEvent);
 
-  // Fetch a fresh snapshot when the selected task changes. #256: the status
-  // travels with the answer — a 404 (or a dead backend) is a failed load, not
-  // a missing task that the center column may render as "新任务". The reader
-  // never rejects, so there is no catch: every answer is decided in `then`.
   useEffect(() => {
     if (!currentTaskId) return;
     let cancelled = false;
     getTaskSnapshot(currentTaskId)
       .then((r) => {
         if (cancelled) return;
-        // `hasData` splits a real snapshot from a 2xx whose envelope carries
-        // none (a wrong VITE_API_BASE, an SPA-fallback HTML page): the latter
-        // is a failed load too — an empty copy would delete the detailError
-        // entry and park the column on "加载中…" forever (复审回归).
         const state = detailLoadState(r.status, r.data !== null);
         if (state === "ready" && r.data) {
           setDetailError(currentTaskId, "");
           setAuthExpired("detail", false);
           upsertTask(r.data);
-          // D-30: the snapshot already carries the authoritative status — the
-          // parked effect must not spend a second getTask on it.
           prevStatusRef.current = { id: currentTaskId, status: r.data.status };
         } else {
           setDetailError(currentTaskId, detailLoadFailure(state, r.status));
@@ -234,12 +196,6 @@ export function TaskView() {
     };
   }, [currentTaskId, upsertTask, setDetailError, setAuthExpired, detailRevision]);
 
-  // A round just parked: pull the authoritative record (conversation, plan,
-  // steps). SSE carries the live events but is replayed on every reconnect, so
-  // the persisted snapshot — not event appending — is what the UI must trust.
-  // D-30 / #258 AC4: only a transition into parked refetches. The status a
-  // fresh snapshot just delivered is already authoritative, so selecting an
-  // already-parked task is one GET, not two.
   const status = detail?.status;
   useEffect(() => {
     if (!currentTaskId || !status) return;
@@ -253,12 +209,7 @@ export function TaskView() {
       .catch(() => {});
   }, [currentTaskId, status, detail?.final_answer, upsertTask]);
 
-  // Switching tasks closes the replay face, every file-preview tab and every
-  // review tab; the plan/events choice is not a tab and survives the switch.
-  // Reviewed markers are in-memory and task-scoped, so they reset here too.
   useEffect(() => {
-    // No ref reset here: `prevStatusRef` is keyed by task id, so a switch
-    // simply reads as "another task" until this task's own status is observed.
     setTraceOpen(false);
     useChangesReviewStore.getState().clearAll();
     setDash((current) => ({
@@ -279,8 +230,6 @@ export function TaskView() {
       files: openFileTab(current.files, path),
       tab: fileTabId(path),
     }));
-    // On narrow screens the file list lives in the drawer; keep it open when
-    // its row turns into a preview tab.
     setOpen("right");
   }, []);
 
@@ -344,13 +293,10 @@ export function TaskView() {
   }, []);
 
   const task = currentTaskId ? detail ?? null : null;
-  // #256: a selected task whose snapshot failed stays a failure — never the
-  // "新任务" face (sending there would silently create a second task). While
-  // the snapshot is in flight the center column says so instead of pretending
-  // to be a new task.
   const loadError = useTaskStore((s) =>
     currentTaskId ? (s.detailError[currentTaskId] ?? "") : ""
   );
+  // A failed selected snapshot must not become the new-task face.
   const loading = !!currentTaskId && !task && !loadError;
 
   return (
@@ -400,9 +346,6 @@ export function TaskView() {
       </aside>
 
       <main ref={mainRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* D-25: the toggle renders iff the rail is actually a drawer — the old
-            861px 断点变体（hidden）第三来源已删除；860 恰好是静态 rail。
-            Trace 打开时也隐藏，避免「点了没反应」的错觉。 */}
         {isLeftDrawer && !traceOpen && (
           <IconButton
             type="button"
@@ -477,9 +420,6 @@ export function TaskView() {
         />
       </aside>
 
-      {/* D-26: the scrim renders iff a drawer is justified — never from `open`
-          alone, so widening can't leave an orphan overlay. Decorative for the
-          keyboard (Phase B makes Esc the path), hence aria-hidden/tabIndex=-1. */}
       {view.overlayVisible && (
         <button
           type="button"

@@ -1,21 +1,11 @@
 import type {
   ModelEntry,
   ModelParamsUpdate,
+  ModelProtocol,
   Provider,
   ReasoningEffort,
 } from "../types";
 import { PROTOCOL_ANTHROPIC, protocolLabel } from "./modelCatalog";
-
-/**
- * #267 / D-36: pure derivation behind the entry-level parameter form.
- *
- * Write semantics (backend PUT /providers/{id}/models/{model_id}):
- * - a field omitted from the body is unchanged;
- * - an explicit null clears the entry override (falls back to the provider
- *   default / client default).
- * The form therefore starts from the entry's *raw* overrides and only emits
- * the fields that actually changed.
- */
 
 export type ThinkingDraft = "inherit" | "on" | "off";
 export type ReasoningDraft = "inherit" | ReasoningEffort;
@@ -23,7 +13,6 @@ export type ReasoningDraft = "inherit" | ReasoningEffort;
 export interface ModelParamDraft {
   temperature: string;
   max_tokens: string;
-  /** #376 / 362a: model context window in tokens ("" = unknown). */
   context_window: string;
   thinking: ThinkingDraft;
   reasoning_effort: ReasoningDraft;
@@ -32,14 +21,11 @@ export interface ModelParamDraft {
 export type ModelParamErrors = Partial<Record<keyof ModelParamDraft, string>>;
 
 export interface ModelParamPatchResult {
-  /** Only the changed fields; explicit null clears a D-36 override / the
-   * context window (to unknown). */
   patch: ModelParamsUpdate;
   errors: ModelParamErrors;
   changed: boolean;
 }
 
-/** Initial form state from the entry's raw values ("" = not set). */
 export function draftFromEntry(entry: ModelEntry): ModelParamDraft {
   return {
     temperature: entry.temperature == null ? "" : String(entry.temperature),
@@ -51,24 +37,16 @@ export function draftFromEntry(entry: ModelEntry): ModelParamDraft {
   };
 }
 
-const TEMPERATURE_LIMIT: Record<string, number> = {
+const TEMPERATURE_LIMIT: Record<ModelProtocol, number> = {
   "openai-compatible": 2,
   anthropic: 1,
 };
 
-/**
- * Validate the draft against the provider protocol and build the partial body.
- *
- * Mirrors the backend's numeric write-face rules exactly (temperature range is
- * protocol-specific; max_tokens is a positive integer). The protocol-specific
- * *combination* rules (Anthropic rejects thinking / reasoning_effort) are NOT
- * pre-blocked here on purpose: the service owns that 400 and the page shows its
- * reason verbatim (the brief requires not silently intercepting).
- */
+/** Anthropic combination rules stay server-owned so the UI shows its exact 400. */
 export function modelParamPatch(
   original: ModelEntry,
   draft: ModelParamDraft,
-  protocol: string
+  protocol: ModelProtocol
 ): ModelParamPatchResult {
   const errors: ModelParamErrors = {};
   const patch: ModelParamsUpdate = {};
@@ -134,11 +112,9 @@ export function modelParamPatch(
   return { patch, errors, changed: Object.keys(patch).length > 0 };
 }
 
-/** What "未设置" inherits, shown as the field placeholder. Provider-level
- * defaults are display-only in this slice (editing them stays out of scope). */
 export function paramInheritHints(
   provider: Provider,
-  protocol: string
+  protocol: ModelProtocol
 ): Record<"temperature" | "max_tokens" | "thinking" | "reasoning_effort", string> {
   const temperature =
     provider.temperature == null

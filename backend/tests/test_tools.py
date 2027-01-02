@@ -13,8 +13,40 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from backend.config import Settings
+from backend.core import tools
+from backend.core.tools.base import BaseTool
 from backend.core.tools.file_io import LsTool, ReadTool, WriteTool
+from backend.core.tools.registry import list_tools
 from backend.core.tools.web_search import WebSearchTool
+
+
+def _tool_export_issues(tool_classes):
+    names = {cls.__name__ for cls in tool_classes}
+    return {
+        "missing": sorted(name for name in names if name not in tools.__all__),
+        "unbound": sorted(
+            cls.__name__
+            for cls in tool_classes
+            if getattr(tools, cls.__name__, None) is not cls
+        ),
+    }
+
+
+def test_every_registered_builtin_tool_is_exported():
+    classes = [cls for cls in list_tools() if issubclass(cls, BaseTool)]
+    assert classes
+    assert _tool_export_issues(classes) == {"missing": [], "unbound": []}
+    for cls in classes:
+        assert cls.__name__ in tools.__all__
+        assert getattr(tools, cls.__name__) is cls
+
+
+def test_tool_export_guard_rejects_missing_and_unbound_names():
+    class UnregisteredTool:
+        pass
+
+    issues = _tool_export_issues([ReadTool, UnregisteredTool])
+    assert issues == {"missing": ["UnregisteredTool"], "unbound": ["UnregisteredTool"]}
 
 
 # ─────────────────────────── sandbox file tools ───────────────────────────

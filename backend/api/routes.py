@@ -1312,10 +1312,8 @@ def put_plugins(
     try:
         saved = save_plugins_config(settings, payload.preset, dict(payload.overrides))
     except PluginsWriteError as exc:
-        # Storage / permission / disk failure: a server-side 500, not a 400.
         raise HTTPException(status_code=500, detail=str(exc)) from None
     except PluginsConfigError as exc:
-        # Validation happens before the write: a 4xx never touches the file.
         raise HTTPException(status_code=400, detail=str(exc)) from None
     try:
         active = _active_plugins(request)

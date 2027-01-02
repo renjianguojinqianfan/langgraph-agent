@@ -6,7 +6,7 @@ Frontend ``src/types/index.ts`` mirrors these field names exactly.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
@@ -47,7 +47,7 @@ class ToolCallRecord(BaseModel):
     #: is refused on load (ADR 0013 decision 1) instead of wrapped.
     input: Dict[str, Any] = Field(default_factory=dict)
     output: Any = None
-    status: str = "pending"  # pending | success | failed | skipped
+    status: Literal["pending", "success", "failed", "skipped"] = "pending"
     error: Optional[str] = None
 
 
@@ -63,14 +63,14 @@ class StepRecord(BaseModel):
     #: the raw trace stays in `state.messages` for the next protocol turn.
     reasoning: str = ""
     tool_calls: List[ToolCallRecord] = Field(default_factory=list)
-    status: str = "pending"  # pending | running | done | failed
+    status: Literal["pending", "running", "done", "failed"] = "pending"
 
 
 # ── P1 item 2: sub-agent ──
 class SubTask(BaseModel):
     subtask_id: str
     name: str
-    status: str = "pending"  # pending | running | completed | failed
+    status: Literal["pending", "running", "completed", "failed"] = "pending"
     summary: str = ""
     artifacts: List[str] = Field(default_factory=list)
     error: Optional[str] = None
@@ -80,7 +80,7 @@ class SubTask(BaseModel):
 class McpServerInfo(BaseModel):
     name: str
     transport: str = "stdio"  # stdio (implemented) | http (reserved)
-    status: str = "disabled"  # connected | error | disabled
+    status: Literal["connected", "error", "disabled", "closed"] = "disabled"
     tools_count: int = 0
     error: Optional[str] = None
 

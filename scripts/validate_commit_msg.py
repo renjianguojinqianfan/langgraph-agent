@@ -31,7 +31,6 @@ def evaluate(message: str) -> tuple[bool, list[str], bool]:
     """纯判定：返回 (是否放行, 错误列表, 是否需要票号提醒)。"""
     subject = next((line for line in message.splitlines() if line.strip()), "")
 
-    # Merge 提交整条放行：主题由 GitHub 生成，既长又无 conventional 前缀。
     if subject.startswith("Merge "):
         return True, [], False
 
@@ -57,11 +56,8 @@ def evaluate(message: str) -> tuple[bool, list[str], bool]:
 
 
 def main() -> int:
-    # 真实 commit-msg 调用：pre-commit 把提交消息文件（.git 下）作为 argv 传入
-    # （#115 评审实证：坏消息提交会被拒，消息确实经 argv 到达）。
-    # 手动跑（pre-commit run <hook> / --all-files）时 argv 里没有消息文件——
-    # 此时没有「当前提交」可判，显式跳过；**不兜底读 .git/COMMIT_EDITMSG**
-    # （那是上一条提交的消息，#115 评审抓出的假判定路径）。
+    # Real commits pass the message path via argv (#115). Manual runs have no
+    # current commit; never fall back to COMMIT_EDITMSG, which holds the previous message (#115).
     candidates = [
         arg for arg in sys.argv[1:]
         if "COMMIT_EDITMSG" in arg or "/.git/" in arg or arg.startswith(".git" + os.sep)

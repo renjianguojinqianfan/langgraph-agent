@@ -9,22 +9,11 @@ import type {
   ProviderModelDraft,
 } from "../types";
 
-/**
- * #243 P2-3 / D-34: pure derivations behind the Provider settings page and the
- * Composer's Provider → model picker. State faces live here so they can be
- * asserted without a DOM (docs/frontend-design.md §10.1, D-23/D-24).
- */
-
-// ── catalog projections ──
-
 export interface ProviderGroup {
   provider: Provider;
   models: ModelEntry[];
 }
 
-/** Provider order is the server's; a provider with no entries is kept (its
- * card shows the empty catalog). Entries whose provider is missing are dropped
- * here — the Composer still shows a task's raw id through its fallback option. */
 export function groupByProvider(
   providers: readonly Provider[],
   models: readonly ModelEntry[]
@@ -52,8 +41,6 @@ export function hasEntry(models: readonly ModelEntry[], id: string): boolean {
   return findEntry(models, id) !== undefined;
 }
 
-/** The `{provider, model}` pair → catalog entry, when one already exists
- * (the server's `ensure_model_entry` reuses it instead of growing the catalog). */
 export function findEntryByModel(
   models: readonly ModelEntry[],
   providerId: string,
@@ -72,15 +59,11 @@ export function entryProviderId(
   return findEntry(models, id)?.provider_id ?? "";
 }
 
-/** Display name for a model entry id. Falls back to the raw id so a deleted
- * entry or an old `Task.model` still renders (D-34 compat); empty = "默认". */
 export function modelLabel(models: readonly ModelEntry[], id: string): string {
   if (!id) return "默认";
   return findEntry(models, id)?.name || id;
 }
 
-/** What the Composer renders as selected: an existing task's own entry id wins
- * over the draft (D-32), and an empty id means the global default. */
 export function selectedModelId(
   hasTask: boolean,
   taskModel: string,
@@ -90,19 +73,10 @@ export function selectedModelId(
   return (hasTask ? taskModel : draftModel) || defaultId;
 }
 
-// ── protocols / key state ──
-
 export const PROTOCOL_OPENAI: ModelProtocol = "openai-compatible";
 export const PROTOCOL_ANTHROPIC: ModelProtocol = "anthropic";
 
-/** D-34/D-35 (re-based on the merged #298 backend): both protocols have an
- * adapter — OpenAI-compatible chat/completions and Anthropic Messages
- * (non-streaming). Two protocol limits remain and are enforced by the service:
- * model discovery supports only OpenAI-compatible, and Anthropic rejects an
- * enabled thinking / non-empty reasoning_effort at the write face (readable
- * 400; thinking=false is allowed).
- * Keep this hint in step with backend/core/llm/protocols.py and
- * ModelStore._validate_protocol_params. */
+/** Discovery is OpenAI-compatible only; Anthropic rejects thinking/reasoning_effort. */
 export const PROTOCOL_OPTIONS: ReadonlyArray<{
   value: ModelProtocol;
   label: string;
@@ -139,16 +113,12 @@ export const KEY_SOURCE_LABEL: Record<ModelKeySource, string> = {
   none: "无",
 };
 
-/** Card / action label: display name plus the id that is shown on the card
- * (user story 67 lists id, name and address as card facts). Keeping the id in
- * the accessible name keeps two providers with the same display name distinct. */
 export function providerLabel(provider: Pick<Provider, "id" | "name">): string {
   const name = provider.name.trim();
   if (!name || name === provider.id) return provider.id;
   return `${name}（${provider.id}）`;
 }
 
-/** Card fact: "已设（粘贴 / 环境变量）" or "未设"; the key itself never ships. */
 export function keyStateText(
   provider: Pick<Provider, "key_set" | "key_source">
 ): string {
@@ -157,20 +127,12 @@ export function keyStateText(
     : "未设";
 }
 
-// ── provider card actions ──
-
 export interface ProviderDefaultAction {
-  /** Entry id "设为默认" would apply; null when the button is disabled. */
   entryId: string | null;
-  /** A model entry of this provider already is the global default. */
   isDefault: boolean;
-  /** Why the action is unavailable (shown via `title`), "" when enabled. */
   disabledReason: string;
 }
 
-/** The global default is a *model entry* id (D-33/D-34), so "设为默认" on a
- * provider card defaults its first entry; per-entry defaults are not exposed
- * by the API. */
 export function providerDefaultAction(
   models: readonly ModelEntry[],
   defaultId: string
@@ -184,16 +146,12 @@ export function providerDefaultAction(
   return { entryId: models[0].id, isDefault: false, disabledReason: "" };
 }
 
-// ── Composer picker ──
-
 export interface ModelSelectGroup {
   providerId: string;
   providerName: string;
   models: ModelEntry[];
 }
 
-/** `<optgroup>` source: providers in server order, empty providers skipped,
- * provider id used as the label fallback. */
 export function selectGroups(
   providers: readonly Provider[],
   models: readonly ModelEntry[]
@@ -206,8 +164,6 @@ export function selectGroups(
       models: group.models,
     }));
 }
-
-// ── form validation (D-34 rules mirrored client-side for readable copy) ──
 
 export interface ProviderFormValues {
   id: string;
@@ -226,9 +182,7 @@ const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HTTP_URL_PATTERN = /^https?:\/\/\S+$/i;
 
 export interface ProviderFormOptions {
-  /** Edit cannot change the id (D-34), so only create validates/uniqueness-checks it. */
   editing: boolean;
-  /** Ids already taken (create only). */
   existingIds: readonly string[];
 }
 
@@ -263,9 +217,6 @@ export function firstFormError(errors: ProviderFormErrors): string {
   return errors.id ?? errors.base_url ?? errors.api_key_env ?? "";
 }
 
-/** Edit body (D-34): `id` is immutable and `protocol` is only sent when it
- * actually changed — an existing `anthropic` card stays editable for its other
- * fields because the service only refuses an explicit protocol write. */
 export function providerUpdateBody(
   original: Pick<Provider, "protocol">,
   values: ProviderFormValues
@@ -274,7 +225,6 @@ export function providerUpdateBody(
   base_url: string;
   api_key_env: string;
   protocol?: ModelProtocol;
-  /** Present only when the dialog sends a write-only key change. */
   key?: string;
 } {
   const body: {
@@ -292,10 +242,6 @@ export function providerUpdateBody(
   return body;
 }
 
-// ── provider templates (#353) ──
-
-/** A built-in preset only fills the create form; it never writes storage and
- * carries no model list (OpenCode Go's catalog changes upstream). */
 export const OPENCODE_GO_TEMPLATE: ProviderFormValues = {
   id: "opencode-go",
   name: "OpenCode Go",
@@ -304,7 +250,6 @@ export const OPENCODE_GO_TEMPLATE: ProviderFormValues = {
   api_key_env: "OPENCODE_API_KEY",
 };
 
-/** The preset entry is offered only while the suggested id is still free. */
 export function templateAvailable(
   id: string,
   providers: readonly Pick<Provider, "id">[]
@@ -312,9 +257,6 @@ export function templateAvailable(
   return !providers.some((provider) => provider.id === id);
 }
 
-// ── manual model entry / catalog-outside model ──
-
-/** Manual add form: non-empty and not already under this provider. */
 export function manualModelError(
   model: string,
   existing: readonly ModelEntry[]
@@ -327,18 +269,12 @@ export function manualModelError(
   return "";
 }
 
-/** Composer "目录外模型" row: provider + non-empty raw model id are required;
- * the service auto-creates the manual entry on the `{provider, model}` switch. */
 export function customModelError(providerId: string, model: string): string {
   if (!providerId) return "先选择一个 Provider";
   if (!model.trim()) return "填入目录外的模型 ID";
   return "";
 }
 
-// ── discovery preview ──
-
-/** Candidates not yet in the catalog start checked (D-34 preview is read-only
- * until "加入目录" writes each entry). */
 export function initialDiscoverySelection(
   candidates: readonly DiscoverCandidate[]
 ): string[] {
@@ -364,19 +300,12 @@ export function pickableCandidates(
   );
 }
 
-/** Anthropic has no discovery adapter in this slice: explain the reason and
- * point at the manual-add next step instead of firing a doomed request. */
 export function discoveryBlockedReason(protocol: string): string {
   return protocol === PROTOCOL_ANTHROPIC
     ? "Anthropic 协议暂不支持自动获取模型目录（当前仅 OpenAI 兼容支持）；请手动添加模型 ID。"
     : "";
 }
 
-// ── draft discovery inside the create dialog (#353) ──
-
-/** 全选 / 取消全选 apply to the whole discovered list, not only the search
- * result; the selected count makes that visible. A new dialog starts with
- * every candidate checked. */
 export function bulkDraftSelection(
   candidates: readonly DraftModelCandidate[],
   mode: "all" | "none"
@@ -397,8 +326,6 @@ export function filterDraftCandidates(
   );
 }
 
-/** Manual row validation for a draft: the provider does not exist yet, so the
- * candidates and the rows added so far are the only "already known" sets. */
 export function manualDraftModelError(
   model: string,
   candidates: readonly DraftModelCandidate[],
@@ -413,9 +340,6 @@ export function manualDraftModelError(
   return "";
 }
 
-/** Save payload: picked candidates first (candidate order), then manual rows.
- * Deduped by model id; a name equal to the id carries no information and is
- * omitted so the backend falls back to the id itself. */
 export function draftProviderModels(
   candidates: readonly DraftModelCandidate[],
   picked: readonly string[],
@@ -444,31 +368,20 @@ export function draftProviderModels(
   return models;
 }
 
-// ── failure copy (reason + next step, D-31 style) ──
-
-/** Non-OK discover answer: the service's text already names key / address /
- * redirect / timeout causes; append the always-available manual next step. */
 export function discoveryFailureNote(detail: string): string {
   const reason = detail.trim() || "无法连接后台；确认服务在运行后再试。";
   return `${reason}也可以手动添加模型 ID。`;
 }
 
-/** OK model switch: a running task applies it on the next round; a parked or
- * failed task's next message already uses it (#299 LOW-2). */
 export function modelSwitchSuccess(running: boolean): string {
   return running ? "下一轮生效" : "已切换";
 }
 
-/** Non-OK model switch: keep the server reason and name the next check. */
 export function modelSwitchFailure(detail: string): string {
   const reason = detail.trim() || "操作失败";
   return `切换失败：${reason}；确认 Provider 地址、Key 与协议后重试。`;
 }
 
-/** A failed delete is not one failure (#299 LOW): a 409 means "not this one"
- * (last model), 401 means re-login, 404 means the card is stale, and 0 means
- * the backend is unreachable. Each branch names its own next step instead of
- * appending "add a model" to every error. */
 export function providerDeleteFailure(status: number, detail: string): string {
   const reason = detail.trim();
   if (status === 0) return `删除 Provider 失败：${BACKEND_UNREACHABLE}`;
@@ -482,8 +395,6 @@ export function providerDeleteFailure(status: number, detail: string): string {
   return `删除 Provider 失败：${reason || "服务返回错误，稍后重试"}`;
 }
 
-/** Model-entry delete: 409 is the catalog's "cannot delete the last model"
- * invariant; 404 means the list is stale. */
 export function modelDeleteFailure(status: number, detail: string): string {
   const reason = detail.trim();
   if (status === 0) return `删除模型失败：${BACKEND_UNREACHABLE}`;

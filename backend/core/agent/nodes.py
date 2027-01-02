@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 logger = get_logger("agent.runtime")
 
-# Default execution mode is build; the task switch is sticky.
 PLAN_MODE = "plan"
 BUILD_MODE = "build"
 
@@ -51,7 +50,6 @@ def step_budget_closing(limit: int) -> str:
         "回复「继续」可从当前进度再开一轮；如需更长任务，请调大单轮步数上限。"
     )
 
-# A settled call must not be dispatched again by tool_node.
 TERMINAL_TOOL_CALL_STATUSES = frozenset({"success", "failed", "skipped"})
 
 DANGLING_SWEEP_TEXT = "interrupted before execution; swept at loop entry"
@@ -130,7 +128,6 @@ class AgentRuntime:
         self.trace_owner = trace_owner or task_id
         # Reasoning may only be replayed to the provider/protocol that produced it.
         self.reasoning_scope = reasoning_scope
-        # A subtask watches both its own id and its parent's stop flag.
         self._stop_watch_ids = [task_id] + ([parent_task_id] if parent_task_id else [])
         self.tm = task_manager
         self.llm = llm
@@ -138,10 +135,8 @@ class AgentRuntime:
         self.changes = changes
         self.tools: Dict[str, BaseTool] = {t.name: t for t in tools}
         self.tool_schemas = tool_schemas
-        # Reuse the declared read-only tier rather than maintaining a second list.
         from .subagent import EXPLORE_TIER, tier_face_names
 
-        # Intersect the explore tier with tools actually mounted for this runtime.
         self._explore_names = frozenset(tier_face_names(self.tools.keys(), EXPLORE_TIER))
         self.max_steps = max_steps
         settings = self.tm.settings
@@ -174,7 +169,6 @@ class AgentRuntime:
             packages,
             subagent_enabled=settings.subagent_enabled,
         )
-        # Disabled packages must not advertise their prompt fragments.
         self._inject_block: str = (
             inject.build_inject_block(settings, include_skills=include_skills)
             if settings.context_inject_enabled
@@ -595,7 +589,6 @@ class AgentRuntime:
         face = self._tool_face(state.get("mode") or BUILD_MODE)
 
         for rec in tcs:
-            # Policy refusals are already settled and must never reach dispatch.
             if rec["status"] in TERMINAL_TOOL_CALL_STATUSES:
                 continue
 
@@ -665,7 +658,6 @@ class AgentRuntime:
                 and isinstance(rec["output"], dict)
                 and "subtask_id" in rec["output"]
             ):
-                # Only actual SubTaskResult responses become panel rows, including failures.
                 state.setdefault("subtasks", []).append(dict(rec["output"]))
 
         state["_last_action"] = "tool_done"
