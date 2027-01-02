@@ -1,4 +1,4 @@
-"""T1.4 tool-result eviction tests (spec: docs/specs/t1-4-tool-result-eviction.md §四).
+"""Tool-result eviction tests.
 
 Pure-function layer drives ``evict_tool_results`` directly; the runtime layer
 reuses conftest's ``make_settings`` and the fake ``tm`` shape from

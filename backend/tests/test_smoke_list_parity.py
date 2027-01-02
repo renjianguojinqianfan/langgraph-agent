@@ -5,7 +5,7 @@
 
 两条腿都是纯文本解析，毫秒级、平台无关：
 
-1. AGENTS.md 提到 backend-windows-smoke，CI 清单本身与磁盘集合一致；
+1. ci.yml 保留 backend-windows-smoke job，其 pytest 清单与磁盘集合一致；
 2. D-14 标记扫描：backend/tests/test_*.py 里出现 os.name / sys.platform /
    WinDLL / taskkill 任一标记时，该文件必须已在清单。**唯一的例外通道**是
    _WINDOWS_ONLY_ALLOWLIST（路径 -> 非空理由；守卫自身也在其中）——不存在
@@ -28,8 +28,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-AGENTS_MD = REPO_ROOT / "AGENTS.md"
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 # 只匹配 pytest 命令行里的实参形态（backend/tests/<name>.py）；
@@ -101,9 +102,11 @@ def _marker_scan_violations(
     return violations
 
 
-def test_agents_md_points_to_the_windows_smoke_ci_job() -> None:
-    assert "backend-windows-smoke" in AGENTS_MD.read_text(encoding="utf-8"), (
-        "AGENTS.md 应只保留 backend-windows-smoke 指针；测试文件清单由 ci.yml 单一维护"
+def test_ci_workflow_declares_windows_smoke_job() -> None:
+    ci = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))
+    smoke = (ci.get("jobs") or {}).get("backend-windows-smoke")
+    assert isinstance(smoke, dict) and smoke.get("steps"), (
+        "ci.yml 必须保留 jobs['backend-windows-smoke'] 且带 steps；测试文件清单由 ci.yml 单一维护"
     )
 
 

@@ -5,7 +5,7 @@ the deterministic text math stay separately readable. Nothing here touches the
 filesystem, the store or an API: callers pass bytes/text in and get stats or
 unified hunks out.
 
-Contract: ``docs/specs/workspace-files-changes-ui.md`` §5.1–5.3.
+Contract tests: ``backend/tests/test_changes.py``.
 """
 
 from __future__ import annotations

@@ -122,7 +122,7 @@ playwright-core，**一条命令跑一个动作**：
 ## 8. 性能基准复跑：workspace_files 枚举（S10）
 
 基准是一次性脚本，不入库；需要复跑时按本小节重搭。数值快照与结论见
-[`docs/specs/qianfan-runtime-simplification-plan.md`](../specs/qianfan-runtime-simplification-plan.md) §10.3，
+历史实施计划 §10.3（PR #340 / #349 已交付，spec 正文留 git 历史），
 本文件只留配方（retro C34）。
 
 - **树形与结构计数**：普通目录（plain）与 git 仓库各建 2k / 20k 文件；报告必须带结构计数

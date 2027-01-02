@@ -1,28 +1,10 @@
-"""Issue #104 —— SSE 发布点识别从 grep 升级为 AST 枚举。
+"""SSE 发布点与前端注册表的直接机械比对（后端 AST 路径，不解析说明文档表格）。
 
-``frontend/scripts/check-sse-event-registry.mjs`` 用三条正则认后端发布点
-（``self._publish("x", …)`` / ``….publish(task_id, "x", …)`` /
-``sse_format({"type": "x", …})``）。现役调用点全被这三种形状覆盖，但正则的失效模式是
-**静默**的：一种新写法（首实参含括号、跨行、带注释……）+ 同时漏写 §3.4 表 + 漏注册前端
-= 四个集合齐缺该类型，四处断言全绿——注册表漂了不报错，只是前端静默收不到（#92 的马甲）。
-
-本文件是第二条机械路径：解析 ``backend/`` 非测试码的**语法树**，把三种发布形状里的
-字符串字面量类型实参各归各位（不受括号、空白、换行、注释影响），断言该集合
-**等于** ``docs/architecture.md`` §3.4 表第一列。两条路径互为备份：.mjs 继续守前端 job
-（无 pytest 依赖、跑得快），pytest 这条另把同一份公共合同钉在离线回归里——后端发布点、
-前端 ``EVENT_TYPES`` / ``SSEventType`` / ``EVENT_LABELS``，以及 CI / pre-commit 的接线；
-任何一处被删或漂移，都不再依赖「另一个 job 恰好还绿」。
-
-口径边界（与 .mjs 一致）：
-
-* 权威源是 §3.4 表，本文不写计数；
-* 只枚举字符串字面量实参——类型经变量名传入的调用仍看不见，那种事件必须同时补进
-  §3.4 表（.mjs 文件头同一条告诫）；
-* ``backend/services/trace.py`` 的 ``{"type": "trace_end"}`` 由 ``TraceRecorder.close()``
-  直写 JSONL、不经 EventBus，属 trace 独有类型，**不进**发布点集合（第二测试钉住它）；
-* ``backend/tests/`` 不参与统计：#56 退役的三个类型只在测试里被断言「不许出现」，
-  只有非测试码真发的才算发布点。「不许有」由那些 ``isdisjoint`` 断言管，本文件只管
-  「不能少」，互不替代。
+``frontend/scripts/check-sse-event-registry.mjs`` 用正则认后端发布点；本文件解析
+``backend/`` 非测试码的语法树，枚举字符串字面量类型实参，直接断言它与前端
+``EVENT_TYPES`` / ``SSEventType`` / ``EVENT_LABELS`` 对齐，不依赖 Markdown 文档里的表。
+类型经变量名传入的发布会漏出字符串枚举——所以事件类型必须写字符串字面量。
+``trace_end`` 只直写 trace JSONL、不经 EventBus，只允许出现在 ``SSEventType`` 联合里。
 """
 
 from __future__ import annotations
@@ -38,7 +20,6 @@ from backend.tests.conftest import load_pre_commit_hook
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_DIR = REPO_ROOT / "backend"
-ARCH_DOC = REPO_ROOT / "docs" / "architecture.md"
 TRACE_MODULE = BACKEND_DIR / "services" / "trace.py"
 FRONTEND_USE_SSE = REPO_ROOT / "frontend" / "src" / "hooks" / "useSSE.ts"
 FRONTEND_TYPES = REPO_ROOT / "frontend" / "src" / "types" / "index.ts"
@@ -57,7 +38,6 @@ _PUBLISH_ARG_POSITION = {"_publish": 0, "publish": 1}
 # `sse_format`：首参是 dict 字面量，类型不在位置上、在 `"type"` 键上，走单独那条分支。
 _DICT_TYPE_CALLEE = "sse_format"
 
-_TABLE_ROW = re.compile(r"^\| `([a-z_]+)` \|", re.MULTILINE)
 
 
 def _backend_source_files() -> list[Path]:
@@ -127,17 +107,34 @@ def _publish_points() -> dict[str, list[str]]:
     return points
 
 
-def _architecture_table_types() -> list[str]:
-    """§3.4 事件表第一列（表区间：``### 3.4`` 到下一个 ``## 4.``，口径同 .mjs）。"""
-    text = ARCH_DOC.read_text(encoding="utf-8")
-    start = text.find("### 3.4")
-    end = text.find("\n## 4.", start) if start >= 0 else -1
-    if start < 0 or end < 0:
-        raise AssertionError("docs/architecture.md 里找不到 §3.4 的事件表区间——表被改名或挪走时，解析器要跟着动")
-    rows = _TABLE_ROW.findall(text[start:end])
-    if not rows:
-        raise AssertionError("docs/architecture.md §3.4 一行都没解析到——表格式变了同理要改解析器，不能让守卫空跑")
-    return rows
+def _assert_registries_aligned(
+    backend: set[str],
+    event_types: set[str],
+    trace_only: set[str],
+    union: set[str],
+    labels: set[str],
+) -> None:
+    assert backend, "后端一个 SSE 发布点都没枚举到——AST 解析器失效，不能让守卫空跑"
+    assert event_types, "EVENT_TYPES 一个成员都没解析到——前端订阅表被改名或清空"
+    assert backend == event_types, (
+        "后端发布点与前端 EVENT_TYPES 漂移："
+        f"后端有、前端没订阅 {sorted(backend - event_types)}；"
+        f"前端多出、后端无发布点 {sorted(event_types - backend)}"
+    )
+    assert trace_only == {"trace_end"}, (
+        f"trace.py 的直写类型面与本测试口径不符：{sorted(trace_only)}"
+        "——trace 独有类型必须显式、只能是不经 EventBus 的 trace_end"
+    )
+    assert union == event_types | trace_only, (
+        "SSEventType 联合必须恰好覆盖 EVENT_TYPES + trace 独有类型："
+        f"联合缺少 {sorted((event_types | trace_only) - union)}；"
+        f"联合多出 {sorted(union - (event_types | trace_only))}"
+    )
+    assert labels == event_types, (
+        "EVENT_LABELS 键集与 EVENT_TYPES 漂移："
+        f"缺标签 {sorted(event_types - labels)}（事件页会静默显示英文类型名）；"
+        f"多标签 {sorted(labels - event_types)}（订阅面上没有的类型）"
+    )
 
 
 def _trace_file_only_types() -> list[str]:
@@ -187,7 +184,7 @@ def _frontend_block_types(
 
 
 def _frontend_event_types() -> list[str]:
-    """``useSSE.ts`` 的 ``EVENT_TYPES`` 数组成员（与 .mjs 的断言 2 同口径）。"""
+    """``useSSE.ts`` 的 ``EVENT_TYPES`` 数组成员（与 .mjs 的断言 1 同口径）。"""
     return _frontend_block_types(
         FRONTEND_USE_SSE,
         _EVENT_TYPES_BLOCK,
@@ -197,7 +194,7 @@ def _frontend_event_types() -> list[str]:
 
 
 def _frontend_union_types() -> list[str]:
-    """``types/index.ts`` 的 ``SSEventType`` 联合成员（与 .mjs 的断言 3 同口径）。"""
+    """``types/index.ts`` 的 ``SSEventType`` 联合成员（与 .mjs 的断言 2 同口径）。"""
     return _frontend_block_types(
         FRONTEND_TYPES,
         _SSEVENT_TYPE_UNION_BLOCK,
@@ -207,7 +204,7 @@ def _frontend_union_types() -> list[str]:
 
 
 def _frontend_event_labels() -> list[str]:
-    """``eventLabels.ts`` 的 ``EVENT_LABELS`` 键集（与 .mjs 的断言 4 同口径）。"""
+    """``eventLabels.ts`` 的 ``EVENT_LABELS`` 键集（与 .mjs 的断言 3 同口径）。"""
     return _frontend_block_types(
         FRONTEND_EVENT_LABELS,
         _EVENT_LABELS_BLOCK,
@@ -216,35 +213,27 @@ def _frontend_event_labels() -> list[str]:
     )
 
 
-def test_backend_publish_points_match_architecture_table() -> None:
-    """AST 枚举的后端发布点集合 == §3.4 表第一列（一条都不许多、也不许少）。"""
-    points = _publish_points()
-    table = _unique_items("§3.4 表", _architecture_table_types())
-
-    unlisted = sorted(set(points) - table)  # 后端在发、表里没登记
-    unfired = sorted(table - set(points))  # 表里列了、后端没有发布点
-
-    assert not unlisted, (
-        "后端有发布点但 §3.4 表没有这一行："
-        + "；".join(f"{t}（{points[t][0]}）" for t in unlisted)
-        + "——补表，并按 #92 同步前端两处注册表"
+def test_registry_alignment_guard_rejects_drift() -> None:
+    good: tuple[set[str], ...] = ({"a"}, {"a"}, {"trace_end"}, {"a", "trace_end"}, {"a"})
+    _assert_registries_aligned(*good)
+    bad_cases = (
+        ({"a", "b"}, {"a"}, {"trace_end"}, {"a", "trace_end"}, {"a"}),
+        ({"a"}, {"a", "b"}, {"trace_end"}, {"a", "b", "trace_end"}, {"a", "b"}),
+        ({"a"}, {"a"}, {"trace_end"}, {"a"}, {"a"}),
+        ({"a"}, {"a"}, {"trace_end"}, {"a", "trace_end"}, {"a", "ghost"}),
     )
-    assert not unfired, (
-        "§3.4 表列了但后端无发布点的类型：" + ", ".join(unfired) + "——删表行（表以真实发布点为准）"
-    )
+    for args in bad_cases:
+        with pytest.raises(AssertionError):
+            _assert_registries_aligned(*args)
 
 
 def test_trace_only_types_are_not_publish_points() -> None:
-    """trace 独有类型（现役 ``trace_end``）不进发布点集合，口径同 .mjs 断言 3。
-
-    两边都钉：``trace.py`` 里那条直写 JSONL 的 dict 字面量确实还在（哪天它改走
-    EventBus，第二个断言就红，提醒补 §3.4 表与前端注册表）。
-    """
+    """trace 独有类型（``trace_end``）留在 trace JSONL，不进 EventBus 发布点或订阅表。"""
     trace_only = _unique_items("trace 文件独有类型", _trace_file_only_types())
     assert trace_only == {"trace_end"}, f"trace.py 的直写类型面与本测试口径不符：{sorted(trace_only)}"
     assert not (trace_only & set(_publish_points())), (
         f"trace 独有类型出现在 EventBus 发布点里：{sorted(trace_only & set(_publish_points()))}"
-        "——它已不再是只写 JSONL 的那条，须同步 §3.4 表"
+        "——它已不再是只写 JSONL 的那条，须同步前端订阅表"
     )
 
 
@@ -256,27 +245,7 @@ def test_frontend_registries_match_backend_publish_points() -> None:
     union = _unique_items("SSEventType 联合", _frontend_union_types())
     labels = _unique_items("EVENT_LABELS", _frontend_event_labels())
 
-    assert backend, "后端一个 SSE 发布点都没枚举到——AST 解析器失效，不能让守卫空跑"
-    assert event_types, "EVENT_TYPES 一个成员都没解析到——前端订阅表被改名或清空"
-    assert backend == event_types, (
-        "后端发布点与前端 EVENT_TYPES 漂移："
-        f"后端有、前端没订阅 {sorted(backend - event_types)}；"
-        f"前端多出、后端无发布点 {sorted(event_types - backend)}"
-    )
-    assert trace_only == {"trace_end"}, (
-        f"trace.py 的直写类型面与本测试口径不符：{sorted(trace_only)}"
-        "——trace 独有类型必须显式、只能是不经 EventBus 的 trace_end"
-    )
-    assert union == event_types | trace_only, (
-        "SSEventType 联合必须恰好覆盖 EVENT_TYPES + trace 独有类型："
-        f"联合缺少 {sorted((event_types | trace_only) - union)}；"
-        f"联合多出 {sorted(union - (event_types | trace_only))}"
-    )
-    assert labels == event_types, (
-        "EVENT_LABELS 键集与 EVENT_TYPES 漂移："
-        f"缺标签 {sorted(event_types - labels)}（事件页会静默显示英文类型名）；"
-        f"多标签 {sorted(labels - event_types)}（订阅面上没有的类型）"
-    )
+    _assert_registries_aligned(backend, event_types, trace_only, union, labels)
 
 
 def test_unique_items_rejects_duplicate_entries() -> None:
@@ -307,6 +276,8 @@ def test_sse_event_gate_is_wired_into_ci_and_pre_commit() -> None:
         "frontend/src/hooks/useSSE.ts",
         "frontend/src/types/index.ts",
         "frontend/src/lib/eventLabels.ts",
-        "docs/architecture.md",
     ):
         assert pattern.search(rel), f"sse-event-gate 的 files 正则没覆盖 {rel}"
+    assert not pattern.search("docs/architecture.md"), (
+        "sse-event-gate 不应再把 docs/architecture.md 绑进 SSE 守卫（文档不是事件源）"
+    )

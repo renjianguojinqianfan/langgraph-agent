@@ -1,11 +1,11 @@
-"""Skills runtime: the ``load_skill`` tool (P1-A, spec ``docs/specs/p1-a-skills-runtime.md``).
+"""Skills runtime: the ``load_skill`` tool.
 
 The injection layer (P1-A′) puts a ``name`` + ``description`` catalogue of the
 available skills into the system prompt; this tool is the other half of
 progressive disclosure — the model fetches a skill's full ``SKILL.md`` text on
 demand, as an ordinary tool result (never into the system prompt).
 
-Resolution rules (spec §三):
+Resolution rules:
 
 * Names come from the frontmatter ``name`` — exactly what the catalogue shows.
   The requested string is compared for equality only and never takes part in

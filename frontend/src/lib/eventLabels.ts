@@ -2,7 +2,7 @@ import type { SSEventType } from "../types";
 
 /**
  * SSE 流上会出现的类型：联合里唯一不进流的是 `trace_end`（只写 trace JSONL、
- * 不经 EventBus，见 `docs/architecture.md` §3.4「唯一不对称」）。
+ * 不经 EventBus；集合对齐由 `npm run check:sse` 与 `test_sse_publish_ast.py` 守卫）。
  */
 export type SseDeliveredType = Exclude<SSEventType, "trace_end">;
 

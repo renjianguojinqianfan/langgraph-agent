@@ -8,8 +8,8 @@
 # mypy versions live only in requirements-dev.txt. Worktrees must provide their
 # own .venv314 or run equivalent gates from the main checkout.
 #
-# Doc-link, straight-quote and no-machine-path hooks cover tracked Markdown;
-# architecture.md also triggers SSE and CI. Pure docs changes have a docs CI job.
+# Doc-link, straight-quote and no-machine-path hooks cover tracked Markdown.
+# Pure docs changes run docs.yml; the SSE gate compares code and registries.
 #
 # Escape hatches: SKIP=<hook-id> skips one hook; --no-verify skips all. Always
 # record the reason in the PR or commit message and run equivalent checks by hand.
@@ -67,7 +67,7 @@ repos:
         name: SSE 事件词汇表四址对齐（#92 的机械门；npm 包装在 git-bash 不可靠，直调同一脚本）
         entry: node frontend/scripts/check-sse-event-registry.mjs
         language: system
-        files: ^(backend/.*\.py|frontend/src/hooks/useSSE\.ts|frontend/src/types/index\.ts|frontend/src/lib/eventLabels\.ts|docs/architecture\.md)$
+        files: ^(backend/.*\.py|frontend/src/hooks/useSSE\.ts|frontend/src/types/index\.ts|frontend/src/lib/eventLabels\.ts)$
         pass_filenames: false
 
       # frontend/scripts/*.mjs 是纯 JS，不在 tsc 项目面（tsconfig 不改），故不纳入。

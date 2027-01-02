@@ -1,6 +1,6 @@
 """#343/#400: per-round write/edit/shell change capture, storage and review API.
 
-The contract is ``docs/specs/workspace-files-changes-ui.md`` §5.1–5.3. These
+Contract tests for per-round change capture. These
 tests exercise the real tool path (``AgentRuntime.tool_node`` through a
 scripted mock LLM) plus the store seam directly for round-end behaviour and
 the caps, and the HTTP faces of both read-only endpoints.

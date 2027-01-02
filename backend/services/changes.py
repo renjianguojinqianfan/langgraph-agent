@@ -1,6 +1,6 @@
 """Round changes: capture ``write`` / ``edit`` and ``shell`` calls (#343, #400).
 
-Contract: ``docs/specs/workspace-files-changes-ui.md`` §5.1–5.3.
+Contract tests: ``backend/tests/test_changes.py``.
 
 Capture is a hook around a tool execution, not a change to the tool:
 

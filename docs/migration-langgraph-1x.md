@@ -2,7 +2,7 @@
 
 > 状态：**已完成**（迁移已落地；`langgraph>=1.2,<1.3`，1.x 特性采用 `durability="sync"`）。§2 存储守卫与 §5 durability 仍是现役参考（`AGENTS.md` 任务路由）；其余为 2026-09 的实测与闸门记录，脚本名 / 计数以当时为准（§6 的 `scripts/live_e2e.py` 与 `guard-protected-files` CI 守卫此后已删除，现役验收口径见 `AGENTS.md`「真实模型验证」）。
 
-> Issue #7 / spec `docs/specs/langgraph-1x-migration.md` 的 Phase 1 评估档。
+> Issue #7 的 Phase 1 迁移记录（原实施 spec 已交付删除，全文见 git 历史）。
 > 本文只记**实测结果**与由它推出的决策；未实测的猜测一律标注为推测。
 > 复现环境：Python 3.11.15（`.venv311`），Windows / Ubuntu(CI) 双跑。
 > 〔2026-11-14 补注（#324）：仓库解释器已迁 `.venv314`（Python 3.14）；本文的 `.venv311` / 3.11.15 是 2026-09 迁移时的快照，按「补注不改写」保留。§2 存储守卫与 §5 durability 的现役口径不变。〕

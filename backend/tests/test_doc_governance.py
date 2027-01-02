@@ -38,6 +38,9 @@ def _frontmatter_status(text: str) -> str | None:
     return match.group(1) if match else None
 
 
+RESERVED_ADR_NUMBERS = frozenset({3, 4, 5, 6, 7})
+
+
 def check_adr_filenames(filenames: list[str]) -> list[str]:
     """Names must be ADR-shaped and unique; deleted numbers stay unused gaps."""
     issues: list[str] = []
@@ -50,6 +53,11 @@ def check_adr_filenames(filenames: list[str]) -> list[str]:
             numbers.append(int(match.group(1)))
     if len(numbers) != len(set(numbers)):
         issues.append("docs/adr/: ADR 编号重复；每个编号只保留一个文件")
+    reused = sorted(RESERVED_ADR_NUMBERS & set(numbers))
+    if reused:
+        issues.append(
+            f"docs/adr/: 编号 {reused} 属已删除退役 ADR 的保留空号，永不复用；新篇取历史最大编号 + 1"
+        )
     return issues
 
 
@@ -137,9 +145,12 @@ def check_spec_status_heads(specs: Mapping[str, str]) -> list[str]:
         head = "\n".join(text.splitlines()[:12])
         if not _SPEC_STATUS.search(head):
             issues.append(
-                f"docs/specs/{name}: 前 12 行须含引用块状态行（如 > 状态：已交付/进行中/草案、> 退役提示）；请在标题下补状态头"
+                f"docs/specs/{name}: 前 12 行须含规范引用块状态头（> 状态：… 或生命周期提示）"
             )
     return issues
+
+
+_EXPECTED_CI_PATHS = ["**", "!docs/**", "!*.md"]
 
 
 def check_ci_trigger_paths(triggers: Mapping[str, Any]) -> list[str]:
@@ -150,12 +161,9 @@ def check_ci_trigger_paths(triggers: Mapping[str, Any]) -> list[str]:
     issues: list[str] = []
     if push != pull:
         issues.append(".github/workflows/ci.yml: on.push.paths 与 on.pull_request.paths 必须逐项相等；请同步两侧")
-    for required in ("**", "!docs/**", "docs/architecture.md"):
-        if required not in push:
-            issues.append(f".github/workflows/ci.yml: on.push.paths 缺 {required!r}；请保留架构文档的 CI 例外")
-    if not issues and not (push.index("**") < push.index("!docs/**") < push.index("docs/architecture.md")):
+    if push != _EXPECTED_CI_PATHS:
         issues.append(
-            ".github/workflows/ci.yml: paths 顺序敏感，须满足 ** 在 !docs/** 之前、docs/architecture.md 在其之后收回"
+            f".github/workflows/ci.yml: paths 必须精确为 {_EXPECTED_CI_PATHS}（纯文档走 docs.yml，不开 architecture.md 主 CI 例外）"
         )
     return issues
 
@@ -185,13 +193,67 @@ def test_real_governed_markdown_filenames_are_kebab_case() -> None:
     assert check_markdown_filenames(names) == []
 
 
-def test_real_specs_have_status_heads() -> None:
+_LIVE_SPEC_DONE_PREFIXES = ("已交付", "已完成", "已退役", "已作废")
+
+
+def _live_status_head_is_done(line: str) -> bool:
+    if "退役提示" in line or re.match(r"^>\s*\*\*(?:已退役|已作废)", line):
+        return True
+    match = re.search(r"状态[：:]\s*\**\s*(.+)", line)
+    if not match:
+        return False
+    value = re.split(r"[（(，,。]", match.group(1), maxsplit=1)[0].strip()
+    return value.startswith(_LIVE_SPEC_DONE_PREFIXES)
+
+
+def check_live_specs_only(specs: Mapping[str, str]) -> list[str]:
+    issues = check_spec_status_heads(specs)
+    for name, text in specs.items():
+        head_lines = text.splitlines()[:12]
+        if any(_live_status_head_is_done(line) for line in head_lines if line.startswith(">")):
+            issues.append(
+                f"docs/specs/{name}: docs/specs 只放未交付的活 spec；已交付/退役 spec 删除正文留 git 历史"
+            )
+    return issues
+
+
+def test_real_specs_hold_only_live_designs() -> None:
     specs = {path.name: path.read_text(encoding="utf-8") for path in (REPO_ROOT / "docs/specs").glob("*.md")}
-    assert specs, "docs/specs/ 没有匹配文件，检查面可能失效"
-    assert check_spec_status_heads(specs) == []
+    assert check_live_specs_only(specs) == []
 
 
-def test_real_ci_trigger_paths_match_and_keep_architecture_exception() -> None:
+def test_live_spec_guard_rejects_delivered_or_retired_specs() -> None:
+    for bad_head in (
+        "> 状态：**已交付**",
+        "> 状态：**已完成**",
+        "> 状态：已退役",
+        "> 退役提示：旧方案作废",
+        "> 状态：已作废",
+    ):
+        sample = f"# Title\n\n{bad_head}\n"
+        assert check_live_specs_only({"old.md": sample})
+    for good_head in ("> 状态：未开工", "> 状态：草案", "> 状态：进行中"):
+        sample = f"# Title\n\n{good_head}\n"
+        assert check_live_specs_only({"live.md": sample}) == []
+    assert check_live_specs_only({"missing-head.md": "# Title\n\n正文无状态头\n"})
+
+
+def test_live_spec_guard_allows_dependency_mentions_and_catches_retired_forms() -> None:
+    for good in (
+        "# T\n\n> 状态：草案（前置鉴权模块已交付）\n",
+        "# T\n\n> 状态：草案\n> 本方案基于已完成的鉴权模块扩展\n",
+        "# T\n\n> 状态：进行中（设计已完成，开发中）\n",
+    ):
+        assert check_live_specs_only({"live.md": good}) == []
+    for bad in (
+        "# T\n\n> **2026-10-20 退役提示**：旧方案\n",
+        "# T\n\n> **已退役（2026-10-20）**：方案\n",
+        "# T\n\n> 状态：已交付（2026-11-20）\n",
+    ):
+        assert check_live_specs_only({"old.md": bad})
+
+
+def test_real_ci_trigger_paths_match_and_exclude_docs() -> None:
     assert check_ci_trigger_paths(_real_ci_triggers()) == []
 
 
@@ -219,8 +281,105 @@ def test_bad_adr_filename_samples_fail(filenames: list[str]) -> None:
     assert all("docs/adr/" in issue for issue in issues)
 
 
-def test_adr_deleted_number_gap_sample_passes() -> None:
-    assert check_adr_filenames(["0001-valid.md", "0003-gap.md"]) == []
+def test_adr_non_reserved_number_gap_sample_passes() -> None:
+    assert check_adr_filenames(["0001-valid.md", "0008-gap.md"]) == []
+
+
+def test_adr_deleted_numbers_cannot_be_reused() -> None:
+    for number in (3, 4, 5, 6, 7):
+        issues = check_adr_filenames(["0001-valid.md", f"{number:04d}-reused.md"])
+        assert issues and any("永不复用" in issue for issue in issues)
+
+
+def _frontmatter_mapping(text: str) -> Mapping[str, Any]:
+    parts = text.split("---", 2)
+    if len(parts) != 3:
+        return {}
+    try:
+        data = yaml.safe_load(parts[1])
+    except yaml.YAMLError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def check_adr_relations(frontmatters: Mapping[str, str]) -> list[str]:
+    issues: list[str] = []
+    parsed: dict[str, tuple[set[str], set[str]]] = {}
+    for name, text in frontmatters.items():
+        match = _ADR.fullmatch(name)
+        if not match:
+            continue
+        num = match.group(1)
+        data = _frontmatter_mapping(text)
+        raw_amends = data.get("amends")
+        raw_amended_by = data.get("amended_by")
+        if not isinstance(raw_amends, list) or not isinstance(raw_amended_by, list):
+            issues.append(f"docs/adr/{name}: front matter 必须有 amends / amended_by 列表（空关系写 []）")
+            continue
+        valid = True
+        for field, values in (("amends", raw_amends), ("amended_by", raw_amended_by)):
+            for value in values:
+                if not isinstance(value, str) or not re.fullmatch(r"\d{4}", value):
+                    issues.append(f"docs/adr/{name}: {field} 成员 {value!r} 必须是加引号的四位编号字符串")
+                    valid = False
+            if all(isinstance(v, str) for v in values) and len(values) != len(set(values)):
+                issues.append(f"docs/adr/{name}: {field} 有重复编号")
+                valid = False
+        if valid:
+            amends_set = set(raw_amends)
+            amended_set = set(raw_amended_by)
+            if num in amends_set or num in amended_set:
+                issues.append(f"docs/adr/{name}: amends/amended_by 不得引用自身编号 {num}")
+            parsed[num] = (amends_set, amended_set)
+    existing_nums = {m.group(1) for name in frontmatters if (m := _ADR.fullmatch(name))}
+    for num, (amends_set, amended_set) in parsed.items():
+        for target in sorted(amends_set - existing_nums):
+            issues.append(f"docs/adr/{num}: amends 指向不存在的 ADR 编号 {target}")
+        for target in sorted(amended_set - existing_nums):
+            issues.append(f"docs/adr/{num}: amended_by 指向不存在的 ADR 编号 {target}")
+        for target in sorted(amends_set & set(parsed)):
+            if num not in parsed[target][1]:
+                issues.append(f"docs/adr/{num}: amends {target}，但 {target} 的 amended_by 未回指 {num}（补双向关系）")
+        for target in sorted(amended_set & set(parsed)):
+            if num not in parsed[target][0]:
+                issues.append(f"docs/adr/{num}: amended_by {target}，但 {target} 的 amends 未回指 {num}（补双向关系）")
+    return issues
+
+
+def test_real_adr_relations_are_reciprocal_and_exist() -> None:
+    assert check_adr_relations(_real_adr_frontmatters()) == []
+
+
+def test_adr_relation_guard_rejects_bad_relations() -> None:
+    def fm(amends: str, amended_by: str) -> str:
+        return f"---\nstatus: accepted\namends: {amends}\namended_by: {amended_by}\n---\n"
+
+    good = {
+        "0008-a.md": fm("[]", '["0010"]'),
+        "0010-b.md": fm('["0008"]', "[]"),
+    }
+    assert check_adr_relations(good) == []
+    bad_samples = [
+        {"0008-a.md": fm('["0010"]', "[]"), "0010-b.md": fm("[]", "[]")},
+        {"0008-a.md": fm('["9999"]', "[]")},
+        {"0008-a.md": "---\nstatus: accepted\n---\n"},
+        {"0008-a.md": fm('["0008"]', "[]")},
+        {"0008-a.md": fm('[0010]', "[]"), "0010-b.md": fm("[]", '[0008]')},
+    ]
+    for sample in bad_samples:
+        assert check_adr_relations(sample), sample
+
+
+def test_adr_relation_guard_diagnostics_distinguish_invalid_from_missing() -> None:
+    def fm(amends: str, amended_by: str) -> str:
+        return f"---\nstatus: accepted\namends: {amends}\namended_by: {amended_by}\n---\n"
+
+    issues = check_adr_relations({"0008-a.md": fm('["0014"]', "[]"), "0014-b.md": fm("[14]", "[]")})
+    assert issues
+    assert not any("0014" in issue and "不存在" in issue for issue in issues)
+
+    broken_yaml = check_adr_relations({"0008-a.md": "---\nstatus: [broken\n---\n"})
+    assert broken_yaml and any("0008-a.md" in issue for issue in broken_yaml)
 
 
 def test_adr_status_mismatch_sample_fails() -> None:
@@ -261,19 +420,22 @@ def test_existing_spec_grilling_decision_phrase_is_accepted() -> None:
     assert check_spec_status_heads({"example.md": "# Title\n\n> 目标已由本次 grilling 确认\n"}) == []
 
 
-def test_ci_trigger_drift_and_missing_exception_fail() -> None:
+def test_ci_trigger_drift_and_wrong_paths_fail() -> None:
     issues = check_ci_trigger_paths(
         {"push": {"paths": ["**"]}, "pull_request": {"paths": ["**", "!docs/**"]}}
     )
     assert any("sync" in issue or "相等" in issue for issue in issues)
-    assert any("docs/architecture.md" in issue for issue in issues)
+    assert check_ci_trigger_paths(
+        {"push": {"paths": ["**"]}, "pull_request": {"paths": ["**"]}}
+    )
 
 
 def test_ci_trigger_paths_removed_or_misordered_fails() -> None:
     none_paths = {"push": {"paths": None}, "pull_request": {"paths": None}}
     assert check_ci_trigger_paths(none_paths)
     for bad in (
-        ["!docs/**", "**", "docs/architecture.md"],
-        ["**", "docs/architecture.md", "!docs/**"],
+        ["!docs/**", "**", "!*.md"],
+        ["**", "!docs/**"],
+        ["**", "!docs/**", "!*.md", "docs/architecture.md"],
     ):
         assert check_ci_trigger_paths({"push": {"paths": bad}, "pull_request": {"paths": bad}})
