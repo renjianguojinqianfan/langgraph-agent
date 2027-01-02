@@ -59,7 +59,7 @@ ADR 状态与退役 / 替代关系以文首状态总表为准。与 `AGENTS.md`�
 
 | 类型 | 去处 | 命名 |
 |---|---|---|
-| 决策记录（定位 / 选型 / 已定居判断）| `docs/adr/` | `NNNN-英文-kebab-case.md`（4 位递增编号；已删除空号永不复用，新篇取历史最大编号 + 1，当前自 0014 起）|
+| 决策记录（定位 / 选型 / 已定居判断）| `docs/adr/` | `NNNN-英文-kebab-case.md`（4 位递增编号，新篇取历史最大编号 + 1；`0003`–`0007` 保留空号不复用，由 `test_doc_governance.py` 机械拦截）|
 | spec / 实施方案 / 任务计划 | `docs/specs/` | `英文-kebab-case.md` |
 | 调研 / 对标 / 路线图 / 迁移评估 | `docs/` 根（过时后移入 `docs/archive/`）| 英文-kebab-case |
 | 设计基线（UI / 交互 / 组件规则） | `docs/` 根 | 英文-kebab-case |

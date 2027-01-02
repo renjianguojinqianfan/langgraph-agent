@@ -38,6 +38,9 @@ def _frontmatter_status(text: str) -> str | None:
     return match.group(1) if match else None
 
 
+RESERVED_ADR_NUMBERS = frozenset({3, 4, 5, 6, 7})
+
+
 def check_adr_filenames(filenames: list[str]) -> list[str]:
     """Names must be ADR-shaped and unique; deleted numbers stay unused gaps."""
     issues: list[str] = []
@@ -50,6 +53,11 @@ def check_adr_filenames(filenames: list[str]) -> list[str]:
             numbers.append(int(match.group(1)))
     if len(numbers) != len(set(numbers)):
         issues.append("docs/adr/: ADR 编号重复；每个编号只保留一个文件")
+    reused = sorted(RESERVED_ADR_NUMBERS & set(numbers))
+    if reused:
+        issues.append(
+            f"docs/adr/: 编号 {reused} 属已删除退役 ADR 的保留空号，永不复用；新篇取历史最大编号 + 1"
+        )
     return issues
 
 
@@ -219,8 +227,14 @@ def test_bad_adr_filename_samples_fail(filenames: list[str]) -> None:
     assert all("docs/adr/" in issue for issue in issues)
 
 
-def test_adr_deleted_number_gap_sample_passes() -> None:
-    assert check_adr_filenames(["0001-valid.md", "0003-gap.md"]) == []
+def test_adr_non_reserved_number_gap_sample_passes() -> None:
+    assert check_adr_filenames(["0001-valid.md", "0008-gap.md"]) == []
+
+
+def test_adr_deleted_numbers_cannot_be_reused() -> None:
+    for number in (3, 4, 5, 6, 7):
+        issues = check_adr_filenames(["0001-valid.md", f"{number:04d}-reused.md"])
+        assert issues and any("永不复用" in issue for issue in issues)
 
 
 def test_adr_status_mismatch_sample_fails() -> None:
