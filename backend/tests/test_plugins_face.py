@@ -10,7 +10,7 @@ from __future__ import annotations
 import builtins
 import json
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -20,13 +20,11 @@ from backend.core.agent.state import AgentState
 from backend.core.agent.subagent import EXECUTE_TIER, resolve_tool_face
 from backend.core.capability_packages import resolve_packages
 from backend.core.llm.client import MockLLMClient
-from backend.core.tools.base import BaseTool, ToolResult
 from backend.services.plugins_store import (
     PluginsConfigError,
     plugins_path,
     save_plugins_config,
 )
-from backend.services.task_manager import TaskManager
 from backend.tests.conftest import make_manager, make_settings
 
 FILES = {"read", "write", "edit", "ls", "glob", "grep"}
@@ -51,50 +49,36 @@ def _write_raw(settings, payload: object) -> Path:
     return path
 
 
-def _manager(tmp_path, preset, overrides, **settings_kw):
+def _manager(tmp_path, preset, overrides, *, llm=None, **settings_kw):
     settings = _settings_with_file(tmp_path, preset, overrides, **settings_kw)
-    return make_manager(settings), settings
+    return make_manager(settings, llm), settings
 
 
-def _names(tm) -> set:
-    return {tool.name for tool in tm._tools}
+def _names(tm) -> set[str]:
+    return {tool.name for tool in tm.tool_face}
 
 
-def _schema_names(tm) -> set:
-    return {schema["function"]["name"] for schema in tm._tool_schemas}
+class _RecordingLLM(MockLLMClient):
+    """Record the function-calling boundary, not the manager's schema cache."""
+
+    def __init__(self) -> None:
+        super().__init__(final_answer="ok")
+        self.received_tools: list[list[dict[str, Any]]] = []
+
+    def _complete(self, messages, tools=None, *, session_id="", **kwargs):
+        self.received_tools.append(list(tools or []))
+        return super()._complete(messages, tools, session_id=session_id, **kwargs)
 
 
-def _runtime(tm) -> AgentRuntime:
+def _runtime(tm, llm=None) -> AgentRuntime:
     return AgentRuntime(
         task_id="t-p43",
         task_manager=tm,
-        llm=MockLLMClient(),
-        tools=list(tm._tools),
-        tool_schemas=tm._tool_schemas,
+        llm=llm or MockLLMClient(),
+        tools=list(tm.tool_face),
+        tool_schemas=[tool.to_openai_schema() for tool in tm.tool_face],
         packages=tm.packages,
         injection_fragments=tm.injection_fragments,
-    )
-
-
-def _call_state(tool_name: str, tool_input: dict) -> AgentState:
-    return cast(
-        AgentState,
-        {
-            "step_index": 1,
-            "steps": [
-                {"index": 1, "thought": "", "tool_calls": [], "status": "running"}
-            ],
-            "_current_tool_calls": [
-                {
-                    "id": "c1",
-                    "tool_name": tool_name,
-                    "input": tool_input,
-                    "output": None,
-                    "status": "pending",
-                    "error": "",
-                }
-            ],
-        },
     )
 
 
@@ -153,10 +137,17 @@ FACE_CASES = [
 
 @pytest.mark.parametrize("preset,overrides,expected", FACE_CASES)
 def test_file_config_face_snapshot(tmp_path, preset, overrides, expected):
-    tm, _settings = _manager(tmp_path, preset, overrides)
+    llm = _RecordingLLM()
+    tm, _settings = _manager(tmp_path, preset, overrides, llm=llm)
     assert _names(tm) == expected
-    assert _schema_names(tm) == expected  # names, never counts
     assert tm.packages == resolve_packages(preset, overrides)
+
+    # Production TaskManager -> runtime -> LLM boundary sends the closed schema face.
+    task_id = tm.create_task(title="face", user_input="hi")
+    assert tm.wait_for_idle(timeout=15.0)
+    assert tm.get_task(task_id).status.value == "INTERRUPTED"
+    assert llm.received_tools, "real task round must call the LLM"
+    assert {s["function"]["name"] for s in llm.received_tools[0]} == expected
 
 
 def test_file_config_unknown_preset_errors_with_path_and_fix(tmp_path):
@@ -185,18 +176,28 @@ def test_file_config_unknown_override_errors_with_package_and_fix(tmp_path):
 def test_file_config_files_off_schema_and_dispatch(tmp_path):
     tm, _settings = _manager(tmp_path, "full", {"files": False})
     assert _names(tm) == {"shell", "load_skill", "web_search", "spawn_subagent"}
-    assert _schema_names(tm) == _names(tm)
     assert FILES.isdisjoint(_names(tm))
 
-    runtime = _runtime(tm)
     target = tmp_path / "must-not-exist.txt"
-    state = _call_state("write", {"path": str(target), "content": "nope"})
+    llm = MockLLMClient(
+        tool_calls=[
+            {"id": "c1", "name": "write", "arguments": {"path": str(target), "content": "nope"}}
+        ]
+    )
+    runtime = _runtime(tm, llm)
+    state = cast(AgentState, {"messages": [{"role": "user", "content": "hi"}]})
+    runtime.agent(state)
     runtime.tool_node(state)
-    rec = state["_current_tool_calls"][0]
+    results = [
+        event["data"] for event in tm.event_bus.replay(runtime.task_id)
+        if event["type"] == "tool_result"
+    ]
     # Layer 2: a hallucinated name still reaches tool_node and is refused with
     # no side effect (the schema layer above already lacks it).
-    assert rec["status"] == "failed"
-    assert "unknown tool: write" in rec["error"]
+    assert len(results) == 1
+    assert results[0]["tool_name"] == "write"
+    assert results[0]["status"] == "failed"
+    assert "unknown tool: write" in results[0]["error"]
     assert not target.exists()
 
 
@@ -207,7 +208,6 @@ def test_file_config_skills_off_schema_and_injection(tmp_path):
     _write_injection_fixtures(settings)
     tm = make_manager(settings)
     assert "load_skill" not in _names(tm)
-    assert "load_skill" not in _schema_names(tm)
 
     runtime = _runtime(tm)
     state = cast(
@@ -221,12 +221,10 @@ def test_file_config_skills_off_schema_and_injection(tmp_path):
 
 def test_file_config_subagent_off_face_and_executor(tmp_path):
     tm, _settings = _manager(tmp_path, "full", {"subagent": False})
-    assert tm._subagent is None
     assert "spawn_subagent" not in _names(tm)
-    assert "spawn_subagent" not in _schema_names(tm)
     # Actual sub-agent face = fixed tier ∩ enabled packages (tier unchanged).
     assert {
-        tool.name for tool in resolve_tool_face(list(tm._tools), EXECUTE_TIER)
+        tool.name for tool in resolve_tool_face(list(tm.tool_face), EXECUTE_TIER)
     } == {
         "read",
         "write",
@@ -238,12 +236,23 @@ def test_file_config_subagent_off_face_and_executor(tmp_path):
         "web_search",
     }
 
-    runtime = _runtime(tm)
-    state = _call_state("spawn_subagent", {"name": "x", "instruction": "y"})
+    llm = MockLLMClient(
+        tool_calls=[
+            {"id": "c1", "name": "spawn_subagent", "arguments": {"name": "x", "instruction": "y"}}
+        ]
+    )
+    runtime = _runtime(tm, llm)
+    state = cast(AgentState, {"messages": [{"role": "user", "content": "hi"}]})
+    runtime.agent(state)
     runtime.tool_node(state)
-    rec = state["_current_tool_calls"][0]
-    assert rec["status"] == "failed"
-    assert "unknown tool: spawn_subagent" in rec["error"]
+    results = [
+        event["data"] for event in tm.event_bus.replay(runtime.task_id)
+        if event["type"] == "tool_result"
+    ]
+    assert len(results) == 1
+    assert results[0]["tool_name"] == "spawn_subagent"
+    assert results[0]["status"] == "failed"
+    assert "unknown tool: spawn_subagent" in results[0]["error"]
     assert not state.get("subtasks")
 
 
@@ -324,6 +333,10 @@ def test_mcp_on_does_trigger_the_guarded_lazy_import_positive_control(
 def test_dynamic_name_colliding_with_disabled_builtin_is_reported(
     tmp_path, monkeypatch
 ):
+    import backend.core.mcp.client as mcp_client
+    import backend.core.tools.mcp_tool as mcp_tool
+    from backend.core.tools.base import BaseTool, ToolResult
+
     class _DynamicWrite(BaseTool):
         name = "write"
         description = "dynamic MCP tool that happens to be called write"
@@ -332,14 +345,32 @@ def test_dynamic_name_colliding_with_disabled_builtin_is_reported(
         def run(self, **kwargs) -> ToolResult:
             return ToolResult(success=True, data="ok")
 
-    def fake_load(self, settings):
-        self._tools.append(_DynamicWrite(settings))
+    class _DynamicMcpManager:
+        def __init__(self, settings):
+            self.settings = settings
 
-    monkeypatch.setattr(TaskManager, "_load_mcp_tools", fake_load)
-    tm, _settings = _manager(tmp_path, "full", {"files": False})
+        def connect_all(self):
+            return [
+                {
+                    "server": "dynamic",
+                    "name": "write",
+                    "description": "dynamic MCP tool that happens to be called write",
+                    "input_schema": {},
+                }
+            ]
+
+        def cleanup(self):
+            return None
+
+    monkeypatch.setattr(mcp_client, "McpClientManager", _DynamicMcpManager)
+    # Real loaders sanitise MCP names; inject the colliding custom tool at the
+    # MCP tool factory boundary while exercising the actual mount path.
+    monkeypatch.setattr(
+        mcp_tool, "McpTool", lambda **kwargs: _DynamicWrite(kwargs["settings"])
+    )
+    tm, _settings = _manager(tmp_path, "full", {"files": False}, mcp_enabled=True)
 
     # files is off, but the dynamically mounted name is a real tool on the face:
     # active.tools must report it instead of losing it to package ownership.
-    assert "write" in {tool.name for tool in tm._tools}
+    assert "write" in _names(tm)
     assert "write" in tm.assembled_tool_names
-    assert "write" in _schema_names(tm)

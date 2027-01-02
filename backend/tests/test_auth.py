@@ -196,12 +196,17 @@ def test_verify_rejects_tampered_token():
     assert issuer.verify(tampered) is False
 
 
-def test_verify_rejects_expired_token():
+def test_verify_rejects_expired_token(monkeypatch):
+    from types import SimpleNamespace
+
     issuer = TokenIssuer("secret", ttl_sec=86400)
+    real_now = time.time()
     token, _ = issuer.issue()
-    # Simulate the token expiring (registered expiry in the past).
-    with issuer._lock:
-        issuer._store[token] = time.time() - 1
+    assert issuer.verify(token) is True
+
+    monkeypatch.setattr(
+        "backend.services.auth.time", SimpleNamespace(time=lambda: real_now + 86401)
+    )
     assert issuer.verify(token) is False
 
 

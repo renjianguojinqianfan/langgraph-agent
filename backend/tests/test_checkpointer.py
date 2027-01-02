@@ -435,6 +435,13 @@ def _wait_terminal(tm, task_id: str, timeout: float = 15.0):
     return tm.get_task(task_id)
 
 
+def _assert_resume_reports_degraded_checkpoint(tm) -> None:
+    task_id = tm.create_task(title="resume probe", user_input="hello")
+    assert _wait_terminal(tm, task_id).status == TaskStatus.INTERRUPTED
+    with pytest.raises(RuntimeError, match="no checkpoint.*checkpointing is degraded"):
+        tm.resume(task_id)
+
+
 class TestPreMigrationStoreGuard:
     """旧格式快照：检测 → 告警 → 拒绝挂载（迁移 spec 用户故事 8）。"""
 
@@ -445,7 +452,8 @@ class TestPreMigrationStoreGuard:
         # 拒绝挂载 ≠ 拒绝启动：构造过程必须不抛。
         tm = make_manager(settings, MockLLMClient())
 
-        assert tm._checkpointer is None
+        assert tm.checkpoint_degraded_reason is not None
+        assert "pre-migration" in tm.checkpoint_degraded_reason
         errors = tm_logs.messages(logging.ERROR)
         assert errors, "旧格式库必须被 ERROR 级告警，不能静默"
         assert any(str(db) in m for m in errors), errors
@@ -459,9 +467,9 @@ class TestPreMigrationStoreGuard:
         tm = make_manager(settings, MockLLMClient())
 
         # 拒绝挂载后走既有的「no checkpoint → 409」路径，闸门不被静默绕过。
-        with pytest.raises(RuntimeError) as excinfo:
+        assert tm.checkpoint_degraded_reason is not None
+        with pytest.raises(RuntimeError, match="no checkpoint.*checkpointing is degraded"):
             tm.resume("t-legacy")
-        assert "no checkpoint" in str(excinfo.value)
 
     def test_new_tasks_run_one_round_with_refused_store_but_cannot_continue(
         self, tmp_path
@@ -483,19 +491,25 @@ class TestPreMigrationStoreGuard:
 
         assert task.status == TaskStatus.INTERRUPTED
         assert task.final_answer == "done anyway"
-        assert tm._checkpointer is None
-        with pytest.raises(RuntimeError) as excinfo:
+        assert tm.checkpoint_degraded_reason is not None
+        assert "older build" in tm.checkpoint_degraded_reason
+        with pytest.raises(RuntimeError, match="no checkpoint.*checkpointing is degraded"):
             tm.send_message(task_id, "one more")
-        assert "no checkpoint" in str(excinfo.value)
 
     def test_empty_legacy_store_is_accepted(self, tmp_path):
-        """0 行的旧库无可腐蚀数据，放行（否则全新环境会被自己的空文件挡住）。"""
+        """0 行的旧库无可腐蚀数据，放行并能实际保存、恢复任务。"""
         settings = make_settings(tmp_path, checkpoint_enabled=True)
         _write_legacy_store(settings.checkpoint_path / "checkpoints.sqlite", rows=0)
 
-        tm = make_manager(settings, MockLLMClient())
+        tm = make_manager(settings, MockLLMClient(final_answer="empty store accepted"))
+        assert tm.checkpoint_degraded_reason is None
 
-        assert tm._checkpointer is not None
+        task_id = tm.create_task(title="empty store", user_input="hello")
+        assert _wait_terminal(tm, task_id).status == TaskStatus.INTERRUPTED
+        assert tm.resume(task_id) == {"ok": True, "status": TaskStatus.RUNNING.value}
+        resumed = _wait_terminal(tm, task_id)
+        assert resumed.status == TaskStatus.INTERRUPTED
+        assert resumed.final_answer == "empty store accepted"
 
     def test_fresh_store_is_stamped_on_mount(self, tmp_path):
         settings = make_settings(tmp_path, checkpoint_enabled=True)
@@ -518,8 +532,10 @@ class TestPreMigrationStoreGuard:
 
         tm = make_manager(settings, MockLLMClient())
 
-        assert tm._checkpointer is None
+        assert tm.checkpoint_degraded_reason is not None
+        assert "newer build" in tm.checkpoint_degraded_reason
         assert _user_version(db) == CHECKPOINT_FORMAT_VERSION + 1, "被拒的库不该被改写"
+        _assert_resume_reports_degraded_checkpoint(tm)
 
     def test_store_stamped_by_an_older_build_is_refused(self, tmp_path):
         """#139 起，「旧 build 打的标」也是另一个图：planner/executor → agent。
@@ -528,16 +544,17 @@ class TestPreMigrationStoreGuard:
         从未被证明过；按本仓库的格式判据，拒绝挂载比赌一把更诚实。
         """
         older = CHECKPOINT_FORMAT_VERSION - 1
-        if older < 1:
-            pytest.skip("no older stamped format exists")
+        assert older >= 1, "the older-format guard needs a previous stamped format"
         settings = make_settings(tmp_path, checkpoint_enabled=True)
         db = _write_legacy_store(settings.checkpoint_path / "checkpoints.sqlite")
         _stamp(db, older)
 
         tm = make_manager(settings, MockLLMClient())
 
-        assert tm._checkpointer is None
+        assert tm.checkpoint_degraded_reason is not None
+        assert "older build" in tm.checkpoint_degraded_reason
         assert _user_version(db) == older, "被拒的库不该被改写"
+        _assert_resume_reports_degraded_checkpoint(tm)
 
     def test_own_writes_are_not_mistaken_for_legacy_on_restart(self, tmp_path, tm_logs):
         """假阳性会直接废掉 P3：本版本写的库，重启后必须仍被接受。"""
@@ -552,8 +569,12 @@ class TestPreMigrationStoreGuard:
 
         tm2 = make_manager(settings, MockLLMClient())
 
-        assert tm2._checkpointer is not None
+        assert tm2.checkpoint_degraded_reason is None
         assert not [m for m in tm_logs.messages(logging.ERROR) if str(db) in m]
+        assert tm2.resume(task_id) == {"ok": True, "status": TaskStatus.RUNNING.value}
+        resumed = _wait_terminal(tm2, task_id)
+        assert resumed.status == TaskStatus.INTERRUPTED
+        assert resumed.final_answer == "Task finished (mock)."
 
 
 # ── Issue #7：durability="sync"（本次迁移显式采用的 1.x 新特性）───────────
@@ -692,7 +713,8 @@ class TestUnusableStoreDegradesGracefully:
 
         tm = make_manager(settings, MockLLMClient(final_answer="still fine"))
 
-        assert tm._checkpointer is None
+        assert tm.checkpoint_degraded_reason is not None
+        assert "unreadable" in tm.checkpoint_degraded_reason
         errors = tm_logs.messages(logging.ERROR)
         assert any("unreadable" in m and str(db) in m for m in errors), errors
         # 误诊守卫：这不是迁移遗留，不能叫人把快照移走了事（那既修不好根因，
@@ -701,6 +723,7 @@ class TestUnusableStoreDegradesGracefully:
 
         task_id = tm.create_task(title="t", user_input="hello")
         assert _wait_terminal(tm, task_id).status == TaskStatus.INTERRUPTED
+        _assert_resume_reports_degraded_checkpoint(tm)
 
     def test_unwritable_store_degrades_to_no_checkpoint(self, tmp_path, tm_logs):
         """打不了标就不能挂载，但异常绝不能逃到 FastAPI lifespan 里。
@@ -726,11 +749,13 @@ class TestUnusableStoreDegradesGracefully:
 
             tm = make_manager(settings, MockLLMClient(final_answer="still fine"))
 
-            assert tm._checkpointer is None
+            assert tm.checkpoint_degraded_reason is not None
+            assert "not writable" in tm.checkpoint_degraded_reason
             errors = tm_logs.messages(logging.ERROR)
             assert any("not writable" in m and str(db) in m for m in errors), errors
 
             task_id = tm.create_task(title="t", user_input="hello")
             assert _wait_terminal(tm, task_id).status == TaskStatus.INTERRUPTED
+            _assert_resume_reports_degraded_checkpoint(tm)
         finally:
             os.chmod(db, 0o666)  # 让 pytest 清理 tmp_path 时删得掉

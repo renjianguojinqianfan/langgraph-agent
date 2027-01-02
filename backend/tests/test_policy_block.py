@@ -25,7 +25,7 @@ from typing import Any, Dict
 
 import pytest
 
-from backend.api.schemas import StepRecord, ToolCallRecord
+from backend.api.schemas import TaskStatus, ToolCallRecord
 from backend.config import Settings
 from backend.core.agent import policy as policy_module
 from backend.core.agent.nodes import AgentRuntime
@@ -35,6 +35,7 @@ from backend.core.llm.client import MockLLMClient
 from backend.core.tools.base import BaseTool, ToolResult
 from backend.core.tools.registry import build_tools
 from backend.services.event_bus import EventBus
+from backend.services.persistence import Persistence
 from backend.tests.conftest import make_isolated_settings, make_manager, make_settings
 
 
@@ -596,13 +597,26 @@ def test_a_broken_table_is_loud_at_manager_construction_too(tmp_path, policy_log
 
 # ── 持久化面 ────────────────────────────────────────────────────────────────
 def test_a_blocked_call_survives_persistence(tmp_path):
-    """记录体能回看：状态与理由都在。"""
-    reason = "no"
-    settings = _settings(tmp_path, policy_rules=_rules({"tool": "probe", "reason": reason}))
-    _rt, state, _tool, _tm, _bus = _run(settings)
+    """A real blocked task keeps the skipped status and reason after a disk reload."""
+    reason = "shell is blocked by policy"
+    settings = _settings(tmp_path, policy_rules=_rules({"tool": "shell", "reason": reason}))
+    tm = make_manager(
+        settings,
+        MockLLMClient(
+            tool_calls=[{"id": "c1", "name": "shell", "arguments": {"command": "echo blocked"}}],
+            final_answer="continued after the block",
+        ),
+    )
 
-    record = StepRecord(**state["steps"][-1]).tool_calls[0]
-    assert record.status == "skipped"
-    assert record.error == reason
+    task_id = tm.create_task(title="blocked", user_input="run the shell")
+    assert tm.wait_for_idle(timeout=15.0)
+    assert tm.get_task(task_id).status == TaskStatus.INTERRUPTED
+
+    reloaded = Persistence(settings).load_task(task_id)
+    assert reloaded is not None
+    records = [call for step in reloaded.steps for call in step.tool_calls if call.tool_name == "shell"]
+    assert len(records) == 1
+    assert records[0].status == "skipped"
+    assert records[0].error == reason
     # 没人批过它，也没人拒过它：这不是一次闸门判决。
     assert ToolCallRecord(id="x", tool_name="y").status == "pending"

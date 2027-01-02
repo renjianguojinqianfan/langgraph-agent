@@ -28,6 +28,7 @@ from backend.core.agent.nodes import AgentRuntime
 from backend.core.agent.subagent import (
     DEFAULT_TIER,
     EXPLORE_TIER,
+    SubAgentExecutor,
     SubTaskSpec,
     tier_face_names,
 )
@@ -53,7 +54,7 @@ def _spec(subtask_id: str, name: str, instruction: str, **overrides: Any) -> Sub
 @pytest.fixture(autouse=True)
 def _clear_task_ctx():
     """Keep the parent-task contextvar from one test's subtask run out of this
-    thread into the next test (``_exec_one`` re-seats it, never restores)."""
+    thread into the next test (``run_subtask`` re-seats it, never restores)."""
     set_current_task_id(None)
     yield
     set_current_task_id(None)
@@ -191,8 +192,8 @@ def test_parent_context_carries_only_the_folded_digest(tmp_path):
         task_id="qa-main",
         task_manager=tm,
         llm=tm._llm,
-        tools=tm._tools,
-        tool_schemas=tm._tool_schemas,
+        tools=tm.tool_face,
+        tool_schemas=[t.to_openai_schema() for t in tm.tool_face],
     )
     graph = build_graph(runtime)
     final = graph.invoke(_main_state("派个子任务给一句话结论"))
@@ -281,7 +282,7 @@ def test_summary_events_land_on_parent_channel_not_subtask_channel(tmp_path, eve
 
 
 def test_subtask_failure_returns_through_the_tool_and_keeps_the_parent_alive(
-    tmp_path, event_bus, monkeypatch
+    tmp_path, event_bus
 ):
     """子任务崩溃 -> 一次失败的 spawn 工具回传；父任务自己收场，不跟着崩。
 
@@ -290,14 +291,18 @@ def test_subtask_failure_returns_through_the_tool_and_keeps_the_parent_alive(
     回传）一条没少。
     """
     settings = make_settings(tmp_path)
-    mock = _SpawnOnceMock()
+
+    class _SubtaskCrashMock(_SpawnOnceMock):
+        def complete(self, messages, tools=None, **kwargs):
+            user = " ".join(
+                str(m.get("content") or "") for m in messages if m.get("role") == "user"
+            )
+            if SUBTASK_MARKER in user:
+                raise RuntimeError("subtask worker crashed")
+            return super().complete(messages, tools, **kwargs)
+
+    mock = _SubtaskCrashMock()
     tm = make_manager(settings, mock, event_bus=event_bus)
-    assert tm._subagent is not None
-
-    def _boom(spec, publish=None):
-        raise RuntimeError("subtask worker crashed")
-
-    monkeypatch.setattr(tm._subagent, "_exec_one", _boom)
     task_id = tm.create_task(title="qa-crash", user_input="派个子任务")
     task = _run_until_done(tm, task_id)
 
@@ -345,7 +350,9 @@ def test_subtask_cannot_reach_a_dangerous_tool(tmp_path, event_bus):
     settings = make_settings(tmp_path)
     mock = _GatedAskingMock()
     tm = make_manager(settings, mock, event_bus=event_bus)
-    res = tm._subagent.run_subtask(_spec("qa:sub:gate", "gate", "试着执行代码"))
+    res = SubAgentExecutor(tm, settings).run_subtask(
+        _spec("qa:sub:gate", "gate", "试着执行代码")
+    )
 
     # #137 重裁（#46 曾把这里改判成 failed）：验证层退役后，「零成功调用却自称完成」
     # 不再被机器拦住，子任务照常收尾成 completed；「危险工具在子任务面上不存在」
@@ -374,7 +381,7 @@ def test_subtask_llm_failure_folds_back_as_failed(tmp_path):
     settings = make_settings(tmp_path)
     tm = make_manager(settings, _FailingLLM(plan=["p"]))
 
-    res = tm._subagent._exec_one(
+    res = SubAgentExecutor(tm, settings).run_subtask(
         _spec("sub:1", "研究子任务", "检索素材", tier=EXPLORE_TIER)
     )
 
@@ -382,7 +389,7 @@ def test_subtask_llm_failure_folds_back_as_failed(tmp_path):
     assert "403" in res.error
     # The error face carries the same cause the record does (one source, #95).
     assert "403" in res.summary
-    assert res.tool_face == tier_face_names([t.name for t in tm._tools], EXPLORE_TIER)
+    assert res.tool_face == tier_face_names([t.name for t in tm.tool_face], EXPLORE_TIER)
 
 
 # ── the switch ───────────────────────────────────────────────────────────────
@@ -396,8 +403,7 @@ def test_subagent_disabled_removes_the_entry_point(tmp_path, event_bus):
     settings = make_settings(tmp_path, subagent_enabled=False)
     mock = _QaResearchMock()
     tm = make_manager(settings, mock, event_bus=event_bus)
-    assert "spawn_subagent" not in {t.name for t in tm._tools}
-    assert "spawn_subagent" not in {s["function"]["name"] for s in tm._tool_schemas}
+    assert "spawn_subagent" not in {t.name for t in tm.tool_face}
 
     task_id = tm.create_task(title="qa-off", user_input="调研 RAG 最新进展并写报告")
     task = _run_until_done(tm, task_id)
@@ -418,12 +424,19 @@ def test_subagent_disabled_removes_the_entry_point(tmp_path, event_bus):
     assert list(settings.artifacts_path.glob("**/*") if settings.artifacts_path.exists() else []) == []
 
 
-def test_subagent_enabled_still_shares_one_executor_with_the_tool(tmp_path):
-    """The one wiring the tool depends on: ``tm._subagent`` *is* the tool's executor."""
+def test_subagent_enabled_tool_runs_a_real_subtask(tmp_path):
+    """The mounted spawn tool has a working executor, observed through its result."""
     settings = make_settings(tmp_path)
-    tm = make_manager(settings, MockLLMClient(plan=["p"], final_answer="d"))
-    tool = next(t for t in tm._tools if t.name == "spawn_subagent")
-    assert tool.executor is tm._subagent
+    mock = _SpawnOnceMock()
+    tm = make_manager(settings, mock)
+    tool = next(t for t in tm.tool_face if t.name == "spawn_subagent")
+
+    res = tool.run(name="probe", instruction=f"{SUBTASK_MARKER}：给一句话结论")
+
+    assert res.success is True, res.error
+    assert res.data["status"] == "completed"
+    assert res.data["summary"] == SUBTASK_ANSWER
+    assert mock.subtask_turns == 1
 
 
 # ── #70 裁定 A：spawn 路径补回观测生产者 ─────────────────────────────────────

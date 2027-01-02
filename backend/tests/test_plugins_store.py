@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, List
@@ -354,7 +355,7 @@ def test_task_manager_plugins_param_beats_settings(tmp_path):
     )
     try:
         assert tm.packages == frozenset({"files"})
-        assert {tool.name for tool in tm._tools} == {
+        assert {t.name for t in tm.tool_face} == {
             "read",
             "write",
             "edit",
@@ -631,17 +632,69 @@ def test_write_io_error_preserves_the_old_file_and_cleans_tmp(tmp_path, monkeypa
     assert list(path.parent.glob("plugins.json.*.tmp")) == []
 
 
-def test_concurrent_saves_use_unique_temp_files(tmp_path):
+def test_concurrent_saves_keep_file_valid_and_leave_no_temp_files(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
+    from time import monotonic, sleep
 
     settings = make_settings(tmp_path)
-    presets = ["minimal", "research", "full"] * 4
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(lambda preset: save_plugins_config(settings, preset, {}), presets))
-
     path = plugins_path(settings)
+    save_plugins_config(settings, "minimal", {})
+    presets = ["minimal", "research", "full"] * 4
+    saves = [(preset, {"mcp": index % 2 == 0}) for index, preset in enumerate(presets)]
+    stop = threading.Event()
+    read_lock = threading.Lock()
+    read_counts = [0, 0]
+    failures = []
+
+    def read_repeatedly(reader_index):
+        try:
+            while not stop.is_set():
+                # One reader holds the Windows file handle at a time; writers
+                # still race every read, which is the integrity seam under test.
+                with read_lock:
+                    deadline = monotonic() + 5
+                    while True:
+                        try:
+                            text = path.read_text(encoding="utf-8")
+                            break
+                        except PermissionError:
+                            # Windows can briefly deny opening a file being
+                            # replaced. Only retry that open error; any JSON
+                            # decode/shape failure still fails the test below.
+                            if monotonic() >= deadline:
+                                raise
+                            sleep(0.005)
+                raw = json.loads(text)
+                assert set(raw) == {"preset", "overrides"}
+                assert raw["preset"] in {"minimal", "research", "full"}
+                assert isinstance(raw["overrides"], dict)
+                assert set(raw["overrides"]) <= {"mcp"}
+                assert all(isinstance(flag, bool) for flag in raw["overrides"].values())
+                read_counts[reader_index] += 1
+                # Give Windows replacements a chance to acquire the file handle.
+                sleep(0.005)
+        except Exception as exc:
+            failures.append(exc)
+
+    readers = [
+        threading.Thread(target=read_repeatedly, args=(index,), daemon=True)
+        for index in range(2)
+    ]
+    for reader in readers:
+        reader.start()
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda item: save_plugins_config(settings, *item), saves))
+    finally:
+        stop.set()
+        for reader in readers:
+            reader.join(timeout=5)
+
+    assert all(not reader.is_alive() for reader in readers)
+    assert failures == []
+    assert all(count > 0 for count in read_counts)
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["preset"] in {"minimal", "research", "full"}
+    assert (raw["preset"], raw["overrides"]) in saves
     assert list(path.parent.glob("plugins.json.*.tmp")) == []
 
 

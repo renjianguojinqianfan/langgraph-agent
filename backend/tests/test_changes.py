@@ -742,10 +742,6 @@ def test_subagent_write_is_captured_on_the_parent_round(tmp_path: Path) -> None:
     task_id = tm.create_task("parent", "park", workspace=str(ws))
     assert _wait(tm, task_id).status.value == "INTERRUPTED"
 
-    # Wiring: TaskManager hands the executor its live store (construction order).
-    assert tm._subagent is not None
-    assert tm._subagent.changes is tm.changes
-
     mock.tool_calls = [
         {
             "id": "sub-write",

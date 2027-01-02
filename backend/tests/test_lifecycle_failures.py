@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,11 +49,17 @@ def _trace_denied(*args, **kwargs):
 
 
 class _AliveThread:
+    def __init__(self) -> None:
+        self._release = threading.Event()
+
     def is_alive(self) -> bool:
-        return True
+        return not self._release.is_set()
 
     def join(self, timeout=None) -> None:
         pass
+
+    def finish(self) -> None:
+        self._release.set()
 
 
 class _Conn:
@@ -72,7 +79,7 @@ def test_create_task_save_failure_aborts_without_worker(tmp_path, monkeypatch):
         tm.create_task(title="x", user_input="hello")
 
     assert tm.list_tasks() == []
-    assert tm._threads == {}
+    assert tm.wait_for_idle(timeout=0.01) is True
     assert not list(settings.trace_path.glob("*.jsonl"))
 
 
@@ -85,7 +92,6 @@ def test_checkpoint_dir_that_is_a_file_degrades(tmp_path):
 
     tm = make_manager(settings, MockLLMClient())
 
-    assert tm._checkpointer is None
     assert tm.checkpoint_degraded_reason is not None
     assert str(blocker) in tm.checkpoint_degraded_reason
     assert "do NOT delete snapshots" in tm.checkpoint_degraded_reason
@@ -104,8 +110,8 @@ def test_checkpoint_connect_failure_degrades(tmp_path, monkeypatch):
 
     tm = make_manager(settings, MockLLMClient())
 
-    assert tm._checkpointer is None
-    assert "could not be opened" in (tm.checkpoint_degraded_reason or "")
+    assert tm.checkpoint_degraded_reason is not None
+    assert "could not be opened" in tm.checkpoint_degraded_reason
 
 
 def test_resume_and_continue_report_the_checkpoint_degradation(tmp_path):
@@ -134,21 +140,26 @@ def test_resume_without_checkpoint_keeps_the_generic_remedy(tmp_path):
     assert tm.checkpoint_degraded_reason is None
 
 
-def test_shutdown_keeps_connection_when_worker_is_alive(tmp_path):
+def test_shutdown_keeps_connection_and_clears_secrets_while_worker_is_alive(tmp_path):
     tm = make_manager(make_settings(tmp_path), MockLLMClient())
     conn = _Conn()
+    worker = _AliveThread()
     tm._checkpoint_conn = conn
-    tm._threads["t-live"] = _AliveThread()
+    tm._threads["t-live"] = worker
     tm._known_secrets.add("sk-live")
-    tm._round_settings["t-live"] = object()
+    assert tm.redact("prefix sk-live suffix") == "prefix [redacted] suffix"
 
-    tm.shutdown()
+    assert tm.shutdown() is False
 
     assert conn.closed is False
-    assert tm._checkpoint_conn is conn
+    assert tm.wait_for_idle(timeout=0.01) is False
     # Credential hygiene must not be skipped by the early return.
-    assert tm._known_secrets == set()
-    assert tm._round_settings == {}
+    assert tm.redact("prefix sk-live suffix") == "prefix sk-live suffix"
+
+    worker.finish()
+    assert tm.wait_for_idle(timeout=1.0) is True
+    assert tm.shutdown() is True
+    assert conn.closed is True
 
 
 def test_wait_for_idle_returns_true_with_no_workers(tmp_path):
@@ -165,8 +176,6 @@ def test_wait_for_idle_returns_false_when_a_worker_outlives_the_timeout(tmp_path
 
 
 def test_wait_for_idle_waits_for_a_finishing_worker(tmp_path):
-    import threading
-
     tm = make_manager(make_settings(tmp_path), MockLLMClient())
     thread = threading.Thread(target=lambda: None)
     thread.start()
@@ -194,6 +203,7 @@ def test_shutdown_returns_false_when_a_worker_outlives_the_join(tmp_path):
     tm._threads["t-live"] = _AliveThread()
 
     assert tm.shutdown() is False
+    assert tm.wait_for_idle(timeout=0.01) is False
 
 
 def test_shutdown_returns_false_when_a_step_fails(tmp_path):
@@ -203,15 +213,14 @@ def test_shutdown_returns_false_when_a_step_fails(tmp_path):
     assert tm.shutdown() is False
 
 
-def test_shutdown_clears_secrets_without_a_checkpoint_connection(tmp_path):
+def test_shutdown_clears_registered_secrets_without_a_checkpoint_connection(tmp_path):
     tm = make_manager(make_settings(tmp_path), MockLLMClient())
     tm._known_secrets.add("sk-idle")
-    tm._round_settings["t-idle"] = object()
+    assert tm.redact("prefix sk-idle suffix") == "prefix [redacted] suffix"
 
-    tm.shutdown()
+    assert tm.shutdown() is True
 
-    assert tm._known_secrets == set()
-    assert tm._round_settings == {}
+    assert tm.redact("prefix sk-idle suffix") == "prefix sk-idle suffix"
 
 
 def test_shutdown_closes_connection_when_idle(tmp_path):
@@ -222,7 +231,6 @@ def test_shutdown_closes_connection_when_idle(tmp_path):
     tm.shutdown()
 
     assert tm._checkpoint_conn is None
-    assert tm._checkpointer is None
 
 
 def test_shutdown_logs_each_step(tmp_path, caplog, app_log_capture):
@@ -355,7 +363,7 @@ def test_resume_trace_failure_leaves_task_interrupted(tmp_path, monkeypatch):
     task = tm.get_task("t-parked")
     assert task.status == TaskStatus.INTERRUPTED
     assert task.updated_at == before.updated_at
-    assert "t-parked" not in tm._threads
+    assert tm.wait_for_idle(timeout=0.01) is True
 
 
 def test_resume_save_failure_rolls_back_to_parked(tmp_path, monkeypatch):
@@ -370,7 +378,7 @@ def test_resume_save_failure_rolls_back_to_parked(tmp_path, monkeypatch):
 
     task = tm.get_task("t-parked")
     assert task.status == TaskStatus.INTERRUPTED
-    assert "t-parked" not in tm._threads
+    assert tm.wait_for_idle(timeout=0.01) is True
 
 
 def test_continue_trace_failure_keeps_turn_out(tmp_path, monkeypatch):
@@ -386,7 +394,7 @@ def test_continue_trace_failure_keeps_turn_out(tmp_path, monkeypatch):
     task = tm.get_task("t-parked")
     assert task.status == TaskStatus.INTERRUPTED
     assert [turn.content for turn in task.conversation] == ["hi"]
-    assert "t-parked" not in tm._threads
+    assert tm.wait_for_idle(timeout=0.01) is True
 
 
 def test_continue_save_failure_rolls_back_user_turn(tmp_path, monkeypatch):
@@ -402,7 +410,7 @@ def test_continue_save_failure_rolls_back_user_turn(tmp_path, monkeypatch):
     task = tm.get_task("t-parked")
     assert task.status == TaskStatus.INTERRUPTED
     assert [turn.content for turn in task.conversation] == ["hi"]
-    assert "t-parked" not in tm._threads
+    assert tm.wait_for_idle(timeout=0.01) is True
 
 
 def test_set_mode_save_failure_rolls_back(tmp_path, monkeypatch):

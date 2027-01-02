@@ -13,8 +13,8 @@ independent perspective. Coverage gaps addressed here:
 * agent end-to-end (agent -> tool_node -> success) for an MCP tool;
 * REST ``GET /api/mcp/servers`` via TestClient (disabled -> empty list;
   connected -> connected + tools_count; failure -> error);
-* TaskManager integration: MCP tools actually land in ``_tools`` and
-  ``shutdown()`` is idempotent.
+* TaskManager integration: MCP tools actually land in ``assembled_tool_names``
+  and ``shutdown()`` is idempotent.
 
 All tests are offline: the echo MCP server is launched with ``sys.executable``
 and every assertion is deterministic.
@@ -246,7 +246,7 @@ def _mcp_agent_state() -> dict:
         "plan_text": "", "plan_version": 0, "plan_hash": "",
         "status": "RUNNING", "stop_requested": False,
         "final_answer": "", "error": "",
-        "_last_action": "", "_current_tool_calls": [],
+        "_last_action": "",
         "subtasks": [],
     }
 
@@ -296,11 +296,17 @@ def test_agent_read_tool_executes_directly(tmp_path, mcp_managers):
     )
     state = _mcp_agent_state()
     rt.agent(state)
-    # tool_node executes immediately -> success.
+    # tool_node executes immediately -> success, announced on the public event bus.
     rt.tool_node(state)
-    rec = state["_current_tool_calls"][0]
-    assert rec["status"] == "success"
-    assert rec["output"]["text"] == "echo:hi"
+    results = [
+        event for event in bus.replay(rt.task_id)
+        if event["type"] == "tool_result"
+    ]
+    assert len(results) == 1
+    record = results[0]["data"]
+    assert record["tool_name"] == tool.name
+    assert record["status"] == "success"
+    assert record["output"]["text"] == "echo:hi"
 
 
 # ─────────────────── REST GET /api/mcp/servers ───────────────────
@@ -382,7 +388,7 @@ def test_task_manager_loads_mcp_tools_and_shutdown_idempotent(tmp_path):
         tools=tools,
         model_store=ModelStore(settings, home_dir=settings.data_path / "home"),
     )
-    names = {t.name for t in tm._tools}
+    names = tm.assembled_tool_names
     assert "mcp__echo__echo" in names
     assert "mcp__echo__write_file" in names
     # shutdown twice -> safe, no leak.
@@ -404,6 +410,7 @@ def test_task_manager_no_mcp_when_disabled(tmp_path):
         tools=tools,
         model_store=ModelStore(settings, home_dir=settings.data_path / "home"),
     )
-    names = {t.name for t in tm._tools}
+    names = tm.assembled_tool_names
     assert not any(n.startswith("mcp__") for n in names)
+    assert {t.name for t in tm.tool_face} == set(names)
     tm.shutdown()
