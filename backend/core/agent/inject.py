@@ -144,7 +144,7 @@ def split_frontmatter(text: str) -> tuple[Optional[Dict[str, Any]], str]:
         if lines[i].strip() == "---":
             try:
                 data = yaml.safe_load("\n".join(lines[1:i]))
-            except yaml.YAMLError:
+            except (yaml.YAMLError, RecursionError):
                 return None, text
             return (data if isinstance(data, dict) else None), "\n".join(lines[i + 1 :])
     return None, text

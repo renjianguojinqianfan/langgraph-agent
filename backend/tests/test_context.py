@@ -156,6 +156,14 @@ def test_estimate_tokens_propagates_programming_errors(monkeypatch):
         estimate_tokens([_msg("assistant", "", tool_calls=[{"id": "c1"}])])
 
 
+def test_estimate_tokens_handles_recursion_error(monkeypatch):
+    def recursion_dumps(*_args, **_kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(context_module.json, "dumps", recursion_dumps)
+    assert estimate_tokens([_msg("assistant", "", tool_calls=[{"id": "c1"}])]) == 257
+
+
 # ── estimate_tokens ───────────────────────────────────────────
 def test_estimate_tokens_positive_and_grows():
     small = [_msg("user", "hi")]

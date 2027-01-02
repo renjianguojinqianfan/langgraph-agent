@@ -68,7 +68,7 @@ def test_scrub_leaves_plain_values_alone():
 
 
 def test_root_regexes_keep_a_sibling_of_the_root_name():
-    """A sibling name extension is not root content, including dot/space suffixes."""
+    """Word-char/dash siblings (-old, 2, _bak) do not match; dot/space suffixes do (#323)."""
     for root in (REPO_ROOT, Path.home()):
         pattern = export._path_regex(root)
         name = str(root)

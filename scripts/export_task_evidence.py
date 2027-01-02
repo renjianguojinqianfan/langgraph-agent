@@ -43,6 +43,7 @@ KEEP = (
 
 def _path_regex(path: Path) -> re.Pattern[str]:
     escaped = re.escape(str(path))
+    # Rejects -old/2/_bak siblings; spaces and quotes still terminate root tokens.
     return re.compile(
         escaped.replace("\\\\", r"[\\/]") + r"(?![A-Za-z0-9_-])",
         re.IGNORECASE,

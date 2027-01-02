@@ -454,6 +454,15 @@ def test_a_non_object_entry_is_loud(policy_logs):
     assert any("not an object" in m for m in policy_logs.messages())
 
 
+def test_pathological_json_policy_table_still_warns_and_ignores(caplog):
+    for raw in ('{"k": ' + "9" * 5000 + "}", "[" * 1200 + "]" * 1200):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            policy = DangerPolicy.from_settings(Settings(_env_file=None, policy_rules=raw))
+        assert policy.rules == ()
+        assert any("policy_rules" in record.getMessage() for record in caplog.records)
+
+
 def test_a_whole_table_written_wrong_is_loud(policy_logs):
     """整表写坏 → **出声**（#136 §4.1 定的软档），不是静默裸奔。
 

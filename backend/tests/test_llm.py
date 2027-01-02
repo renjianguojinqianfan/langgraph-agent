@@ -20,7 +20,6 @@ from backend.config import Settings
 from backend.core.agent.nodes import AgentRuntime
 from backend.core.agent.prompts import EXECUTOR_SYSTEM, PLANNER_MARKER
 from backend.core.agent.state import AgentState
-from backend.core.llm import protocols as llm_protocols
 from backend.core.llm.anthropic_native import AnthropicClient
 from backend.core.llm.client import (
     LLMClient,
@@ -39,6 +38,7 @@ from backend.core.llm.protocols import (
     PROTOCOL_OPENAI,
     SUPPORTED_PROTOCOLS,
 )
+from backend.services import model_store as model_store_module
 from backend.tests.conftest import make_agent_host
 
 
@@ -727,10 +727,12 @@ def test_supported_protocols_have_offline_clients():
         assert client.protocol == protocol
 
 
-def test_protocol_sync_guard_rejects_a_missing_adapter(monkeypatch):
-    monkeypatch.setattr(llm_protocols, "IMPLEMENTED_PROTOCOLS", ())
-    with pytest.raises(AssertionError):
-        assert set(SUPPORTED_PROTOCOLS) == set(llm_protocols.IMPLEMENTED_PROTOCOLS)
+def test_protocol_gate_rejects_missing_and_unknown_implementation(monkeypatch):
+    monkeypatch.setattr(model_store_module, "IMPLEMENTED_PROTOCOLS", (PROTOCOL_OPENAI,))
+    with pytest.raises(ValueError, match="协议尚未实现"):
+        model_store_module.require_implemented_protocol(PROTOCOL_ANTHROPIC)
+    with pytest.raises(ValueError, match="不支持的协议"):
+        model_store_module.require_implemented_protocol("unknown-proto")
 
 
 @pytest.mark.parametrize(

@@ -157,6 +157,15 @@ def test_split_frontmatter_propagates_programming_errors(monkeypatch):
         split_frontmatter("---\nname: demo\n---\nBody.")
 
 
+def test_deep_frontmatter_nesting_does_not_break_skill_discovery(tmp_path):
+    text = "---\nname: deep\ndesc: " + "[" * 1200 + "]" * 1200 + "\n---\nBody."
+    assert split_frontmatter(text) == (None, text)
+    skill_file = tmp_path / ".agents" / "skills" / "deep" / "SKILL.md"
+    skill_file.parent.mkdir(parents=True)
+    skill_file.write_text(text, encoding="utf-8")
+    assert inject_module.discover_skills(tmp_path / "home", tmp_path) == []
+
+
 def test_inject_block_requires_the_budget_setting(tmp_path):
     settings = SimpleNamespace(artifacts_path=tmp_path)
     with pytest.raises(AttributeError, match="context_inject_skills_budget"):
