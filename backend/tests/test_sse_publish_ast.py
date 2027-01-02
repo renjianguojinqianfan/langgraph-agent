@@ -184,7 +184,7 @@ def _frontend_block_types(
 
 
 def _frontend_event_types() -> list[str]:
-    """``useSSE.ts`` 的 ``EVENT_TYPES`` 数组成员（与 .mjs 的断言 2 同口径）。"""
+    """``useSSE.ts`` 的 ``EVENT_TYPES`` 数组成员（与 .mjs 的断言 1 同口径）。"""
     return _frontend_block_types(
         FRONTEND_USE_SSE,
         _EVENT_TYPES_BLOCK,
@@ -194,7 +194,7 @@ def _frontend_event_types() -> list[str]:
 
 
 def _frontend_union_types() -> list[str]:
-    """``types/index.ts`` 的 ``SSEventType`` 联合成员（与 .mjs 的断言 3 同口径）。"""
+    """``types/index.ts`` 的 ``SSEventType`` 联合成员（与 .mjs 的断言 2 同口径）。"""
     return _frontend_block_types(
         FRONTEND_TYPES,
         _SSEVENT_TYPE_UNION_BLOCK,
@@ -204,7 +204,7 @@ def _frontend_union_types() -> list[str]:
 
 
 def _frontend_event_labels() -> list[str]:
-    """``eventLabels.ts`` 的 ``EVENT_LABELS`` 键集（与 .mjs 的断言 4 同口径）。"""
+    """``eventLabels.ts`` 的 ``EVENT_LABELS`` 键集（与 .mjs 的断言 3 同口径）。"""
     return _frontend_block_types(
         FRONTEND_EVENT_LABELS,
         _EVENT_LABELS_BLOCK,

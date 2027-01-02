@@ -145,7 +145,7 @@ def check_spec_status_heads(specs: Mapping[str, str]) -> list[str]:
         head = "\n".join(text.splitlines()[:12])
         if not _SPEC_STATUS.search(head):
             issues.append(
-                f"docs/specs/{name}: 前 12 行须含活 spec 状态头（如 > 状态：未开工/草案/进行中）"
+                f"docs/specs/{name}: 前 12 行须含规范引用块状态头（> 状态：… 或生命周期提示）"
             )
     return issues
 
@@ -193,14 +193,24 @@ def test_real_governed_markdown_filenames_are_kebab_case() -> None:
     assert check_markdown_filenames(names) == []
 
 
-_LIVE_SPEC_DONE_MARKERS = ("已交付", "已完成", "已退役", "已作废", "退役提示")
+_LIVE_SPEC_DONE_PREFIXES = ("已交付", "已完成", "已退役", "已作废")
+
+
+def _live_status_head_is_done(line: str) -> bool:
+    if "退役提示" in line or re.match(r"^>\s*\*\*(?:已退役|已作废)", line):
+        return True
+    match = re.search(r"状态[：:]\s*\**\s*(.+)", line)
+    if not match:
+        return False
+    value = re.split(r"[（(，,。]", match.group(1), maxsplit=1)[0].strip()
+    return value.startswith(_LIVE_SPEC_DONE_PREFIXES)
 
 
 def check_live_specs_only(specs: Mapping[str, str]) -> list[str]:
     issues = check_spec_status_heads(specs)
     for name, text in specs.items():
-        head = "\n".join(text.splitlines()[:12])
-        if any(marker in head for marker in _LIVE_SPEC_DONE_MARKERS):
+        head_lines = text.splitlines()[:12]
+        if any(_live_status_head_is_done(line) for line in head_lines if line.startswith(">")):
             issues.append(
                 f"docs/specs/{name}: docs/specs 只放未交付的活 spec；已交付/退役 spec 删除正文留 git 历史"
             )
@@ -226,6 +236,21 @@ def test_live_spec_guard_rejects_delivered_or_retired_specs() -> None:
         sample = f"# Title\n\n{good_head}\n"
         assert check_live_specs_only({"live.md": sample}) == []
     assert check_live_specs_only({"missing-head.md": "# Title\n\n正文无状态头\n"})
+
+
+def test_live_spec_guard_allows_dependency_mentions_and_catches_retired_forms() -> None:
+    for good in (
+        "# T\n\n> 状态：草案（前置鉴权模块已交付）\n",
+        "# T\n\n> 状态：草案\n> 本方案基于已完成的鉴权模块扩展\n",
+        "# T\n\n> 状态：进行中（设计已完成，开发中）\n",
+    ):
+        assert check_live_specs_only({"live.md": good}) == []
+    for bad in (
+        "# T\n\n> **2026-10-20 退役提示**：旧方案\n",
+        "# T\n\n> **已退役（2026-10-20）**：方案\n",
+        "# T\n\n> 状态：已交付（2026-11-20）\n",
+    ):
+        assert check_live_specs_only({"old.md": bad})
 
 
 def test_real_ci_trigger_paths_match_and_exclude_docs() -> None:
@@ -270,7 +295,10 @@ def _frontmatter_mapping(text: str) -> Mapping[str, Any]:
     parts = text.split("---", 2)
     if len(parts) != 3:
         return {}
-    data = yaml.safe_load(parts[1])
+    try:
+        data = yaml.safe_load(parts[1])
+    except yaml.YAMLError:
+        return {}
     return data if isinstance(data, dict) else {}
 
 
@@ -294,7 +322,7 @@ def check_adr_relations(frontmatters: Mapping[str, str]) -> list[str]:
                 if not isinstance(value, str) or not re.fullmatch(r"\d{4}", value):
                     issues.append(f"docs/adr/{name}: {field} 成员 {value!r} 必须是加引号的四位编号字符串")
                     valid = False
-            if len(values) != len(set(map(str, values))):
+            if all(isinstance(v, str) for v in values) and len(values) != len(set(values)):
                 issues.append(f"docs/adr/{name}: {field} 有重复编号")
                 valid = False
         if valid:
@@ -303,16 +331,16 @@ def check_adr_relations(frontmatters: Mapping[str, str]) -> list[str]:
             if num in amends_set or num in amended_set:
                 issues.append(f"docs/adr/{name}: amends/amended_by 不得引用自身编号 {num}")
             parsed[num] = (amends_set, amended_set)
-    all_nums = set(parsed)
+    existing_nums = {m.group(1) for name in frontmatters if (m := _ADR.fullmatch(name))}
     for num, (amends_set, amended_set) in parsed.items():
-        for target in sorted(amends_set - all_nums):
+        for target in sorted(amends_set - existing_nums):
             issues.append(f"docs/adr/{num}: amends 指向不存在的 ADR 编号 {target}")
-        for target in sorted(amended_set - all_nums):
+        for target in sorted(amended_set - existing_nums):
             issues.append(f"docs/adr/{num}: amended_by 指向不存在的 ADR 编号 {target}")
-        for target in sorted(amends_set & all_nums):
+        for target in sorted(amends_set & set(parsed)):
             if num not in parsed[target][1]:
                 issues.append(f"docs/adr/{num}: amends {target}，但 {target} 的 amended_by 未回指 {num}（补双向关系）")
-        for target in sorted(amended_set & all_nums):
+        for target in sorted(amended_set & set(parsed)):
             if num not in parsed[target][0]:
                 issues.append(f"docs/adr/{num}: amended_by {target}，但 {target} 的 amends 未回指 {num}（补双向关系）")
     return issues
@@ -340,6 +368,18 @@ def test_adr_relation_guard_rejects_bad_relations() -> None:
     ]
     for sample in bad_samples:
         assert check_adr_relations(sample), sample
+
+
+def test_adr_relation_guard_diagnostics_distinguish_invalid_from_missing() -> None:
+    def fm(amends: str, amended_by: str) -> str:
+        return f"---\nstatus: accepted\namends: {amends}\namended_by: {amended_by}\n---\n"
+
+    issues = check_adr_relations({"0008-a.md": fm('["0014"]', "[]"), "0014-b.md": fm("[14]", "[]")})
+    assert issues
+    assert not any("0014" in issue and "不存在" in issue for issue in issues)
+
+    broken_yaml = check_adr_relations({"0008-a.md": "---\nstatus: [broken\n---\n"})
+    assert broken_yaml and any("0008-a.md" in issue for issue in broken_yaml)
 
 
 def test_adr_status_mismatch_sample_fails() -> None:

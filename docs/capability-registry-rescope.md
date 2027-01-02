@@ -105,9 +105,9 @@
 
 ### 0.9 本章切片（G-30）
 
-> **2026-10-20 起 C4 及以后的排序与内容以 `qianfan-daily-form-plan.md`（已交付，正文留 git 历史） §4 为准**（[ADR 0010](adr/0010-launch-dir-workspace-and-model-profiles.md)，spec #166）；本节正文冻结为 C1–C3 的过程记录，不再改。
+> **2026-10-20 当时排序**：C4 及以后当时按 `qianfan-daily-form-plan.md` §4 执行（已交付删除，正文留 git 历史；现役口径以 [ADR 0010](adr/0010-launch-dir-workspace-and-model-profiles.md) 与 `docs/architecture.md` 为准，spec #166）；本节正文冻结为 C1–C3 的过程记录，不再改。
 >
-> **2026-10-23 复核补注**：下表 **C4–C7 行是当时的计划原样**，已被重排覆盖：C6 的计划路径实为 `.qianfan/plans/<task_id>.md` 且 `PUT /plan` 保留；C7 的真模型验收场景数为 9（2026-11-08 起为 10，新增场景 10；见 [`docs/manual-verification.md`](manual-verification.md)）。现役以 qianfan 规划 §4 + ADR 0009 / 0010 为准。
+> **2026-10-23 复核补注**：下表 **C4–C7 行是当时的计划原样**，已被重排覆盖：C6 的计划路径实为 `.qianfan/plans/<task_id>.md` 且 `PUT /plan` 保留；C7 的真模型验收场景数为 9（2026-11-08 起为 10，新增场景 10；见 [`docs/manual-verification.md`](manual-verification.md)）。现役以 ADR 0009 / 0010 与 `docs/architecture.md` 为准（原实施计划已交付删除）。
 
 串行，一片一个 PR；每片按 `docs/archive/pivot-plan-build.md` §纪律走（删测试逐条写明删的是哪个已删功能的测试；`AGENTS.md` 局部改动随片；C3 / C5 / C6 合前手跑一次真模型）。动到 SSE 事件的片跑 `npm run check:sse` 核对后端发布点与前端注册表（事件清单不在 `architecture.md` 维护表副本）。
 

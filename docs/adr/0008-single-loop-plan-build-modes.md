@@ -1,6 +1,6 @@
 ---
 status: accepted
-amends: []
+amends: ["0002"]
 amended_by: []
 ---
 

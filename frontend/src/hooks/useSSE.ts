@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { eventsUrl } from "../api/client";
 import { SSEvent, SSEventType } from "../types";
 
-/** EventSource dispatches only registered event names; registry: docs/architecture.md §3.4. */
+/** EventSource dispatches only registered event names; kept equal to backend publish types by npm run check:sse and test_sse_publish_ast.py. */
 const EVENT_TYPES: SSEventType[] = [
   "task_created",
   "step_start",

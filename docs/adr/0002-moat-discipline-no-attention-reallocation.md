@@ -1,7 +1,7 @@
 ---
 status: partially superseded by ADR-0008
 amends: []
-amended_by: []
+amended_by: ["0008"]
 ---
 
 # 护城河纪律：不为凑功能挪用深度能力的注意力

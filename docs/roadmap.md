@@ -36,7 +36,7 @@
 | TUI / 第三 Shell / 云端 trace | 专用产品线或外部协议需求出现 | `docs/adr/0013-kernel-simplification.md:87,115,140` |
 | 每任务预设 / 第三方插件市场 / 热重载 / `custom` 预设 | G-2 状态矩阵重设计或外部插件需求 | `docs/adr/0012-plugin-packages-and-presets.md:124-136` |
 | 任务级上下文 override / Provider 默认窗口 / 严格 token 计量 / 自动发现 / `models.json` v3 | 多项模型需不同预算或出现超窗证据 | `backend/services/runtime_settings.py` |
-| 指令 / skill 消融实验 | 有新 preregistration 与预算授权 | `docs/specs/` 与归档 retro（旧结论 withheld，不用于裁剪） |
+| 指令 / skill 消融实验 | 有新 preregistration 与预算授权 | `.agents/retros/` 与归档文档（旧结论 withheld，不用于裁剪） |
 
 ## 交付记录
 

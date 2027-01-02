@@ -321,7 +321,7 @@ export interface ApiResponse<T = any> {
   message: string;
 }
 
-/** SSE registry must match docs/architecture.md §3.4; `trace_end` is replay-only. */
+/** Union = EVENT_TYPES plus trace-only `trace_end` (replay-only); enforced by SSE guards. */
 export type SSEventType =
   | "task_created"
   | "step_start"
