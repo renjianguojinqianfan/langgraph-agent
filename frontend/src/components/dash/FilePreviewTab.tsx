@@ -28,6 +28,10 @@ import { cx } from "../../lib/cx";
 import { formatBytes } from "../../lib/format";
 import { createInertLedger, type InertLedger } from "../../lib/inertLedger";
 import { Markdown } from "../../lib/markdown";
+import {
+  initialMarkdownViewState,
+  transitionMarkdownView,
+} from "../../lib/markdownView";
 import type { NavigatorMode } from "../../lib/navigatorLayout";
 import {
   imageDecodeFailureCopy,
@@ -53,8 +57,6 @@ type ImageState =
   | { phase: "loading" }
   | { phase: "ready"; url: string; size: number }
   | { phase: "failed"; copy: PreviewFailureCopy };
-
-type MarkdownView = "rendered" | "source";
 
 type CappedImageRead =
   | { kind: "ok"; blob: Blob; size: number }
@@ -192,21 +194,19 @@ export function FilePreviewTab({
   const [load, setLoad] = useState(active && visible);
   const [highlighted, setHighlighted] = useState<HighlightedLines | null>(null);
   const [imageState, setImageState] = useState<ImageState>({ phase: "loading" });
-  const [markdownView, setMarkdownView] = useState<MarkdownView>("rendered");
+  const [markdownState, setMarkdownState] = useState(() =>
+    initialMarkdownViewState(taskId, path, active)
+  );
+  const markdownView = markdownState.mode;
   const kind = previewKindForPath(path);
   const isImage = kind === "image";
   const isTextLike = kind !== "image" && kind !== "unsupported-image";
 
-  // DashTabs keeps every open file tab mounted while hidden. Reset the
-  // Markdown view on a file/task change and when this tab becomes inactive,
-  // so switching to another file and back lands on the default rendered view;
-  // staying on the same file (polling, re-renders) keeps the current choice.
   useEffect(() => {
-    setMarkdownView("rendered");
-  }, [taskId, path]);
-  useEffect(() => {
-    if (!active) setMarkdownView("rendered");
-  }, [active]);
+    setMarkdownState((prev) =>
+      transitionMarkdownView(prev, { taskId, path, active })
+    );
+  }, [taskId, path, active]);
 
   // #346 navigator focus: opening moves focus into the tree (a token the tree
   // consumes once); Escape closes and returns focus to the toggle.
@@ -451,7 +451,7 @@ export function FilePreviewTab({
                 size="sm"
                 variant={markdownView === "rendered" ? "outline" : "quiet"}
                 aria-pressed={markdownView === "rendered"}
-                onClick={() => setMarkdownView("rendered")}
+                onClick={() => setMarkdownState((prev) => ({ ...prev, mode: "rendered" }))}
               >
                 预览
               </Button>
@@ -459,7 +459,7 @@ export function FilePreviewTab({
                 size="sm"
                 variant={markdownView === "source" ? "outline" : "quiet"}
                 aria-pressed={markdownView === "source"}
-                onClick={() => setMarkdownView("source")}
+                onClick={() => setMarkdownState((prev) => ({ ...prev, mode: "source" }))}
               >
                 源码
               </Button>

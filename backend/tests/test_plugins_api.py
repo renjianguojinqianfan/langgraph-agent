@@ -43,6 +43,22 @@ def _write_config(settings, payload) -> Path:
     return path
 
 
+def test_plugins_active_fallback_uses_manager_assembled_face(client):
+    test_client, _settings = client
+    app = test_client.app
+    manager = app.state.task_manager
+    manager.assembled_tool_names = frozenset(
+        set(manager.assembled_tool_names) | {"mcp_extra_probe"}
+    )
+    del app.state.plugins_active
+
+    response = test_client.get("/api/plugins")
+    assert response.status_code == 200
+    tools = _data(response)["active"]["tools"]
+    assert "mcp_extra_probe" in tools
+    assert set(tools) == manager.assembled_tool_names
+
+
 def test_get_plugins_returns_catalogue_saved_and_active(client):
     test_client, settings = client
     response = test_client.get("/api/plugins")

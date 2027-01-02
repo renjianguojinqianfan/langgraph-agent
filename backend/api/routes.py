@@ -18,6 +18,7 @@ import json
 import mimetypes
 import os
 import re
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import AsyncIterator
@@ -1283,9 +1284,14 @@ def _active_plugins(request: Request):
     active = getattr(request.app.state, "plugins_active", None)
     if active is not None:
         return active
-    # Test apps that inject a manager directly may not run the lifespan state
-    # assignment; fall back to resolving the same config the manager used.
-    return resolve_effective_plugins(request.app.state.settings)
+    settings = request.app.state.settings
+    manager = getattr(request.app.state, "task_manager", None)
+    if manager is not None:
+        return replace(
+            resolve_effective_plugins(settings),
+            tools=manager.assembled_tool_names,
+        )
+    return resolve_effective_plugins(settings)
 
 
 @router.get("/plugins")

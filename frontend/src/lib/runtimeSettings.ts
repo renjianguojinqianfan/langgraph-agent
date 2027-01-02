@@ -67,7 +67,7 @@ export function effectiveBudgetLabel(
 }
 
 export function windowSafeBudget(window: number): number {
-  return Math.floor((window * 4) / 5);
+  return Math.max(1, Math.floor((window * 4) / 5));
 }
 
 /** File override above safe budget warns without clamping. */

@@ -55,6 +55,35 @@ def test_seeded_from_env_settings(tmp_path):
     assert (settings.data_path / "models.json").is_file()
 
 
+def test_entry_write_validation_uses_effective_merged_params(tmp_path, monkeypatch):
+    store, _ = _store(tmp_path)
+    store.update_provider("default", temperature=0.5)
+    store.add_model("default", model="m-seed")
+    original = store._effective_params
+    calls: list[str] = []
+
+    def spy(provider, entry):
+        calls.append(entry.id)
+        return original(provider, entry)
+
+    monkeypatch.setattr(ModelStore, "_effective_params", staticmethod(spy))
+    original_validate = store._validate_model_params
+    validated_temps: list = []
+
+    def vspy(_self, **kwargs):
+        validated_temps.append(kwargs["temperature"])
+        return original_validate(**kwargs)
+
+    monkeypatch.setattr(ModelStore, "_validate_model_params", vspy)
+    added = store.add_model("default", model="m-eff", temperature=None)
+    updated = store.update_model("default", added.id, temperature=None)
+
+    assert len(calls) == 2
+    assert validated_temps == [0.5, 0.5]
+    assert updated.temperature is None
+    assert store.resolve(updated.id).temperature == 0.5
+
+
 def test_custom_base_url_is_not_a_preset(tmp_path):
     store, _ = _store(tmp_path, llm_base_url="https://gw.test/v1")
     assert store.get_provider("default").preset is False
@@ -319,7 +348,7 @@ def test_subagent_uses_the_parent_round_model(tmp_path):
     task_id = tm.create_task("m", "hi", model=second.id)
     _wait(tm, task_id)
     parent = tm.get_task(task_id)
-    tm._pin_round_model(parent)  # the parent round is running with "m2"
+    tm._build_runtime(parent)  # freeze the parent round on model "m2"
     tm.set_model(task_id, tm.models.default_id)  # a mid-round switch
 
     from backend.core.agent.subagent import SubAgentExecutor, SubTaskSpec

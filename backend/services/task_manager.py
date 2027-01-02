@@ -22,6 +22,7 @@ from ..api.schemas import (
 )
 from ..config import Settings
 from ..core.agent.graph import build_graph
+from ..core.agent.host import RoundSettings
 from ..core.agent.nodes import (
     STOP_REASON_STEP_BUDGET,
     STOP_REASON_USER_STOP,
@@ -40,7 +41,6 @@ from ..core.capability_packages import (
     enabled_tool_names,
     injection_fragments,
     mcp_package_enabled,
-    mounted_tool_names,
     package_for_tool,
     subagent_package_enabled,
     validate_packages,
@@ -170,11 +170,7 @@ class TaskManager:
         self._llm_factory = llm_factory
         self._llm_clients: Dict[str, LLMClient] = {}
         self._known_secrets: set[str] = set()
-        self._round_models: Dict[str, tuple[str, LLMClient]] = {}
-        self._round_max_steps: Dict[str, int] = {}
-        self._round_context_budget: Dict[str, tuple[int, str]] = {}
-        self._round_context_windows: Dict[str, int | None] = {}
-        self._round_compress_strategies: Dict[str, str] = {}
+        self._round_settings: Dict[str, RoundSettings] = {}
         if packages is not None:
             self.packages = validate_packages(packages)
         elif plugins is not None:
@@ -207,17 +203,8 @@ class TaskManager:
             self._tools = [t for t in self._tools if t.name != "spawn_subagent"]
         self._tool_schemas = [t.to_openai_schema() for t in self._tools]
         self._wire_injected_tools()
-        actual_names = {tool.name for tool in self._tools}
-        static_enabled = enabled_tool_names(self.packages)
-        mounted = mounted_tool_names(
-            self.packages,
-            subagent_enabled=self._subagent_enabled,
-            extra_names=(
-                name for name in actual_names if name not in static_enabled
-            ),
-        )
         self.assembled_tool_names: frozenset[str] = frozenset(
-            name for name in mounted if name in actual_names
+            tool.name for tool in self._tools
         )
         warn_unmatched_rules(
             DangerPolicy.from_settings(settings).rules,
@@ -585,7 +572,7 @@ class TaskManager:
         # Clear credentials even when a worker outlives shutdown.
         with self._lock:
             self._known_secrets.clear()
-            self._round_models.clear()
+            self._round_settings.clear()
         if alive:
             logger.warning(
                 "shutdown: incomplete — %d worker thread(s) still alive after "
@@ -633,16 +620,18 @@ class TaskManager:
         )
 
     def _llm_for(self, task: Optional[Task]) -> LLMClient:
+        return self.llm_for_model_id(task.model if task is not None else "")
+
+    def llm_for_model_id(self, model_id: str) -> LLMClient:
         if self._injected_llm is not None:
             return self._injected_llm
         if self.settings.use_mock_llm:
             return self._llm
-        requested = task.model if task is not None else ""
         with self._lock:
-            model = self.models.resolve(requested)
+            model = self.models.resolve(model_id)
             if model is None:
                 raise RuntimeError(
-                    f"model {requested!r} no longer exists; switch the task's model"
+                    f"model {model_id!r} no longer exists; switch the task's model"
                 )
             client = self._llm_clients.get(model.id)
             if client is None:
@@ -650,16 +639,7 @@ class TaskManager:
                 self._llm_clients[model.id] = client
         return client
 
-    def _pin_round_model(self, task: Task) -> LLMClient:
-        llm = self._llm_for(task)
-        model_id = self.model_id_for(task)
-        with self._lock:
-            self._round_models[task.id] = (model_id, llm)
-        return llm
 
-    def round_llm_for(self, task_id: str) -> Optional[tuple[str, LLMClient]]:
-        with self._lock:
-            return self._round_models.get(task_id)
 
     def llm_for_task_id(self, task_id: str) -> LLMClient:
         return self._llm_for(self.persistence.load_task(task_id))
@@ -948,36 +928,22 @@ class TaskManager:
     def save_runtime_max_steps(self, max_steps: int) -> RuntimeSettingsSnapshot:
         return self.save_runtime_settings(max_steps=max_steps)
 
-    def round_max_steps_for(self, task_id: str) -> int:
+    def round_settings_for(self, task_id: str) -> RoundSettings:
         with self._lock:
-            return self._round_max_steps.get(
-                task_id, self.runtime_settings.max_steps
-            )
-
-    def round_context_budget_for(self, task_id: str) -> tuple[int, str]:
-        snapshot = self.runtime_settings.snapshot()
-        with self._lock:
-            return self._round_context_budget.get(
-                task_id,
-                (
-                    snapshot.context_token_budget,
-                    snapshot.context_token_budget_source,
-                ),
-            )
-
-    def round_context_window_for(self, task_id: str) -> int | None:
-        with self._lock:
-            if task_id in self._round_context_windows:
-                return self._round_context_windows[task_id]
-        task = self.persistence.load_task(task_id)
-        return self.context_window_for(self.model_id_for(task))
-
-    def round_context_compress_strategy_for(self, task_id: str) -> str:
-        with self._lock:
-            frozen = self._round_compress_strategies.get(task_id)
+            frozen = self._round_settings.get(task_id)
         if frozen is not None:
             return frozen
-        return self.runtime_settings.snapshot().context_compress_strategy
+        task = self.persistence.load_task(task_id)
+        snapshot = self.runtime_settings.snapshot()
+        model_id = self.model_id_for(task)
+        return RoundSettings(
+            model_id=model_id,
+            max_steps=self.runtime_settings.max_steps,
+            context_budget=snapshot.context_token_budget,
+            context_budget_source=snapshot.context_token_budget_source,
+            context_window=self.context_window_for(model_id),
+            context_compress_strategy=snapshot.context_compress_strategy,
+        )
 
     def get_task(self, task_id: str) -> Optional[Task]:
         return self.persistence.load_task(task_id)
@@ -1050,11 +1016,7 @@ class TaskManager:
         with self._lock:
             self._active_states.pop(task_id, None)
             self._stop_flags.pop(task_id, None)
-            self._round_models.pop(task_id, None)
-            self._round_max_steps.pop(task_id, None)
-            self._round_context_budget.pop(task_id, None)
-            self._round_context_windows.pop(task_id, None)
-            self._round_compress_strategies.pop(task_id, None)
+            self._round_settings.pop(task_id, None)
             self._interrupt_announced.discard(task_id)
             self._threads.pop(task_id, None)
         changes_removed = self.changes.cleanup_task(task_id)
@@ -1169,7 +1131,7 @@ class TaskManager:
             self._active_states.pop(task_id, None)
             self._threads.pop(task_id, None)
             self._stop_flags.pop(task_id, None)
-            self._round_models.pop(task_id, None)
+            self._round_settings.pop(task_id, None)
             self._interrupt_announced.discard(task_id)
             if tokens is not None:
                 reset_runtime_context(tokens)
@@ -1180,30 +1142,27 @@ class TaskManager:
         model_id = self.model_id_for(task)
         context_window = self.context_window_for(model_id)
         snapshot = self.runtime_settings.snapshot_for_window(context_window)
-        max_steps = snapshot.max_steps
-        context_budget = snapshot.context_token_budget
-        context_budget_source = snapshot.context_token_budget_source
-        context_compress_strategy = snapshot.context_compress_strategy
-        with self._lock:
-            self._round_max_steps[task.id] = max_steps
-            self._round_context_budget[task.id] = (
-                context_budget,
-                context_budget_source,
-            )
-            self._round_context_windows[task.id] = context_window
-            self._round_compress_strategies[task.id] = context_compress_strategy
-        return AgentRuntime(
+        cfg = RoundSettings(
+            model_id=model_id,
+            max_steps=snapshot.max_steps,
+            context_budget=snapshot.context_token_budget,
+            context_budget_source=snapshot.context_token_budget_source,
+            context_window=context_window,
+            context_compress_strategy=snapshot.context_compress_strategy,
+            llm=self._llm_for(task),
+        )
+        runtime = AgentRuntime(
             task_id=task.id,
             task_manager=self,
-            llm=self._pin_round_model(task),
+            llm=cfg.llm,
             tools=self._tools,
             tool_schemas=self._tool_schemas,
-            max_steps=max_steps,
-            context_budget=context_budget,
-            context_budget_source=context_budget_source,
-            context_window=context_window,
-            context_compress_strategy=context_compress_strategy,
-            model_profile=model_id,
+            max_steps=cfg.max_steps,
+            context_budget=cfg.context_budget,
+            context_budget_source=cfg.context_budget_source,
+            context_window=cfg.context_window,
+            context_compress_strategy=cfg.context_compress_strategy,
+            model_profile=cfg.model_id,
             reasoning_scope=self.reasoning_scope_for(model_id),
             packages=self.packages,
             injection_fragments=self.injection_fragments,
@@ -1211,6 +1170,9 @@ class TaskManager:
             trace_owner=task.id,
             changes=ChangesRecorder(self.changes, task.id, Path(task.workspace)),
         )
+        with self._lock:
+            self._round_settings[task.id] = cfg
+        return runtime
 
     def _prepare_new_round(
         self, task: Task, injection: Optional[SkillInjection] = None
@@ -1363,7 +1325,7 @@ class TaskManager:
     def _thread_config(self, task_id: str) -> Dict[str, Any]:
         return {
             "configurable": {"thread_id": task_id},
-            "recursion_limit": self.round_max_steps_for(task_id) * 8 + 20,
+            "recursion_limit": self.round_settings_for(task_id).max_steps * 8 + 20,
         }
 
     def _has_checkpoint(self, task_id: str) -> bool:
@@ -1471,7 +1433,7 @@ class TaskManager:
                 ),
             }
             if candidate.stop_reason == STOP_REASON_STEP_BUDGET:
-                interrupted["limit"] = self.round_max_steps_for(candidate.id)
+                interrupted["limit"] = self.round_settings_for(candidate.id).max_steps
             self.event_bus.publish(
                 candidate.id,
                 "task_interrupted",

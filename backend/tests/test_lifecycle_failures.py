@@ -140,7 +140,7 @@ def test_shutdown_keeps_connection_when_worker_is_alive(tmp_path):
     tm._checkpoint_conn = conn
     tm._threads["t-live"] = _AliveThread()
     tm._known_secrets.add("sk-live")
-    tm._round_models["t-live"] = ("profile", object())
+    tm._round_settings["t-live"] = object()
 
     tm.shutdown()
 
@@ -148,7 +148,7 @@ def test_shutdown_keeps_connection_when_worker_is_alive(tmp_path):
     assert tm._checkpoint_conn is conn
     # Credential hygiene must not be skipped by the early return.
     assert tm._known_secrets == set()
-    assert tm._round_models == {}
+    assert tm._round_settings == {}
 
 
 def test_wait_for_idle_returns_true_with_no_workers(tmp_path):
@@ -206,12 +206,12 @@ def test_shutdown_returns_false_when_a_step_fails(tmp_path):
 def test_shutdown_clears_secrets_without_a_checkpoint_connection(tmp_path):
     tm = make_manager(make_settings(tmp_path), MockLLMClient())
     tm._known_secrets.add("sk-idle")
-    tm._round_models["t-idle"] = ("profile", object())
+    tm._round_settings["t-idle"] = object()
 
     tm.shutdown()
 
     assert tm._known_secrets == set()
-    assert tm._round_models == {}
+    assert tm._round_settings == {}
 
 
 def test_shutdown_closes_connection_when_idle(tmp_path):
