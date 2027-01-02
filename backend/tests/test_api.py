@@ -13,20 +13,21 @@ The default :class:`TaskManager` is replaced with one driven by a
 
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.api.sse import sse_response
-from backend.core.llm.client import MockLLMClient
+from backend.core.llm.client import LLMResponse, MockLLMClient
 from backend.core.tools.registry import build_tools
 from backend.main import app
 from backend.services.event_bus import EventBus
 from backend.services.model_store import ModelStore
 from backend.services.persistence import Persistence
 from backend.services.task_manager import TaskManager
-from backend.tests.conftest import make_settings
+from backend.tests.conftest import make_manager, make_settings
 
 
 class _FakeRequest:
@@ -35,6 +36,19 @@ class _FakeRequest:
 
     async def is_disconnected(self):
         return True
+
+
+class _BlockingLLM(MockLLMClient):
+    def __init__(self) -> None:
+        super().__init__(final_answer="finished")
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def _complete(self, messages, tools=None, *, session_id="", **kwargs):
+        self.entered.set()
+        if not self.release.wait(10):
+            raise TimeoutError("test did not release the blocking LLM")
+        return LLMResponse(content=self.final_answer)
 
 
 @pytest.fixture
@@ -113,23 +127,48 @@ def test_get_unknown_task_returns_404(client):
 
 
 def test_list_tasks_envelope(client):
-    client.post("/api/tasks", json={"input": "task one"})
-    r = client.get("/api/tasks")
+    created = client.post("/api/tasks", json={"input": "task one"})
+    task_id = created.json()["data"]["task_id"]
+    r = client.get("/api/tasks", params={"dir": "all"})
     assert r.status_code == 200
     body = r.json()
     assert body["code"] == 0
     assert isinstance(body["data"]["tasks"], list)
+    assert task_id in {task["id"] for task in body["data"]["tasks"]}
 
 
-def test_stop_task_interrupts(client):
-    tid = client.post("/api/tasks", json={"input": "long task"}).json()["data"]["task_id"]
-    time.sleep(0.2)
-    r = client.post(f"/api/tasks/{tid}/stop")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["code"] == 0
-    assert body["data"]["ok"] is True
-    assert body["data"]["status"] in ("INTERRUPTED", "INTERRUPTED", "FAILED")
+def test_stop_task_interrupts(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path)
+    eb = EventBus()
+    persistence = Persistence(settings)
+    blocking = _BlockingLLM()
+    tm = make_manager(settings, blocking, event_bus=eb, persistence=persistence)
+
+    with TestClient(app, base_url="http://localhost") as client:
+        monkeypatch.setattr(client.app.state, "settings", settings)
+        monkeypatch.setattr(client.app.state, "event_bus", eb)
+        monkeypatch.setattr(client.app.state, "persistence", persistence)
+        monkeypatch.setattr(client.app.state, "task_manager", tm)
+        tid = client.post("/api/tasks", json={"input": "long task"}).json()["data"]["task_id"]
+        try:
+            assert blocking.entered.wait(10), "task never entered the LLM call"
+            r = client.post(f"/api/tasks/{tid}/stop")
+            assert r.status_code == 200
+            body = r.json()
+            assert body["code"] == 0
+            assert body["data"]["ok"] is True
+            stopped = client.get(f"/api/tasks/{tid}").json()["data"]
+            assert stopped["status"] == "INTERRUPTED"
+            assert stopped["stop_reason"] == "user_stop"
+        finally:
+            blocking.release.set()
+
+        assert tm.wait_for_idle(timeout=10)
+        task = client.get(f"/api/tasks/{tid}").json()["data"]
+        assert task["status"] == "INTERRUPTED"
+        interrupts = [event for event in eb.replay(tid) if event["type"] == "task_interrupted"]
+        assert interrupts
+        assert interrupts[-1]["data"]["stop_reason"] == "user_stop"
 
 
 def test_stop_unknown_task_returns_404(client):

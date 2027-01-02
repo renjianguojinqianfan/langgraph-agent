@@ -185,7 +185,9 @@ def test_provider_catalog_crud_and_default_handling(tmp_path):
 
         # Deleting the default entry moves the default back to a live entry.
         assert client.delete(f"/api/providers/bailian/models/{second_id}").status_code == 200
-        assert client.get("/api/providers/bailian/models").json()["data"]["default"] != second_id
+        catalog = client.get("/api/providers/bailian/models").json()["data"]
+        assert catalog["default"] == "default"
+        assert tm.models.get_model(catalog["default"]) is not None
         assert client.delete("/api/providers/bailian/models/nope").status_code == 404
 
         # Deleting the provider removes its catalog entries too.
@@ -762,20 +764,25 @@ def test_draft_discovery_uses_the_shared_probe_and_identity_headers(monkeypatch)
 
 def test_draft_discovery_omits_authorization_without_any_key(monkeypatch):
     monkeypatch.delenv(_DRAFT_ENV_NAME, raising=False)
+    requests = []
 
     def handler(request):
-        assert request.headers.get("authorization") is None
-        return httpx.Response(200, json={"data": []})
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"id": "m1", "name": "M1"}]})
 
-    assert (
-        discover_draft_models(
-            protocol="openai-compatible",
-            base_url="https://draft.test/v1",
-            api_key_env=_DRAFT_ENV_NAME,
-            transport=httpx.MockTransport(handler),
-        )
-        == []
+    models = discover_draft_models(
+        protocol="openai-compatible",
+        base_url="https://draft.test/v1",
+        api_key_env=_DRAFT_ENV_NAME,
+        transport=httpx.MockTransport(handler),
     )
+
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.headers.get("authorization") is None
+    assert request.method == "GET"
+    assert str(request.url) == "https://draft.test/v1/models"
+    assert models == [{"model": "m1", "name": "M1"}]
 
 
 @pytest.mark.parametrize(
@@ -880,13 +887,22 @@ def test_discover_parses_the_openai_models_payload():
 
 
 def test_discover_without_a_key_sends_no_authorization_header():
-    def handler(request):
-        assert request.headers.get("authorization") is None
-        return httpx.Response(200, json={"data": []})
+    requests = []
 
-    assert (
-        discover_provider_models(_provider(), "", transport=httpx.MockTransport(handler)) == []
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"id": "m1", "name": "M1"}]})
+
+    models = discover_provider_models(
+        _provider(), "", transport=httpx.MockTransport(handler)
     )
+
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.headers.get("authorization") is None
+    assert request.method == "GET"
+    assert str(request.url) == "https://api.test/v1/models"
+    assert models == [{"model": "m1", "name": "M1"}]
 
 
 @pytest.mark.parametrize(

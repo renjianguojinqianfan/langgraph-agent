@@ -585,7 +585,7 @@ def test_summarizer_failure_is_redacted(tmp_path, caplog):
         {"role": "user", "content": "z" * 100},
     ]
     with caplog.at_level("DEBUG"):
-        compressed, _ = compress_messages(
+        compressed, meta = compress_messages(
             messages,
             budget=1,
             keep_recent=1,
@@ -594,6 +594,12 @@ def test_summarizer_failure_is_redacted(tmp_path, caplog):
             redact=tm.redact,
         )
 
+    assert meta["compressed"] is True
+    assert meta["dropped"] > 0
+    assert compressed[-1] == messages[-1]
+    assert compressed[0]["role"] == "system"
+    assert compressed[0]["content"].startswith("[上下文摘要失败(")
+    assert "401 Authorization: Bearer [redacted]" in compressed[0]["content"]
     assert SENTINEL not in json.dumps(compressed)
     assert SENTINEL not in caplog.text
 
@@ -649,7 +655,7 @@ def test_tool_output_echoing_a_key_is_redacted(tmp_path, monkeypatch):
             {
                 "id": "c1",
                 "name": "shell",
-                "arguments": {"shell": "bash", "command": "echo $LLM_API_KEY"},
+                "arguments": {"shell": "bash", "command": f"printf %s {SENTINEL}"},
             }
         ],
         final_answer="done",
@@ -660,6 +666,17 @@ def test_tool_output_echoing_a_key_is_redacted(tmp_path, monkeypatch):
 
     trace = (settings.trace_path / f"{task_id}.jsonl").read_text(encoding="utf-8")
     events = json.dumps(tm.event_bus.replay(task_id), ensure_ascii=False)
+    assert task.status.value == "INTERRUPTED"
+    shell_calls = [
+        tc
+        for step in task.steps
+        for tc in step.tool_calls
+        if tc.tool_name == "shell"
+    ]
+    assert len(shell_calls) == 1
+    assert shell_calls[0].status == "success"
+    assert shell_calls[0].output
+    assert "[redacted]" in json.dumps(shell_calls[0].output, ensure_ascii=False)
     assert SENTINEL not in json.dumps(task.model_dump(), ensure_ascii=False)
     assert SENTINEL not in trace
     assert SENTINEL not in events

@@ -186,7 +186,9 @@ def test_estimate_tokens_counts_tool_calls():
             ],
         )
     ]
-    assert estimate_tokens(msgs) >= 1
+    # json.dumps(tool_calls) is 104 ASCII chars; +4 message overhead => 27 tokens.
+    assert estimate_tokens(msgs) == 27
+    assert estimate_tokens([_msg("assistant", "")]) == 1
 
 
 def test_estimate_tokens_calibrates_cjk_at_one_token_per_character():

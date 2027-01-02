@@ -65,7 +65,9 @@ def test_estimate_tokens_chinese_grows_with_length():
 
 def test_estimate_tokens_multimodal_content_parts():
     msgs = [_msg("user", [{"type": "text", "text": "hello world"}])]
-    assert estimate_tokens(msgs) >= 1
+    # "hello world" is 11 ASCII chars; +4 message overhead => 3 tokens.
+    assert estimate_tokens(msgs) == 3
+    assert estimate_tokens([_msg("user", [])]) == 1
 
 
 def test_estimate_tokens_content_none_does_not_crash():
